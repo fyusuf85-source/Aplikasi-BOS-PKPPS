@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pembukuan BOS PKPPS</title>
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2314442f'/><text x='16' y='22' font-size='14' font-family='Arial' font-weight='bold' fill='%23d9a800' text-anchor='middle'>BOS</text></svg>">
+</head>
+<body>
+<div id="app">
+  <aside class="sidebar">
+    <div class="merek">
+      <div class="logo">BOS</div>
+      <div class="nama" id="merek-nama">Pembukuan BOS</div>
+      <div class="ket" id="merek-ket">PKPPS · Tahun 2026</div>
+    </div>
+    <nav class="nav" id="nav">
+      <div class="grup">Pembukuan</div>
+      <button data-view="dashboard" class="aktif"><span class="ikon">▦</span> Dashboard</button>
+      <button data-view="transaksi"><span class="ikon">≡</span> Transaksi</button>
+      <button data-view="anggaran"><span class="ikon">▤</span> Anggaran &amp; Realisasi</button>
+      <button data-view="rekening"><span class="ikon">⌗</span> Kode Rekening</button>
+      <button data-view="aset"><span class="ikon">▣</span> Aset &amp; Inventaris</button>
+      <div class="grup">Pelaporan</div>
+      <button data-view="laporan"><span class="ikon">⎙</span> Laporan &amp; Cetak</button>
+      <div class="grup">Pengaturan</div>
+      <button data-view="tahap"><span class="ikon">⇶</span> Tahap &amp; Sumber Dana</button>
+      <button data-view="lembaga"><span class="ikon">⌂</span> Identitas Lembaga</button>
+      <button data-view="data"><span class="ikon">⛁</span> Data &amp; Cadangan</button>
+    </nav>
+    <div class="kaki">Data tersimpan lokal di komputer ini.<br>Tanpa internet, tanpa server luar.</div>
+  </aside>
+
+  <main>
+    <header class="topbar">
+      <div>
+        <h1 id="judul">Dashboard</h1>
+        <div class="sub" id="subjudul">Ringkasan keuangan BOS</div>
+      </div>
+      <div class="kanan">
+        <select id="pilih-tahun" style="width:auto;min-width:96px" title="Tahun anggaran"></select>
+        <button class="tbl emas" id="btn-tambah">+ Transaksi</button>
+      </div>
+    </header>
+    <div class="isi" id="isi"></div>
+  </main>
+</div>
+
+<div id="modal" class="modal-tutup"></div>
+<div id="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+# Data runtime & lokal
+data/bos.db
+data/bos.db-shm
+data/bos.db-wal
+data/backup/
+data/ekspor/
+__pycache__/
+*.pyc
+
+# Runtime portabel (besar, dibuat ulang via buat-runtime.ps1)
+runtime/
+
+# OS/editor
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+.env
