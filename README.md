@@ -467,3 +467,5 @@ Ide dari contoh yang belum dibuat (bisa ditambahkan bila diperlukan):
    bersangkutan dengan pratinjau langsung — misal komponen 08 tanpa induk menghasilkan `8.6` (setelah
    `8.5`), sedangkan induk `8.3` menghasilkan `8.3.3`. Daftar induk otomatis terfilter per komponen
    agar tidak salah hierarki. Pengeditan rekening lama tetap menjaga nomor kode konsisten.
+#   A p l i k a s i - B O S - P K P P S  
+ 

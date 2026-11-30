@@ -130,8 +130,8 @@ def sheet_ringkasan(wb, con, tahun=None) -> None:
     r = store.ringkasan(con, tahun)
     ws = wb.create_sheet("Ringkasan")
     ws.sheet_view.showGridLines = False
-    lebar(ws, [4, 46, 20, 20, 20, 14])
-    judul(ws, "REKAPITULASI DANA BOS", 1, 6, 16)
+    lebar(ws, [4, 34, 10, 18, 18, 18, 18, 30])
+    judul(ws, "REKAPITULASI DANA BOS", 1, 8, 16)
     sub(ws, f"{lembaga.get('nama','')} — Tahun Anggaran {lembaga.get('tahun','')}", 2, 6)
 
     identitas = [
@@ -163,7 +163,8 @@ def sheet_ringkasan(wb, con, tahun=None) -> None:
         ("Dana Diterima", r["dana_diterima"]),
         ("Saldo Kas Tunai", r["saldo_kas"]),
         ("Saldo Bank", r["saldo_bank"]),
-        ("Pajak Dipotong", r["pajak_dipotong"]),
+        ("PPN Dipungut", r["pajak_dipungut"]),
+        ("PPh Dipotong", r["pajak_dipotong"]),
         ("Pajak Disetor", r["pajak_disetor"]),
         ("Pajak Terutang", r["pajak_terutang"]),
     ]
@@ -206,11 +207,13 @@ def sheet_ringkasan(wb, con, tahun=None) -> None:
     b += 2
     ws.cell(b, 2, "REKAP PAJAK").font = Font(name=HURUF, size=11, bold=True, color=HIJAU)
     b += 1
-    kepala(ws, b, ["", "Jenis Pajak", "Dipotong (Rp)", "Disetor (Rp)", "Terutang (Rp)", "SSPD"])
+    kepala(ws, b, ["", "Jenis Pajak", "Sifat", "Dipungut (Rp)", "Dipotong (Rp)",
+                   "Disetor (Rp)", "Terutang (Rp)", "SSPD"])
     b += 1
     for x in store.pajak_terutang(con, tahun):
-        isi_baris(ws, b, ["", x["jenis"], x["dipotong"], x["disetor"], x["terutang"],
-                          ", ".join(x["sspd"])], format_uang=(3, 4, 5))
+        isi_baris(ws, b, ["", x["jenis"], x.get("sifat", "PPh"), x["dipungut"],
+                          x["dipotong"], x["disetor"], x["terutang"],
+                          ", ".join(x["sspd"])], format_uang=(4, 5, 6, 7))
         b += 1
 
     b += 2
@@ -230,8 +233,8 @@ def sheet_bku(wb, con, tahun, jenis: str, nama_sheet: str) -> None:
     kol = ["No.", "Tanggal", "No. Bukti", "Uraian", "Kode", "Tahap",
            "Penerimaan (Rp)", "Pengeluaran (Rp)", "Saldo (Rp)"]
     if jenis == "pajak":
-        kol = ["No.", "Tanggal", "No. Bukti", "Uraian", "Jenis Pajak", "",
-               "Dipotong (Rp)", "Disetor (Rp)", "Saldo (Rp)"]
+        kol = ["No.", "Tanggal", "No. Bukti", "Uraian", "Jenis Pajak", "PPN (Rp)",
+               "PPh (Rp)", "Disetor (Rp)", "Saldo (Rp)"]
     kepala(ws, 4, kol)
     b = 5
 
@@ -256,16 +259,24 @@ def sheet_bku(wb, con, tahun, jenis: str, nama_sheet: str) -> None:
             no += 1
             if jenis == "pajak":
                 isi_baris(ws, b, [no, x["tanggal"], x["no_bukti"], x["uraian"],
-                                  x["jenis_pajak"], "", x["masuk"], x["keluar"], x["saldo"]],
-                          format_uang=(7, 8, 9))
+                                  x["jenis_pajak"], x.get("ppn", 0), x.get("potongan", 0),
+                                  x["keluar"], x["saldo"]],
+                          format_uang=(6, 7, 8, 9))
             else:
                 isi_baris(ws, b, [no, x["tanggal"], x["no_bukti"], x["uraian"], x["kode"],
                                   x["tahap"], x["masuk"], x["keluar"], x["saldo"]],
                           format_uang=(7, 8, 9))
             b += 1
-        isi_baris(ws, b, ["", "", "", f"Jumlah {BULAN[bln]}", "", "",
-                          d["jumlah_masuk"], d["jumlah_keluar"], d["saldo_akhir"]],
-                  format_uang=(7, 8, 9), tebal=True, isi_warna=KUNING)
+        if jenis == "pajak":
+            total_ppn = sum(x.get("ppn", 0) for x in d["baris"])
+            total_pph = sum(x.get("potongan", 0) for x in d["baris"])
+            isi_baris(ws, b, ["", "", "", f"Jumlah {BULAN[bln]}", "",
+                              total_ppn, total_pph, d["jumlah_keluar"], d["saldo_akhir"]],
+                      format_uang=(6, 7, 8, 9), tebal=True, isi_warna=KUNING)
+        else:
+            isi_baris(ws, b, ["", "", "", f"Jumlah {BULAN[bln]}", "", "",
+                              d["jumlah_masuk"], d["jumlah_keluar"], d["saldo_akhir"]],
+                      format_uang=(7, 8, 9), tebal=True, isi_warna=KUNING)
         b += 2
         saldo = d["saldo_akhir"]
 
@@ -358,27 +369,27 @@ def sheet_rekening(wb, con) -> None:
 def sheet_transaksi(wb, con, tahun) -> None:
     ws = wb.create_sheet("Transaksi")
     ws.sheet_view.showGridLines = False
-    lebar(ws, [5, 12, 12, 46, 10, 14, 12, 14, 16, 16, 16, 12, 12, 20, 12, 14, 16, 24])
-    judul(ws, "DAFTAR TRANSAKSI", 1, 18)
-    sub(ws, f"Tahun Anggaran {tahun}", 2, 18)
+    lebar(ws, [5, 12, 12, 46, 10, 14, 12, 14, 16, 14, 14, 16, 16, 16, 16, 16, 20, 12, 14])
+    judul(ws, "DAFTAR TRANSAKSI", 1, 19)
+    sub(ws, f"Tahun Anggaran {tahun}", 2, 19)
     kol = ["No.", "Tanggal", "No. Bukti", "Uraian", "Tahap", "Kode Rekening",
-           "Dari", "Ke", "Nilai (Rp)", "Potongan Pajak", "Realisasi (Rp)",
+           "Dari", "Ke", "DPP (Rp)", "PPN (Rp)", "PPh (Rp)", "Realisasi (Rp)",
            "Penerimaan Kas", "Pengeluaran Kas", "Penerimaan Bank", "Pengeluaran Bank",
            "Jenis Pajak", "Arah", "Penerima"]
     kepala(ws, 4, kol)
     b = 5
     for n, t in enumerate(store.daftar_transaksi(con, tahun), 1):
         isi_baris(ws, b, [n, t["tanggal"], t["no_bukti"], t["uraian"], t.get("nama_tahap", ""),
-                          t["kode"], t["dari"], t["ke"], t["nilai"], t["potongan_hitung"],
-                          t["realisasi"], t["masuk_kas"], t["keluar_kas"],
+                          t["kode"], t["dari"], t["ke"], t["nilai"], t["ppn_hitung"],
+                          t["potongan_hitung"], t["realisasi"], t["masuk_kas"], t["keluar_kas"],
                           t["masuk_bank"], t["keluar_bank"], t["jenis_pajak"],
                           t["arah_pajak"], t.get("penerima", "")],
-                  format_uang=(9, 10, 11, 12, 13, 14, 15))
+                  format_uang=(9, 10, 11, 12, 13, 14, 15, 16))
         b += 1
     ws.freeze_panes = "E5"
-    ws.auto_filter.ref = f"A4:R{max(5, b - 1)}"
+    ws.auto_filter.ref = f"A4:S{max(5, b - 1)}"
     b += 2
-    ttd_excel(ws, b, 18, store.ambil_lembaga(con))
+    ttd_excel(ws, b, 19, store.ambil_lembaga(con))
 
 
 def sheet_aset(wb, con) -> None:
