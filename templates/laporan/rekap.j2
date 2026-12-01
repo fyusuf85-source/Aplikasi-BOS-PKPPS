@@ -1,0 +1,135 @@
+{% extends "base.j2" %}
+{% set lanskap = true %}
+{% set judul = "REKAPITULASI REALISASI ANGGARAN" %}
+{% set ket = "Tahun Anggaran " ~ tahun %}
+
+{% block content %}
+<div class="buku-kepala">
+    <table>
+        <tr>
+            <td rowspan="6" style="width: 80px;">
+                {% if lembaga.logo %}<img src="data:image/png;base64,{{ lembaga.logo }}" style="height: 70px;" alt="Logo">{% endif %}
+            </td>
+            <td colspan="2" class="kanan-ident">
+                {{ lembaga.nama }}<br>
+                {{ lembaga.alamat }}, {{ lembaga.desa }}, {{ lembaga.kecamatan }}, {{ lembaga.kabupaten }}, {{ lembaga.provinsi }}
+            </td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">Kepala</td>
+            <td class="ident-kiri">: {{ lembaga.kepala }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">Bendahara</td>
+            <td class="ident-kiri">: {{ lembaga.bendahara }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">NIP Kepala</td>
+            <td class="ident-kiri">: {{ lembaga.nip_kepala }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">NIP Bendahara</td>
+            <td class="ident-kiri">: {{ lembaga.nip_bendahara }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">Tahun Anggaran</td>
+            <td class="ident-kiri">: {{ tahun }}</td>
+        </tr>
+    </table>
+</div>
+
+<h1 class="judul-buku">REKAPITULASI REALISASI ANGGARAN PER REKENING</h1>
+
+<table class="rkam2">
+    <thead>
+        <tr>
+            <th class="no">No.</th>
+            <th class="k">Kode</th>
+            <th>Uraian</th>
+            {% for t in tahap %}
+            <th class="n" colspan="3">{{ t.nama }}</th>
+            {% endfor %}
+            <th class="n" colspan="3">TOTAL</th>
+        </tr>
+        <tr>
+            <th class="no">No.</th>
+            <th class="k">Kode</th>
+            <th>Uraian</th>
+            {% for t in tahap %}
+            <th class="n">Anggaran</th>
+            <th class="n">Realisasi</th>
+            <th class="n">Sisa</th>
+            {% endfor %}
+            <th class="n">Anggaran</th>
+            <th class="n">Realisasi</th>
+            <th class="n">Sisa</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for x in pohon %}
+        {% if x.anggaran or x.realisasi %}
+        {% if x.jenis == "kelompok" %}
+        <tr class="grp">
+            <td colspan="{{ 3 + tahap|length * 3 + 3 }}">{{ x.kode }} — {{ x.nama }}</td>
+        </tr>
+        {% else %}
+        <tr>
+            <td class="c">{{ loop.index }}</td>
+            <td class="k">{{ x.kode }}</td>
+            <td>{{ "   " * x.level }}{{ x.nama }}</td>
+            {% for t in tahap %}
+            <td class="n">{{ rp(x["anggaran_tahap_" ~ t.id] or 0) }}</td>
+            <td class="n">{{ rp(x["realisasi_tahap_" ~ t.id] or 0) }}</td>
+            <td class="n">{{ rp(x["sisa_tahap_" ~ t.id] or 0) }}</td>
+            {% endfor %}
+            <td class="n">{{ rp(x.anggaran or 0) }}</td>
+            <td class="n">{{ rp(x.realisasi or 0) }}</td>
+            <td class="n">{{ rp(x.sisa or 0) }}</td>
+        </tr>
+        {% endif %}
+        {% endif %}
+        {% endfor %}
+    </tbody>
+    <tfoot>
+        <tr class="jml">
+            <td colspan="3">JUMLAH</td>
+            {% for t in tahap %}
+            <td class="n">{{ rp(total_anggaran_tahap[t.id] or 0) }}</td>
+            <td class="n">{{ rp(total_realisasi_tahap[t.id] or 0) }}</td>
+            <td class="n">{{ rp(total_sisa_tahap[t.id] or 0) }}</td>
+            {% endfor %}
+            <td class="n">{{ rp(total_anggaran or 0) }}</td>
+            <td class="n">{{ rp(total_realisasi or 0) }}</td>
+            <td class="n">{{ rp(total_sisa or 0) }}</td>
+        </tr>
+    </tfoot>
+</table>
+
+<div class="ttd3">
+    <table style="width: 100%;">
+        <tr>
+            <td style="width: 33%;">Mengetahui,</td>
+            <td style="width: 34%;"></td>
+            <td style="width: 33%;">{{ lembaga.tempat }}, {{ tgl_id(date.today()) }}</td>
+        </tr>
+        <tr>
+            <td>Kepala {{ lembaga.jenjang or "PKPPS" }}</td>
+            <td></td>
+            <td>Bendahara</td>
+        </tr>
+        <tr><td colspan="3" style="height: 50px;"></td></tr>
+        <tr>
+            <td class="garis">{{ lembaga.kepala }}</td>
+            <td></td>
+            <td class="garis">{{ lembaga.bendahara }}</td>
+        </tr>
+        {% if lembaga.nip_kepala or lembaga.nip_bendahara %}
+        <tr>
+            <td>NIP. {{ lembaga.nip_kepala }}</td>
+            <td></td>
+            <td>NIP. {{ lembaga.nip_bendahara }}</td>
+        </tr>
+        {% endif %}
+    </table>
+</div>
+{% endblock %}

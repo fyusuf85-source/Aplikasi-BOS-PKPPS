@@ -1,0 +1,86 @@
+{% extends "base.j2" %}
+{% set lanskap = false %}
+{% set judul = "KUITANSI MASSAL" %}
+
+{% block content %}
+{% for kw in kuitansi %}
+<div class="kw-halaman">
+    <div class="kw-head">
+        {% if lembaga.logo %}
+        <img src="data:image/png;base64,{{ lembaga.logo }}" style="height: 30px;" alt="Logo">
+        {% endif %}
+    </div>
+
+    <div class="kw-title">KUITANSI</div>
+
+    <table class="kw-meta">
+        <tr>
+            <td class="lbl">No.</td>
+            <td class="titik">:</td>
+            <td class="nominal">{{ kw.nomor }}</td>
+        </tr>
+        <tr>
+            <td class="lbl">Tanggal</td>
+            <td class="titik">:</td>
+            <td>{{ tgl_id(kw.tanggal) }}</td>
+        </tr>
+    </table>
+
+    <table class="kw-isi">
+        <tr>
+            <td class="lbl">Diterima dari</td>
+            <td class="titik">:</td>
+            <td class="garis-bawah">{{ kw.penerima }}</td>
+        </tr>
+        <tr>
+            <td class="lbl">Uang sejumlah</td>
+            <td class="titik">:</td>
+            <td class="garis-bawah">{{ kw.terbilang }} Rupiah</td>
+        </tr>
+        <tr>
+            <td class="lbl">Untuk pembayaran</td>
+            <td class="titik">:</td>
+            <td class="garis-bawah">{{ kw.uraian }}</td>
+        </tr>
+        <tr>
+            <td class="lbl">Jumlah</td>
+            <td class="titik">:</td>
+            <td class="nominal garis-bawah">{{ rp(kw.jumlah) }}</td>
+        </tr>
+    </table>
+
+    <table class="kw-penerima">
+        <tr>
+            <td>Yang menyerahkan,</td>
+            <td class="spasi-pendek"></td>
+            <td>Yang menerima,</td>
+        </tr>
+        <tr>
+            <td class="garis-bawah">{{ kw.penerima }}</td>
+            <td></td>
+            <td class="garis-bawah">{{ lembaga.bendahara }}</td>
+        </tr>
+        <tr>
+            <td>( {{ kw.penerima }} )</td>
+            <td></td>
+            <td>( {{ lembaga.bendahara }} )</td>
+        </tr>
+    </table>
+
+    <table class="kw-ttd">
+        <tr>
+            <td class="kiri-blok">
+                <div class="spasi"></div>
+                <div class="nama">{{ kw.penerima }}</div>
+                <div>NIP. {{ kw.nip_penerima or "-" }}</div>
+            </td>
+            <td class="kanan-blok">
+                <div class="spasi"></div>
+                <div class="nama">{{ lembaga.bendahara }}</div>
+                <div>NIP. {{ lembaga.nip_bendahara or "-" }}</div>
+            </td>
+        </tr>
+    </table>
+</div>
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,82 @@
+{% extends "base.j2" %}
+{% set lanskap = false %}
+{% set judul = "COVER LPJ BOS" %}
+
+{% block content %}
+<div style="text-align: center; padding-top: 40mm;">
+    {% if lembaga.logo %}
+    <img src="data:image/png;base64,{{ lembaga.logo }}" style="height: 80px;" alt="Logo">
+    <div style="margin: 20px 0;"></div>
+    {% endif %}
+
+    <h1 style="font-size: 24pt; font-weight: 700; margin: 10px 0;">
+        LAPORAN PERTANGGUNGJAWABAN<br>
+        DANA BANTUAN OPERASIONAL SEKOLAH<br>
+        (LPJ BOS)
+    </h1>
+
+    <div style="margin: 20px 0; font-size: 14pt;">
+        TAHUN ANGGARAN {{ tahun }}
+    </div>
+
+    <div style="margin: 40px 0; font-size: 12pt;">
+        <table style="width: 60%; margin: 0 auto; border: 0;">
+            <tr>
+                <td style="border: 0; padding: 5px; text-align: right;">Nama Lembaga</td>
+                <td style="border: 0; padding: 5px; text-align: center;">:</td>
+                <td style="border: 0; padding: 5px; font-weight: 700;">{{ lembaga.nama }}</td>
+            </tr>
+            <tr>
+                <td style="border: 0; padding: 5px; text-align: right;">NPSN</td>
+                <td style="border: 0; padding: 5px; text-align: center;">:</td>
+                <td style="border: 0; padding: 5px; font-weight: 700;">{{ lembaga.npsn }}</td>
+            </tr>
+            <tr>
+                <td style="border: 0; padding: 5px; text-align: right;">Alamat</td>
+                <td style="border: 0; padding: 5px; text-align: center;">:</td>
+                <td style="border: 0; padding: 5px;">{{ lembaga.alamat }}, {{ lembaga.desa }}, {{ lembaga.kecamatan }}, {{ lembaga.kabupaten }}, {{ lembaga.provinsi }}</td>
+            </tr>
+            <tr>
+                <td style="border: 0; padding: 5px; text-align: right;">Kepala Lembaga</td>
+                <td style="border: 0; padding: 5px; text-align: center;">:</td>
+                <td style="border: 0; padding: 5px;">{{ lembaga.kepala }}</td>
+            </tr>
+            <tr>
+                <td style="border: 0; padding: 5px; text-align: right;">Bendahara</td>
+                <td style="border: 0; padding: 5px; text-align: center;">:</td>
+                <td style="border: 0; padding: 5px;">{{ lembaga.bendahara }}</td>
+            </tr>
+        </table>
+    </div>
+
+    <div style="margin-top: 60px; font-size: 10pt; color: #666;">
+        Dibuat pada: {{ tgl_id(date.today()) }}<br>
+        Aplikasi Pembukuan BOS PKPPS
+    </div>
+</div>
+
+<div style="page-break-after: always;"></div>
+
+<div style="text-align: center; padding-top: 20mm;">
+    <h2 style="text-decoration: underline; margin-bottom: 30px;">DAFTAR ISI</h2>
+
+    <table style="width: 80%; margin: 0 auto; border: 0; font-size: 11pt;">
+        <tr><td style="border: 0; padding: 8px; text-align: left;">1.</td><td style="border: 0; padding: 8px;">Surat Pengantar LPJ</td></tr>
+        <tr><td style="border: 0; padding: 8px; text-align: left;">2.</td><td style="border: 0; padding: 8px;">Rekapitulasi Dana BOS per Tahap</td></tr>
+        <tr><td style="border: 0; padding: 8px; text-align: left;">3.</td><td style="border: 0; padding: 8px;">Buku Kas Umum</td></tr>
+        <tr><td style="border: 0; padding: 8px; text-align: left;">4.</td><td style="border: 0; padding: 8px;">Buku Pembantu Kas</td></tr>
+        <tr><td style="border: 0; padding: 8px; text-align: left;">5.</td><td style="border: 0; padding: 8px;">Buku Pembantu Bank</td></tr>
+        <tr><td style="border: 0; padding: 8px; text-align: left;">6.</td><td style="border: 0; padding: 8px;">Buku Pembantu Pajak</td></tr>
+        <tr><td style="border: 0; padding: 8px; text-align: left;">7.</td><td style="border: 0; padding: 8px;">Realisasi Anggaran per Rekening</td></tr>
+        <tr><td style="border: 0; padding: 8px; text-align: left;">8.</td><td style="border: 0; padding: 8px;">Daftar Transaksi</td></tr>
+        <tr><td style="border: 0; padding: 8px; text-align: left;">9.</td><td style="border: 0; padding: 8px;">Buku Aset / Inventaris</td></tr>
+        <tr><td style="border: 0; padding: 8px; text-align: left;">10.</td><td style="border: 0; padding: 8px;">Kuitansi / Bukti Pengeluaran</td></tr>
+        <tr><td style="border: 0; padding: 8px; text-align: left;">11.</td><td style="border: 0; padding: 8px;">Surat Tugas / SK Panitia</td></tr>
+        <tr><td style="border: 0; padding: 8px; text-align: left;">12.</td><td style="border: 0; padding: 8px;">Daftar Honorarium</td></tr>
+        <tr><td style="border: 0; padding: 8px; text-align: left;">13.</td><td style="border: 0; padding: 8px;">Checklist SPJ</td></tr>
+        <tr><td style="border: 0; padding: 8px; text-align: left;">14.</td><td style="border: 0; padding: 8px;">SPTB (BOS-09) & LPJ (BOS-10)</td></tr>
+        <tr><td style="border: 0; padding: 8px; text-align: left;">15.</td><td style="border: 0; padding: 8px;">Verifikasi Validasi (Verval)</td></tr>
+        <tr><td style="border: 0; padding: 8px; text-align: left;">16.</td><td style="border: 0; padding: 8px;">RKAM</td></tr>
+    </table>
+</div>
+{% endblock %}

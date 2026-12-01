@@ -1,0 +1,204 @@
+{% extends "base.j2" %}
+{% set lanskap = false %}
+{% set judul = "LPJ (BOS-10)" %}
+
+{% block content %}
+<div class="buku-kepala">
+    <table>
+        <tr>
+            <td rowspan="6" style="width: 80px;">
+                {% if lembaga.logo %}<img src="data:image/png;base64,{{ lembaga.logo }}" style="height: 70px;" alt="Logo">{% endif %}
+            </td>
+            <td colspan="2" class="kanan-ident">
+                {{ lembaga.nama }}<br>
+                {{ lembaga.alamat }}, {{ lembaga.desa }}, {{ lembaga.kecamatan }}, {{ lembaga.kabupaten }}, {{ lembaga.provinsi }}
+            </td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">Kepala</td>
+            <td class="ident-kiri">: {{ lembaga.kepala }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">Bendahara</td>
+            <td class="ident-kiri">: {{ lembaga.bendahara }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">NIP Kepala</td>
+            <td class="ident-kiri">: {{ lembaga.nip_kepala }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">NIP Bendahara</td>
+            <td class="ident-kiri">: {{ lembaga.nip_bendahara }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">Tahun Anggaran</td>
+            <td class="ident-kiri">: {{ tahun }}</td>
+        </tr>
+    </table>
+</div>
+
+<h1 class="judul-buku">LAPORAN PERTANGGUNGJAWABAN DANA BOS<br>(LPJ / BOS-10)</h1>
+
+<table class="info" style="margin-bottom: 15px;">
+    <tr>
+        <td class="lbl">Nomor</td>
+        <td class="titik">:</td>
+        <td>{{ lpj.nomor }}</td>
+    </tr>
+    <tr>
+        <td class="lbl">Tanggal</td>
+        <td class="titik">:</td>
+        <td>{{ tgl_id(lpj.tanggal) }}</td>
+    </tr>
+    <tr>
+        <td class="lbl">Tahap</td>
+        <td class="titik">:</td>
+        <td>{{ lpj.tahap }}</td>
+    </tr>
+    <tr>
+        <td class="lbl">Sumber Dana</td>
+        <td class="titik">:</td>
+        <td>{{ lpj.sumber }}</td>
+    </tr>
+</table>
+
+<p class="indent">Yang bertanda tangan di bawah ini:</p>
+<table class="ident-lap">
+    <tr>
+        <td class="ident-kiri lbl">Nama</td>
+        <td class="ident-kiri titik">:</td>
+        <td class="ident-kiri">{{ lpj.kepala }}</td>
+    </tr>
+    <tr>
+        <td class="ident-kiri lbl">NIP</td>
+        <td class="ident-kiri titik">:</td>
+        <td class="ident-kiri">{{ lpj.nip_kepala }}</td>
+    </tr>
+    <tr>
+        <td class="ident-kiri lbl">Jabatan</td>
+        <td class="ident-kiri titik">:</td>
+        <td class="ident-kiri">Kepala {{ lembaga.jenjang or "PKPPS" }}</td>
+    </tr>
+</table>
+
+<p class="indent">Dengan ini menyerahkan Laporan Pertanggungjawaban Dana Bantuan Operasional Sekolah (BOS) Tahun Anggaran {{ tahun }} Tahap {{ lpj.tahap }} Sumber {{ lpj.sumber }} dengan rincian sebagai berikut:</p>
+
+<div style="margin: 10px 0;">
+    <strong>1. RINGKASAN KEUANGAN</strong>
+    <table class="kecil" style="margin-top: 5px;">
+        <tr>
+            <td style="border: 0; padding: 2px 8px;">Total Pagu Anggaran</td>
+            <td class="n" style="border: 0; padding: 2px 8px;">{{ rp(lpj.total_pagu) }}</td>
+        </tr>
+        <tr>
+            <td style="border: 0; padding: 2px 8px;">Total Realisasi Belanja</td>
+            <td class="n" style="border: 0; padding: 2px 8px;">{{ rp(lpj.total_realisasi) }}</td>
+        </tr>
+        <tr>
+            <td style="border: 0; padding: 2px 8px;">Sisa Anggaran</td>
+            <td class="n" style="border: 0; padding: 2px 8px;">{{ rp(lpj.total_sisa) }}</td>
+        </tr>
+        <tr>
+            <td style="border: 0; padding: 2px 8px;">Dana Diterima</td>
+            <td class="n" style="border: 0; padding: 2px 8px;">{{ rp(lpj.dana_diterima) }}</td>
+        </tr>
+        <tr>
+            <td style="border: 0; padding: 2px 8px;">Saldo Kas</td>
+            <td class="n" style="border: 0; padding: 2px 8px;">{{ rp(lpj.saldo_kas) }}</td>
+        </tr>
+        <tr>
+            <td style="border: 0; padding: 2px 8px;">Saldo Bank</td>
+            <td class="n" style="border: 0; padding: 2px 8px;">{{ rp(lpj.saldo_bank) }}</td>
+        </tr>
+        <tr>
+            <td style="border: 0; padding: 2px 8px;">PPN Dipungut</td>
+            <td class="n" style="border: 0; padding: 2px 8px;">{{ rp(lpj.ppn_dipungut) }}</td>
+        </tr>
+        <tr>
+            <td style="border: 0; padding: 2px 8px;">PPh Dipotong</td>
+            <td class="n" style="border: 0; padding: 2px 8px;">{{ rp(lpj.pph_dipotong) }}</td>
+        </tr>
+        <tr>
+            <td style="border: 0; padding: 2px 8px;">Pajak Disetor</td>
+            <td class="n" style="border: 0; padding: 2px 8px;">{{ rp(lpj.pajak_disetor) }}</td>
+        </tr>
+        <tr>
+            <td style="border: 0; padding: 2px 8px;">Pajak Terutang</td>
+            <td class="n" style="border: 0; padding: 2px 8px;">{{ rp(lpj.pajak_terutang) }}</td>
+        </tr>
+    </table>
+</div>
+
+<div style="margin: 10px 0;">
+    <strong>2. REALISASI PER REKENING</strong>
+    <table class="kecil" style="margin-top: 5px;">
+        <thead>
+            <tr>
+                <th class="no">No.</th>
+                <th class="k">Kode</th>
+                <th>Uraian</th>
+                <th class="n">Anggaran (Rp)</th>
+                <th class="n">Realisasi (Rp)</th>
+                <th class="n">Sisa (Rp)</th>
+                <th class="c">%</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for i, r in enumerate(lpj.rincian) %}
+            <tr>
+                <td class="c">{{ i + 1 }}</td>
+                <td class="k">{{ r.kode }}</td>
+                <td>{{ r.uraian }}</td>
+                <td class="n">{{ rp(r.anggaran) }}</td>
+                <td class="n">{{ rp(r.realisasi) }}</td>
+                <td class="n">{{ rp(r.sisa) }}</td>
+                <td class="c">{{ r.persen }}%</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+        <tfoot>
+            <tr style="font-weight: 700; background: #fff7da;">
+                <td colspan="3" style="text-align: right;">JUMLAH</td>
+                <td class="n">{{ rp(lpj.total_anggaran) }}</td>
+                <td class="n">{{ rp(lpj.total_realisasi) }}</td>
+                <td class="n">{{ rp(lpj.total_sisa) }}</td>
+                <td class="c">{{ lpj.total_persen }}%</td>
+            </tr>
+        </tfoot>
+    </table>
+</div>
+
+<p class="indent" style="margin-top: 15px;">Demikian Laporan Pertanggungjawaban ini disusun dengan sebenar-benarnya dan dapat dipergunakan sebagaimana mestinya.</p>
+
+<div class="ttd3" style="margin-top: 30px;">
+    <table style="width: 100%;">
+        <tr>
+            <td style="width: 33%;">Mengetahui,</td>
+            <td style="width: 34%;"></td>
+            <td style="width: 33%;">{{ lembaga.tempat }}, {{ tgl_id(lpj.tanggal) }}</td>
+        </tr>
+        <tr>
+            <td>Kepala {{ lembaga.jenjang or "PKPPS" }}</td>
+            <td></td>
+            <td>Bendahara</td>
+        </tr>
+        <tr><td colspan="3" style="height: 50px;"></td></tr>
+        <tr>
+            <td class="garis">{{ lpj.kepala }}</td>
+            <td></td>
+            <td class="garis">{{ lpj.bendahara }}</td>
+        </tr>
+        {% if lpj.nip_kepala or lpj.nip_bendahara %}
+        <tr>
+            <td>NIP. {{ lpj.nip_kepala }}</td>
+            <td></td>
+            <td>NIP. {{ lpj.nip_bendahara }}</td>
+        </tr>
+        {% endif %}
+    </table>
+</div>
+
+<div style="margin-top: 30px; text-align: center;">
+    <span class="materai">MATERAI 10000</span>
+</div>
+{% endblock %}

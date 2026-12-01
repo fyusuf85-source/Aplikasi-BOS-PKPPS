@@ -1,0 +1,39 @@
+{% extends "base.j2" %}
+{% set lanskap = false %}
+{% set judul = "SURAT PENGANTAR LPJ" %}
+
+{% block content %}
+<div class="surat">
+    <div style="text-align: center; margin-bottom: 20px;">
+        <h3 style="text-decoration: underline;">SURAT PENGANTAR</h3>
+        <div>Nomor: {{ surat.nomor }}</div>
+        <div>Lampiran: {{ surat.lampiran }} Berkas</div>
+        <div>Perihal: {{ surat.perihal }}</div>
+    </div>
+
+    <p>Kepada Yth.</p>
+    <p>{{ surat.kepada }}</p>
+    <p>{{ surat.alamat_tujuan }}</p>
+
+    <p class="indent">Dengan hormat, bersama ini kami sampaikan Laporan Pertanggungjawaban Dana Bantuan Operasional Sekolah (BOS) {{ lembaga.nama }} NPSN {{ lembaga.npsn }} Tahun Anggaran {{ surat.tahun }} sebagaimana tercantum dalam lampiran.</p>
+
+    <p class="indent">Demikian Surat Pengantar ini kami sampaikan, atas perhatian dan kerjasamanya kami ucapkan terima kasih.</p>
+
+    <div style="margin-top: 30px;">
+        <div style="float: right; text-align: center; width: 45%;">
+            <p>{{ surat.tempat }}, {{ tgl_id(surat.tanggal) }}</p>
+            <p>{{ surat.penandatangan.jabatan }}</p>
+            <br><br><br>
+            <p class="garis">{{ surat.penandatangan.nama }}</p>
+            <p>NIP. {{ surat.penandatangan.nip }}</p>
+        </div>
+    </div>
+
+    <div style="clear: both; margin-top: 60px;">
+        <p><strong>Tembusan:</strong></p>
+        {% for t in surat.tembusan %}
+        <p>{{ t }}</p>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

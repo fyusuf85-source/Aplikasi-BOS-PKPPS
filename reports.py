@@ -16,8 +16,13 @@ Angka diambil dari store.py supaya sama dengan yang tampil di aplikasi.
 """
 from __future__ import annotations
 
+import base64
 import calendar
+import hashlib
+import io
+import json
 from datetime import date
+import jinja2
 
 import store
 
@@ -28,6 +33,7 @@ NAMA_BULAN_EN = ["", "January", "February", "March", "April", "May", "June",
                  "July", "August", "September", "October", "November", "December"]
 
 HARI = ["", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
+
 
 
 # ------------------------------------------------------------------ format ---
@@ -62,302 +68,78 @@ def _esc(s) -> str:
             .replace(">", "&gt;"))
 
 
-CSS = """
-@page { size: A4; margin: 12mm 12mm 13mm 14mm; }
-* { box-sizing: border-box; }
-:root { --r-radius: 12px; --r-gap: 14px; --r-pad: 18px; }
-body { font-family: "Times New Roman", Georgia, serif; font-size: 11pt;
-       color: #111; margin: 0; padding: 0; background: #e8ece9; }
-.alat { position: sticky; top: 0; z-index: 10; display: flex; gap: var(--r-gap);
-        align-items: center; padding: 10px var(--r-pad);
-        background: linear-gradient(120deg, #113a2a 0%, #1d5a3f 100%);
-        color: #fff; font-family: "Segoe UI", Arial, sans-serif; font-size: 13px;
-        border-radius: 0 0 var(--r-radius) var(--r-radius);
-        box-shadow: 0 4px 16px rgba(10, 35, 24, .18); }
-.alat-badge { display: inline-grid; place-items: center; width: 32px; height: 32px;
-        border-radius: 9px; background: #d9a800; color: #1b1600;
-        font-size: 11px; font-weight: 800; letter-spacing: .5px; flex: none; }
-.alat-judul { font-weight: 700; font-size: 14px; letter-spacing: .2px; }
-.alat-ket { padding: 5px 12px; border-radius: 999px; font-size: 12px;
-        color: #dcebe3; background: rgba(255, 255, 255, .11);
-        border: 1px solid rgba(255, 255, 255, .14); white-space: nowrap; }
-.alat button { font: inherit; padding: 7px 15px; border: 1px solid transparent;
-        border-radius: 9px; background: #d9a800; color: #221c00;
-        cursor: pointer; font-weight: 700; }
-.alat button:hover { filter: brightness(1.06); }
-.alat button.garis { background: rgba(255, 255, 255, .05); color: #fff;
-        border-color: rgba(255, 255, 255, .42); font-weight: 600; }
-.alat .sp { flex: 1; }
-.sheet { width: 210mm; min-height: 297mm; margin: var(--r-gap) auto;
-        padding: 14mm; background: #fff; border: 1px solid #dde4df;
-        border-radius: var(--r-radius); box-shadow: 0 12px 30px rgba(17, 44, 31, .14); }
-.sheet.lanskap { width: 297mm; min-height: 210mm; }
-h1, h2, h3, h4 { margin: 0; text-align: center; font-weight: 700; }
-h1 { font-size: 14pt; letter-spacing: .25px; }
-h2 { font-size: 12pt; }
-h3 { font-size: 11pt; }
-.sub { text-align: center; font-size: 10.5pt; margin: 2px 0 10px; color: #333; }
-.sub2 { text-align: center; font-size: 9.5pt; margin: -6px 0 9px; }
-table { width: 100%; border-collapse: collapse; }
-thead { display: table-header-group; }
-th, td { border: 1px solid #444; padding: 3px 5px; vertical-align: top; }
-th { background: #f1f4f1; border-color: #555; font-size: 9.5pt; text-align: center; }
-td.n, th.n { text-align: right; white-space: nowrap; }
-td.c { text-align: center; }
-td.k { white-space: nowrap; }
-.small { font-size: 9pt; }
-.tiny { font-size: 8pt; }
-.kanan { text-align: right; }
-.tengah { text-align: center; }
-.b { font-weight: 700; }
-.mt { margin-top: 12px; }
-.mt6 { margin-top: 6px; }
-.ttd { margin-top: 32px; width: 100%; page-break-inside: avoid; }
-.ttd td { border: 0; padding: 0; text-align: center; vertical-align: bottom; }
-.ttd .garis { padding-top: 70px; font-weight: 700; text-decoration: underline; }
-.info { margin: 8px 0; font-size: 10pt; }
-.info table td { border: 0; padding: 1px 4px; }
-.baris-info td { border: 0; padding: 1px 2px; font-size: 10.5pt; }
-.potong { font-size: 9.5pt; }
-.kecil td, .kecil th { font-size: 8.6pt; padding: 2px 3px; }
-.baris-kosong td::before { content: ""; display: inline-block;
-  height: 10px; vertical-align: middle; }
-.pisah { border-top: 1px dashed #999; margin: 6mm 0; }
-.pagebreak { page-break-after: always; }
-.faktur-kop { display: flex; justify-content: space-between; gap: 10mm; }
-.faktur-kop .toko { font-size: 12pt; font-weight: 700; }
-.faktur-kop .alamat { font-size: 9pt; max-width: 70mm; }
-.faktur-kop .kanan { text-align: left; font-size: 9.5pt; line-height: 1.45; }
-/* -- daftar honorarium: beri jarak atas & bawah -- */
-.honor-hal { padding-top: 6mm; }
-.honor-hal + .honor-hal { page-break-before: always; }
-.honor-hal h1 { margin: 14px 0 18px; letter-spacing: .4px; }
-.honor-hal .baris-info { margin: 0 0 14px; }
-.honor-hal .ttd { margin-top: 22px; }
-.kaki-laporan { margin-top: 11px; border-top: 1px solid #c8d1ca; padding-top: 5px;
-                font-size: 8pt; color: #4b564f; display: flex;
-                justify-content: space-between; gap: 8mm; }
-.catatan { font-size: 8.5pt; color: #444; margin-top: 6px; }
-.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8mm; }
-.cek { display: inline-block; width: 11px; height: 11px; border: 1px solid #111;
-       margin-right: 5px; vertical-align: -1px; }
-
-/* -- identitas laporan (tanpa kop) -- */
-.ident-lap { border: 0; margin: 0 0 6px; }
-.ident-lap > tbody > tr > td { border: 0; padding: 0 3px; vertical-align: top; }
-.ident-kiri { border: 0; width: auto; }
-.ident-kiri td { border: 0; padding: 1px 3px; font-size: 10pt; vertical-align: top; }
-.ident-kiri td.titik { width: 4mm; }
-.ident-kiri td.lbl { white-space: nowrap; }
-.kanan-ident { text-align: right; font-size: 9.5pt; line-height: 1.55; }
-
-/* -- identitas di atas buku -- */
-.buku-kepala { border: 0; margin-bottom: 6px; }
-.buku-kepala > tbody > tr > td { border: 0; padding: 0; vertical-align: top; }
-.buku-ident { border: 0; }
-.buku-ident td { border: 0; padding: 0 3px; font-size: 9.5pt; vertical-align: top; }
-.buku-ident .kanan-buku { text-align: right; font-size: 9pt; line-height: 1.45; }
-.judul-buku { font-size: 14pt; letter-spacing: 1px; margin-top: 14px; margin-bottom: 14px; }
-
-/* -- penutup buku kas -- */
-.penutup { margin-top: 8px; font-size: 9.5pt; page-break-inside: avoid; }
-.penutup table { width: auto; border: 0; margin-top: 2px; }
-.penutup td { border: 0; padding: 0 3px; vertical-align: top; }
-.penutup td.n { text-align: right; white-space: nowrap; }
-
-/* -- kuitansi -- */
-.kw-halaman + .kw-halaman { page-break-before: always; }
-.kuitansi { border: 1.6px solid #111; padding: 6mm 7mm 5mm; margin-bottom: 7mm;
-            page-break-inside: avoid; }
-.kw-head { display: flex; justify-content: flex-end; margin-bottom: 1mm; }
-.kw-title { text-align: center; font-size: 13pt; font-weight: 700; letter-spacing: .4px;
-            text-decoration: underline; margin: 0 0 6mm; }
-.kw-meta { width: auto; border: 0; }
-.kw-meta td { border: 0; padding: 0 3px; font-size: 9.5pt; white-space: nowrap; }
-.kw-isi { border: 0; margin-bottom: 3mm; }
-.kw-isi td { border: 0; padding: 2.5px 4px; font-size: 10.5pt; vertical-align: top; }
-.kw-isi td.lbl { width: 36mm; }
-.kw-isi td.titik { width: 4mm; }
-.kw-isi td.nominal { font-size: 13pt; font-weight: 700; }
-.kw-isi .garis-bawah { border-bottom: 1px dotted #555; }
-.kw-penerima { border: 0; margin: 3mm 0 0; }
-.kw-penerima td { border: 0; padding: 0 4px; vertical-align: top; font-size: 10pt; }
-.kw-penerima .spasi-pendek { height: 12mm; }
-.kw-ttd { border: 0; margin-top: 5mm; page-break-inside: avoid; }
-.kw-ttd td { border: 0; padding: 0 4px; vertical-align: top; font-size: 10pt; }
-.kw-ttd .spasi { height: 18mm; }
-.kw-ttd .nama { font-weight: 700; text-decoration: underline; }
-.kw-ttd .kanan-blok { text-align: left; }
-.kw-ttd .kiri-blok { text-align: left; }
-
-/* -- surat -- */
-.surat p { margin: 0 0 8px; text-align: justify; line-height: 1.5; }
-.surat .indent { text-indent: 10mm; }
-.surat ol, .surat ul { margin: 2px 0 8px 6mm; padding-left: 8mm; }
-.surat li { margin-bottom: 5px; text-align: justify; line-height: 1.45; }
-.surat table.rincian { width: auto; border: 0; margin: 4px 0 8px 14mm; }
-.surat table.rincian td { border: 0; padding: 1px 4px; vertical-align: top; }
-.materai { display: inline-block; border: 1px dashed #666; padding: 4px 8px;
-           font-size: 8pt; text-align: center; margin: 3mm 0; color: #555; }
-
-/* -- verval -- */
-.verval td, .verval th { font-size: 9pt; padding: 3px 4px; }
-.verval .status { text-align: center; width: 13mm; }
-.verval .no { text-align: center; width: 9mm; }
-
-/* -- RKAM dua kolom -- */
-.rkam2 td, .rkam2 th { font-size: 8.2pt; padding: 2px 3px; }
-.rkam2 .grp { background: #eef2ef; font-weight: 700; text-align: center; }
-.rkam2 .jml { font-weight: 700; background: #f6f6f6; }
-
-/* -- tiga tanda tangan -- */
-.ttd3 { margin-top: 18px; }
-.ttd3 td { border: 0; padding: 0 4px; text-align: center; vertical-align: bottom; }
-.ttd3 .garis { padding-top: 46px; font-weight: 700; text-decoration: underline; }
-
-@media print {
-  .alat { display: none; }
-  body { background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .sheet, .sheet.lanskap { width: auto; min-height: 0; margin: 0; padding: 0;
-      border: 0; border-radius: 0; box-shadow: none; }
-}
-"""
+_ENV = jinja2.Environment(loader=jinja2.FileSystemLoader("templates"), autoescape=True)
+for _fn in (rp, tgl_id, persen, tgl_lengkap_id):
+    _ENV.globals[_fn.__name__] = _fn
+_ENV.globals["BULAN"] = BULAN
+_ENV.globals["date"] = date
+_ENV.globals["enumerate"] = enumerate
+_ENV.filters.update({n.__name__: n for n in (rp, tgl_id, persen, tgl_lengkap_id)})
 
 
-def bungkus(judul: str, isi: str, ket: str = "", lanskap: bool = False) -> str:
-    atur = ""
-    if lanskap:
-        atur = ("<style>@page { size: A4 landscape; "
-                "margin: 10mm 10mm 11mm 12mm; }</style>")
-    ket_html = f'<span class="alat-ket">{_esc(ket)}</span>' if ket else ""
-    kelas_sheet = "sheet lanskap" if lanskap else "sheet"
-    skrip = """<script>
-function halamanAwal() {
-  var views = ["dashboard", "transaksi", "anggaran", "rekening", "aset",
-               "laporan", "tahap", "lembaga", "data"];
-  var balik = "";
-  try { balik = new URLSearchParams(location.search).get("balik") || ""; } catch (e) {}
-  if (views.indexOf(balik) === -1) balik = "dashboard";
-  return "/?view=" + balik;
-}
-function tutupLaporan() {
-  // Jika jendela ini dibuka sebagai popup, tutup jendela.
-  if (window.name === "bos_cetak" || window.opener) {
-    window.close();
-    return;
-  }
-  // Jika tidak (dibuka langsung), kembalikan ke halaman asal.
-  window.location.replace(halamanAwal());
-}
-document.addEventListener("keydown", function (e) {
-  if (e.key === "Escape") tutupLaporan();
-});
-</script>"""
-    return f"""<!doctype html>
-<html lang="id"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{_esc(judul)}</title>{skrip}<style>{CSS}</style>{atur}</head>
-<body>
-<div class="alat">
-  <span class="alat-badge">BOS</span>
-  <span class="alat-judul">{_esc(judul)}</span>
-  <span class="sp"></span>
-  {ket_html}
-  <button type="button" onclick="window.print()">Cetak / Simpan PDF</button>
-  <button type="button" class="garis" onclick="tutupLaporan()"
-          title="Kembali ke halaman aplikasi">Tutup</button>
-</div>
-<div class="{kelas_sheet}">{isi}</div>
-</body></html>"""
+def render_template(nama_template: str, lembaga: dict, tahun,
+                    qr: dict | None = None, **ctx) -> str:
+    ctx = {"lembaga": lembaga, "tahun": tahun, "qr": qr, **ctx}
+    return _ENV.get_template(f"laporan/{nama_template}.j2").render(ctx)
 
 
-def _kop(lembaga: dict) -> str:
-    """Kop Surat resmi: logo di kiri, teks di kanan (tanpa tabel, tidak bertabrakan)."""
-    logo = lembaga.get('logo', '')
-    img_html = (f'<div style="flex:0 0 25mm; text-align:center"><img src="{logo}" '
-                f'style="max-height:22mm; max-width:25mm"></div>') if logo else '<div style="flex:0 0 0"></div>'
-    return f"""<div style="display:flex; align-items:center; gap:8px; border-bottom:3px double #000;
-                  padding-bottom:10px; margin-bottom:20px">
-        {img_html}
-        <div style="flex:1; text-align:center">
-            <div style="font-size:14pt; font-weight:bold; letter-spacing:1px">{_esc(lembaga.get('yayasan', 'YAYASAN').upper())}</div>
-            <div style="font-size:11pt; font-weight:bold">PENDIDIKAN KESETARAAN PONDOK PESANTREN SALAFIYAH</div>
-            <div style="font-size:16pt; font-weight:bold">{_esc(lembaga.get('nama', '').upper())}</div>
-            <div style="font-size:10pt; margin-top:4px">{_esc(lembaga.get('alamat', ''))} {_esc(lembaga.get('desa', ''))} {_esc(lembaga.get('kecamatan', ''))} {_esc(lembaga.get('kabupaten', ''))}</div>
-        </div>
-    </div>"""
+# ------------------------------------------------------------- QR verifikasi ---
+def basis_verifikasi(con, lembaga: dict, tahun, jenis: str) -> dict:
+    """Basis deterministik untuk hash QR. Dipakai bersama oleh
+    `generate_qr_data` (encode) & endpoint `/api/verifikasi/<payload>` (decode),
+    sehingga logika hash identik di kedua sisi."""
+    ringkas = store.ringkasan(con, tahun) if con else {}
+    ident = {
+        "jenis": jenis,
+        "tahun": tahun,
+        "npsn": (lembaga or {}).get("npsn") or "",
+        "nama": (lembaga or {}).get("nama") or "",
+    }
+    angka = {k: float(v or 0) for k, v in ringkas.items() if k != "persen"}
+    return {**ident, "angka": angka}
 
 
-def _identitas_laporan(lembaga: dict, kanan: str = "", label_nama: str | None = None,
-                       sumber: str = "", dengan_npsn: bool = True) -> str:
-    """Identitas ringkas di atas laporan (tanpa kop surat)."""
-    L = _lmbg(lembaga)
-    label = label_nama or f"Nama {L}"
-    baris = [
-        (label, lembaga.get("nama")),
-        ("Desa/Kelurahan", lembaga.get("desa")),
-        ("Kecamatan", lembaga.get("kecamatan")),
-        ("Kabupaten/Kota", lembaga.get("kabupaten")),
-        ("Provinsi", lembaga.get("provinsi")),
-    ]
-    if dengan_npsn:
-        baris.append(("NPSN", lembaga.get("npsn")))
-    if sumber:
-        baris.append(("Sumber Dana", sumber))
-    isi = "".join(
-        f"<tr><td class='lbl'>{_esc(l)}</td><td class='titik'>:</td>"
-        f"<td>{_esc(v or '')}</td></tr>"
-        for l, v in baris
-    )
-    kanan_html = f'<td class="kanan-ident">{kanan}</td>' if kanan else ""
-    return (f'<table class="ident-lap"><tr><td><table class="ident-kiri">{isi}</table>'
-            f'</td>{kanan_html}</tr></table>')
+def _hash_basis(basis: dict) -> str:
+    return hashlib.sha256(
+        json.dumps(basis, sort_keys=True, default=str).encode("utf-8")).hexdigest()
 
 
-def _kaki_laporan(judul: str, lembaga: dict, ket: str = "") -> str:
-    return (f'<div class="kaki-laporan"><span>{_esc(judul)}'
-            f'{(" — " + _esc(ket)) if ket else ""}</span>'
-            f'<span>NPSN: {_esc(lembaga.get("npsn") or "-")} · '
-            f'{_esc(lembaga.get("nama") or "")}</span></div>')
+def generate_qr_data(con, lembaga: dict, tahun, jenis: str,
+                     p: dict | None = None) -> dict:
+    """Bangun tiket QR verifikasi sebuah laporan.
+
+    Mengembalikan `{hash, url, payload, data_url}`. `data_url` kosong bila
+    qrcode/PIL tak tersedia (tak crash). Endpoint verifikasi recompute hash
+    dari basis data terkini lalu membandingkan dengan `hash` di payload.
+    """
+    basis = basis_verifikasi(con, lembaga, tahun, jenis)
+    h = _hash_basis(basis)
+    payload = base64.urlsafe_b64encode(
+        json.dumps({"jenis": jenis, "tahun": tahun, "npsn": basis["npsn"],
+                    "hash": h}, sort_keys=True).encode("utf-8")
+    ).decode("ascii").rstrip("=")
+    url = f"/api/verifikasi/{payload}"
+
+    data_url = ""
+    try:
+        import qrcode
+        buf = io.BytesIO()
+        q = qrcode.QRCode(border=1)
+        q.add_data(url)
+        q.make()
+        q.make_image().convert("RGB").save(buf, format="PNG")
+        data_url = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+    except Exception:
+        data_url = ""
+
+    return {"hash": h, "url": url, "payload": payload, "data_url": data_url}
 
 
+def _halaman_kosong(judul: str, pesan: str) -> str:
+    """Fallback render untuk error/empty-state (pengganti bungkos)."""
+    return render_template("halaman", {"nama": judul}, date.today().year,
+                           judul=judul, pesan=pesan)
 
-def _tempat_ttd(lembaga: dict) -> str:
-    """Kota/kecamatan pada blok tanda tangan; dapat diubah di menu Identitas."""
-    return (lembaga or {}).get("tempat") or "Sibreh"
-
-
-def ttd(lembaga: dict, tempat: str, tanggal: str, kiri: str = "Mengetahui,",
-        jabatan_kiri: str = "Kepala", nama_kiri: str | None = None,
-        jabatan_kanan: str = "Bendahara", nama_kanan: str | None = None) -> str:
-    nama_kiri = nama_kiri or lembaga.get("kepala") or ".........................."
-    nama_kanan = nama_kanan or lembaga.get("bendahara") or ".........................."
-    nip_kiri = lembaga.get("nip_kepala") or ""
-    nip_kanan = lembaga.get("nip_bendahara") or ""
-    return f"""<table class="ttd"><tr>
-      <td style="width:50%; text-align:left; padding-left: 170px">{kiri}<br>{jabatan_kiri}
-        <div class="garis" style="text-align:left">{_esc(nama_kiri)}</div>
-        {f'NIP. {_esc(nip_kiri)}' if nip_kiri else ''}
-      </td>
-      <td style="width:50%; text-align:left; padding-left: 170px">{tempat}, {tanggal}<br>{jabatan_kanan}
-        <div class="garis" style="text-align:left">{_esc(nama_kanan)}</div>
-        {f'NIP. {_esc(nip_kanan)}' if nip_kanan else ''}
-      </td>
-    </tr></table>"""
-
-
-def _ttd_tunggal(lembaga: dict, tanggal: str, jabatan: str = "",
-                 nama: str | None = None, nip: str | None = None,
-                 materai: bool = False) -> str:
-    nama = nama if nama is not None else (lembaga.get("kepala") or "..........................")
-    nip = nip if nip is not None else (lembaga.get("nip_kepala") or "")
-    return f"""<table class="ttd"><tr><td style="width:52%"></td>
-      <td style="width:48%">{_tempat_ttd(lembaga)}, {tanggal}<br>
-        {jabatan or ('Kepala ' + _lmbg(lembaga) + ',')}
-        {('<div class="materai">materai<br>Rp6.000</div>') if materai else ''}
-        <div class="garis">{_esc(nama)}</div>
-        {f'NIP. {_esc(nip)}' if nip else ''}
-      </td></tr></table>"""
 
 
 # --------------------------------------------------------------- identitas ---
@@ -449,268 +231,75 @@ def _angka_periode(con, lembaga, p) -> dict:
 
 
 # ------------------------------------------------------------- buku/ledger ---
-def _kolom_pajak(jenis: str) -> str | None:
-    j = (jenis or "").lower().replace(" ", "")
-    if "ppn" in j:
-        return "ppn"
-    if "21" in j:
-        return "pph21"
-    if "22" in j:
-        return "pph22"
-    if "23" in j:
-        return "pph23"
-    if "4" in j or "final" in j:
-        return "pph4"
-    return None
 
 
-def _penutupan(con, lembaga, jenis: str, tahun: int, bulan: int, d: dict) -> str:
-    """Kalimat penutupan buku pada akhir bulan."""
-    akhir = calendar.monthrange(tahun, bulan)[1]
-    tgl = f"{tahun}-{bulan:02d}-{akhir:02d}"
-    pos = store.saldo_posisi(con, tgl)
-    hari = tgl_lengkap_id(tgl)
-    if jenis == "umum":
-        rincian = f"""
-          <tr><td>Saldo Kas Umum</td><td>:</td>
-              <td class="n">Rp {rp(pos['total'])}</td></tr>
-          <tr><td colspan="3" style="padding-top:3px">Terdiri dari :</td></tr>
-          <tr><td>&nbsp;&nbsp;- Saldo Bank</td><td>:</td>
-              <td class="n">Rp {rp(pos['bank'])}</td></tr>
-          <tr><td>&nbsp;&nbsp;- Saldo Kas Tunai</td><td>:</td>
-              <td class="n">Rp {rp(pos['kas'])}</td></tr>
-          <tr><td colspan="3" style="padding:4px 0 0 0">
-              <div style="border-top:1px solid #000; display:flex; justify-content:space-between; align-items:center;">
-                  <span></span>
-                  <span style="font-weight:bold; margin-top:-20px; margin-right:-15px">+</span>
-              </div>
-          </td></tr>
-          <tr class="b"><td>Jumlah</td><td>:</td>
-              <td class="n">Rp {rp(pos['total'])}</td></tr>"""
-        kalimat = (f"Pada hari ini {hari}, Buku Kas Umum ditutup dengan "
-                   f"keadaan/posisi sebagai berikut:")
-    elif jenis == "kas":
-        rincian = (f"<tr><td>Saldo Buku Kas Pembantu Tunai</td><td>:</td>"
-                   f"<td class='n'>Rp {rp(d['saldo_akhir'])}</td></tr>")
-        kalimat = (f"Pada hari ini {hari}, Buku Kas Pembantu Tunai ditutup dengan "
-                   f"keadaan/posisi sebagai berikut:")
-    elif jenis == "bank":
-        rincian = (f"<tr><td>Saldo Bank</td><td>:</td>"
-                   f"<td class='n'>Rp {rp(d['saldo_akhir'])}</td></tr>")
-        kalimat = (f"Pada hari ini {hari}, Buku Kas Pembantu Bank ditutup dengan "
-                   f"keadaan/posisi sebagai berikut:")
-    else:
-        rincian = (f"<tr><td>Saldo Buku Pembantu Pajak</td><td>:</td>"
-                   f"<td class='n'>Rp {rp(d['saldo_akhir'])}</td></tr>")
-        kalimat = (f"Pada hari ini {hari}, Buku Pembantu Pajak ditutup dengan "
-                   f"keadaan/posisi sebagai berikut:")
-    return f"""<div class="penutup">{_esc(kalimat)}
-      <table>{rincian}</table></div>"""
 
-
-def _target_baris_buku(con, tahun: int, bulan: int) -> int:
-    """Jumlah baris transaksi terbanyak antara BKU dan buku kas Tunai.
-
-    Dipakai supaya kotak tabel kedua buku memiliki tinggi yang sama.
-    """
-    return max(len(store.buku_bulanan(con, tahun, bulan, j)["baris"])
-               for j in ("umum", "kas"))
-
-
-def _ledger(con, lembaga, p, jenis: str) -> str:
+def _data_buku(con, lembaga, p, jenis: str) -> list[dict]:
+    """Bangun LIST data_bulan untuk template buku (bku/bp_kas/bp_bank/bp_pajak)."""
     tahun = _tahun(lembaga, p)
     bulan = int(p.get("bulan") or _bulan_default(con, tahun))
     d = store.buku_bulanan(con, tahun, bulan, jenis)
-    judul = {
-        "umum": "BUKU KAS UMUM",
-        "kas": "BUKU KAS PEMBANTU TUNAI",
-        "bank": "BUKU KAS PEMBANTU BANK",
-        "pajak": "BUKU PEMBANTU PAJAK",
-    }[jenis]
-    kode_buku = {
-        "umum": "BKU", "kas": "BKU - TUNAI", "bank": "BKU - BANK",
-        "pajak": "BKU - PAJAK",
-    }[jenis]
-    format_buku = {
-        "umum": "BOS K-2", "pajak": "BOS K-3", "kas": "BOS K-4", "bank": "BOS K-5",
-    }[jenis]
+    tahap = {tp["id"]: tp["nama"] for tp in store.daftar_tahap(con)}
 
-    if bulan == 1:
-        saldo_lalu = "Saldo tahun lalu"
-    elif bulan == 7:
-        saldo_lalu = "Saldo semester lalu"
-    else:
-        saldo_lalu = "Saldo bulan lalu"
+    baris = []
+    for b in d["baris"]:
+        if jenis == "pajak":
+            baris.append({
+                "tanggal": tgl_id(b["tanggal"]),
+                "no_bukti": b.get("no_bukti") or "",
+                "uraian": b.get("uraian") or "",
+                "jenis_pajak": b.get("jenis_pajak") or "",
+                "ppn": float(b.get("ppn") or 0),
+                "pph": float(b.get("potongan") or 0),
+                "disetor": float(b.get("disetor") or 0),
+                "saldo": float(b.get("saldo") or 0),
+            })
+        else:
+            baris.append({
+                "tanggal": tgl_id(b["tanggal"]),
+                "no_bukti": b.get("no_bukti") or "",
+                "uraian": (b.get("uraian") or "") + (
+                    f" — {b['rincian']}" if b.get("rincian") else ""),
+                "kode": b.get("kode") or "",
+                "tahap": tahap.get(b.get("tahap_id"), b.get("kategori") or ""),
+                "masuk": float(b.get("masuk") or 0),
+                "keluar": float(b.get("keluar") or 0),
+                "saldo": float(b.get("saldo") or 0),
+            })
 
-    L = _lmbg(lembaga)
-    sumber = _nama_bantuan(lembaga)
-    ident = f"""<table class="buku-kepala"><tr>
-      <td><table class="buku-ident">
-        <tr><td style="width:26mm">Nama Sekolah</td><td style="width:3mm">:</td>
-            <td>{_esc(lembaga.get('nama') or '')}</td></tr>
-        <tr><td>Desa</td><td>:</td>
-            <td>{_esc(lembaga.get('desa') or '')}</td></tr>
-        <tr><td>Kecamatan</td><td>:</td>
-            <td>{_esc(lembaga.get('kecamatan') or '')}</td></tr>
-        <tr><td>Kabupaten/Kota</td><td>:</td><td>{_esc(lembaga.get('kabupaten') or '')}</td></tr>
-        <tr><td>Provinsi</td><td>:</td><td>{_esc(lembaga.get('provinsi') or '')}</td></tr>
-        <tr><td>NPSN</td><td>:</td><td>{_esc(lembaga.get('npsn') or '')}</td></tr>
-        <tr><td>Sumber Dana</td><td>:</td><td>{_esc(sumber)}</td></tr>
-      </table></td>
-      <td class="kanan-buku" style="text-align: left; padding-left: 90mm;">
-        <div class="b">{kode_buku}</div>
-        <div>BULAN : {BULAN[bulan].upper()} TAHUN : {tahun}</div>
-        <div class="small">FORMAT {format_buku}</div>
-      </td>
-    </tr></table>"""
-
+    bulan_data = {
+        "bulan": bulan,
+        "saldo_awal": float(d.get("saldo_awal") or 0),
+        "baris": baris,
+        "jumlah_masuk": float(d.get("jumlah_masuk") or 0),
+        "jumlah_keluar": float(d.get("jumlah_keluar") or 0),
+        "saldo_akhir": float(d.get("saldo_akhir") or 0),
+    }
     if jenis == "pajak":
-        kepala = ["Tanggal", "No. Bukti", "Uraian", "Saldo", "PPN", "PPh 21",
-                  "PPh 22", "PPh 23", "PPh 4(2)",
-                  "Penerimaan/Debit", "Pengeluaran/Kredit"]
-        th = "".join(f"<th>{k}</th>" for k in kepala)
-        baris = []
-        baris.append(
-            f"<tr><td class='k'>{tgl_id(f'{tahun}-{bulan:02d}-01')}</td>"
-            f"<td></td><td class='b'>{saldo_lalu}</td>"
-            f"<td class='n b'>{rp(d['saldo_awal'])}</td>"
-            + "<td></td>" * 5 + "<td></td><td></td></tr>"
-        )
-        for b in d["baris"]:
-            uraian = b["uraian"]
-            label = []
-            if b.get("ppn"):
-                label.append("PPN")
-            if b.get("potongan"):
-                label.append(b.get("jenis_pajak") or "PPh")
-            if label:
-                uraian = f"({' + '.join(label)}) - {uraian}"
-            if b.get("rincian"):
-                uraian += f" — {b['rincian']}"
-            kol = {"ppn": 0.0, "pph21": 0.0, "pph22": 0.0, "pph23": 0.0, "pph4": 0.0}
-            if b.get("ppn"):
-                kol["ppn"] += b["ppn"]
-            if b.get("potongan"):
-                k = _kolom_pajak(b.get("jenis_pajak"))
-                if k:
-                    kol[k] += b["potongan"]
-            baris.append(
-                f"<tr><td class='k'>{tgl_id(b['tanggal'])}</td>"
-                f"<td class='k'>{_esc(b.get('no_bukti') or '')}</td>"
-                f"<td>{_esc(uraian)}</td>"
-                f"<td class='n'>{rp(b['saldo'])}</td>"
-                + "".join(f"<td class='n'>{rp(kol[x]) if kol[x] else ''}</td>"
-                          for x in ("ppn", "pph21", "pph22", "pph23", "pph4"))
-                + f"<td class='n'>{rp(b['masuk']) if b['masuk'] else ''}</td>"
-                f"<td class='n'>{rp(b['keluar']) if b['keluar'] else ''}</td>"
-                + "</tr>"
-            )
-        if not d["baris"]:
-            baris.append(f"<tr><td colspan='{len(kepala)}' class='c small' "
-                         "style='padding:14px'>Belum ada transaksi pada bulan ini.</td></tr>")
-        total_pajak = {"ppn": 0.0, "pph21": 0.0, "pph22": 0.0, "pph23": 0.0, "pph4": 0.0}
-        for b in d["baris"]:
-            if b.get("ppn"):
-                total_pajak["ppn"] += b["ppn"]
-            if b.get("potongan"):
-                k = _kolom_pajak(b.get("jenis_pajak"))
-                if k:
-                    total_pajak[k] += b["potongan"]
-        jumlah = (
-            f"<tr class='b'><td colspan='3' class='c'>Jumlah bulan ini</td>"
-            f"<td class='n'>{rp(d['saldo_akhir'])}</td>"
-            + "".join(f"<td class='n'>{rp(total_pajak[x]) if total_pajak[x] else ''}</td>"
-                      for x in ("ppn", "pph21", "pph22", "pph23", "pph4"))
-            + f"<td class='n'>{rp(d['jumlah_masuk'])}</td>"
-            f"<td class='n'>{rp(d['jumlah_keluar'])}</td>"
-            + "</tr>"
-        )
-    else:
-        masuk_head = "Debet" if jenis == "bank" else "Pemasukan"
-        keluar_head = "Kredit" if jenis == "bank" else "Pengeluaran"
-        kepala = ["Tanggal", "Kode", "Kode Rekening", "No. Bukti", "Kegiatan",
-                  "Uraian Transaksi", masuk_head, keluar_head, "Saldo"]
-        th = "".join(f"<th>{k}</th>" for k in kepala)
-        baris = []
-        baris.append(
-            f"<tr><td class='k'>{tgl_id(f'{tahun}-{bulan:02d}-01')}</td>"
-            f"<td></td><td></td><td></td><td></td><td class='b'>{saldo_lalu}</td>"
-            f"<td></td><td></td><td class='n b'>{rp(d['saldo_awal'])}</td></tr>"
-        )
-        for b in d["baris"]:
-            uraian = b["uraian"]
-            if b.get("rincian"):
-                uraian += f" — {b['rincian']}"
-            baris.append(
-                f"<tr><td class='k'>{tgl_id(b['tanggal'])}</td>"
-                f"<td class='c'>{_esc(b.get('kategori') or '')}</td>"
-                f"<td class='k'>{_esc(b.get('kode') or '')}</td>"
-                f"<td class='k'>{_esc(b.get('no_bukti') or '')}</td>"
-                f"<td>{_esc(store.NAMA_KATEGORI.get(b.get('kategori') or '', ''))}</td>"
-                f"<td>{_esc(uraian)}</td>"
-                f"<td class='n'>{rp(b['masuk']) if b['masuk'] else ''}</td>"
-                f"<td class='n'>{rp(b['keluar']) if b['keluar'] else ''}</td>"
-                f"<td class='n'>{rp(b['saldo'])}</td></tr>"
-            )
-        if not d["baris"]:
-            baris.append(f"<tr><td colspan='{len(kepala)}' class='c small' "
-                         "style='padding:14px'>Belum ada transaksi pada bulan ini.</td></tr>")
-        if jenis in ("umum", "kas"):
-            kosong = max(0, _target_baris_buku(con, tahun, bulan) - len(d["baris"]))
-            for _ in range(kosong):
-                baris.append("<tr class='baris-kosong'>"
-                             + "<td></td>" * len(kepala) + "</tr>")
-        jumlah = (
-            f"<tr class='b'><td colspan='6' class='c'>Jumlah bulan ini</td>"
-            f"<td class='n'>{rp(d['jumlah_masuk'])}</td>"
-            f"<td class='n'>{rp(d['jumlah_keluar'])}</td>"
-            f"<td class='n'>{rp(d['saldo_akhir'])}</td></tr>"
-        )
-
-    akhir = calendar.monthrange(tahun, bulan)[1]
-    return f"""{ident}
-      <h1 class="judul-buku">{judul}</h1>
-      <table class="kecil"><thead><tr>{th}</tr></thead>
-      <tbody>{''.join(baris)}{jumlah}</tbody></table>
-      {_penutupan(con, lembaga, jenis, tahun, bulan, d)}
-      {ttd(lembaga, _tempat_ttd(lembaga),
-           tgl_id(f'{tahun}-{bulan:02d}-{akhir:02d}'),
-           jabatan_kiri='Kepala ' + L, jabatan_kanan='Bendahara')}
-      {""}"""
-
+        bulan_data["total_ppn"] = sum(x["ppn"] for x in baris)
+        bulan_data["total_pph"] = sum(x["pph"] for x in baris)
+        bulan_data["jumlah_disetor"] = sum(x["disetor"] for x in baris)
+    return [bulan_data]
 
 
 def lap_bku(con, lembaga, p):
-    tahun = _tahun(lembaga, p)
-    bulan = int(p.get("bulan") or _bulan_default(con, tahun))
-    return bungkus("Buku Kas Umum",
-                   _ledger(con, lembaga, p, "umum"),
-                   f"{_bulan_teks(tahun, bulan)} · {lembaga.get('nama', '')}",
-                   lanskap=True)
+    return render_template("bku", lembaga, _tahun(lembaga, p),
+                           data_bulan=_data_buku(con, lembaga, p, "umum"))
 
 
 def lap_bp_kas(con, lembaga, p):
-    tahun = _tahun(lembaga, p)
-    bulan = int(p.get("bulan") or _bulan_default(con, tahun))
-    return bungkus("Buku Pembantu Kas",
-                   _ledger(con, lembaga, p, "kas"),
-                   _bulan_teks(tahun, bulan), lanskap=True)
+    return render_template("bp_kas", lembaga, _tahun(lembaga, p),
+                           data_bulan=_data_buku(con, lembaga, p, "kas"))
 
 
 def lap_bp_bank(con, lembaga, p):
-    tahun = _tahun(lembaga, p)
-    bulan = int(p.get("bulan") or _bulan_default(con, tahun))
-    return bungkus("Buku Pembantu Bank",
-                   _ledger(con, lembaga, p, "bank"),
-                   _bulan_teks(tahun, bulan), lanskap=True)
+    return render_template("bp_bank", lembaga, _tahun(lembaga, p),
+                           data_bulan=_data_buku(con, lembaga, p, "bank"))
 
 
 def lap_bp_pajak(con, lembaga, p):
-    tahun = _tahun(lembaga, p)
-    bulan = int(p.get("bulan") or _bulan_default(con, tahun))
-    return bungkus("Buku Pembantu Pajak",
-                   _ledger(con, lembaga, p, "pajak"),
-                   _bulan_teks(tahun, bulan), lanskap=True)
+    return render_template("bp_pajak", lembaga, _tahun(lembaga, p),
+                           data_bulan=_data_buku(con, lembaga, p, "pajak"))
 
 
 # --------------------------------------------------------------- kuitansi ---
@@ -719,12 +308,6 @@ def _sumber_dana(lembaga, p, t=None) -> str:
         return "Dana pihak ketiga"
     return f"Dana {_bops(lembaga)} periode {_periode_pendek(lembaga, p)}"
 
-
-def _kw_jenis(t) -> tuple[str, str]:
-    """(judul, label) — penerimaan dana vs pembayaran/pengeluaran."""
-    if (t.get("dari") or "").strip() == "Pemerintah":
-        return "BUKTI PENERIMAAN", "Sudah diterima oleh"
-    return "BUKTI PEMBAYARAN", "Sudah diterima dari"
 
 
 def _penerima(t, lembaga) -> str:
@@ -743,116 +326,29 @@ def _nama_honor(t, h, lembaga) -> str:
     return _penerima(t, lembaga)
 
 
-def _satu_kuitansi(lembaga, p, t, nomor: int | None = None) -> str:
-    pot = float(t.get("potongan_hitung") or 0)
-    dpp = float(t.get("nilai") or 0)
-    ppn = float(t.get("ppn_hitung") or 0)
-    nilai = dpp + ppn
-    dibayar = nilai - pot
-    penerima = _penerima(t, lembaga)
-    kepala = lembaga.get("kepala") or ".........................."
-    bendahara = lembaga.get("bendahara") or ".........................."
-    jenis, label = _kw_jenis(t)
-    penerimaan = (t.get("dari") or "").strip() == "Pemerintah"
-    label_uraian = "Keterangan" if penerimaan else "Untuk pembayaran"
-    isi_penerima = ("Penerima Bantuan" if penerimaan else "Penerima")
-    L = _lmbg(lembaga)
-    uraian = t.get("uraian") or ""
-    if t.get("rincian"):
-        uraian += f" — {t['rincian']}"
-    tgl = tgl_id(t.get("tanggal"))
-    no = t.get("no_bukti") or "-"
-    catatan_potong = ""
-    if ppn > 0:
-        catatan_potong += (
-            f"<tr><td class='lbl'>PPN</td><td class='titik'>:</td>"
-            f"<td>Rp {rp(ppn)},- (ditambahkan)</td></tr>"
-        )
-    if pot > 0:
-        catatan_potong += (
-            f"<tr><td class='lbl'>Potongan Pajak</td><td class='titik'>:</td>"
-            f"<td>{_esc(t.get('jenis_pajak') or 'Pajak')} Rp {rp(pot)},- "
-            f"(jumlah dibayarkan Rp {rp(dibayar)},-)</td></tr>"
-        )
 
-    if penerimaan:
-        kanan_bawah = f"""{_tempat_ttd(lembaga)}, {tgl}<br>{isi_penerima},
-          <div class="spasi"></div>
-          <div class="nama">{_esc(kepala)}</div>
-          <div>NIP. {_esc(lembaga.get('nip_kepala') or '......................')}</div>"""
-        blok_penerima = ""
-        kiri_bawah = (f"Mengetahui,<br>Ketua Yayasan "
-                      f"{_esc(lembaga.get('yayasan') or '')}"
-                      f"<div class='spasi'></div>"
-                      f"<div class='nama'>{_esc(lembaga.get('ketua_yayasan') or '..........................')}</div>")
-    else:
-        blok_penerima = f"""<table class="kw-penerima"><tr>
-          <td style="width:50%"></td>
-          <td class="kanan-blok" style="width:50%">
-            <div>{isi_penerima},</div>
-            <div class="spasi-pendek"></div>
-            <div class="nama">{_esc(penerima)}</div>
-            <div class="small mt6">Lunas dibayar tgl. {tgl}</div>
-          </td></tr></table>"""
-        kiri_bawah = (f"Setuju Dikeluarkan,<br>Kepala {_esc(lembaga.get('nama') or '')},"
-                      f"<div class='spasi'></div>"
-                      f"<div class='nama'>{_esc(kepala)}</div>"
-                      f"<div>NIP. {_esc(lembaga.get('nip_kepala') or '......................')}</div>")
-        kanan_bawah = (f"{_tempat_ttd(lembaga)}, {tgl}<br>Bendahara,"
-                       f"<div class='spasi'></div>"
-                       f"<div class='nama'>{_esc(bendahara)}</div>"
-                       f"<div>NIP. {_esc(lembaga.get('nip_bendahara') or '......................')}</div>")
-
-    return f"""<div class="kuitansi">
-      <div class="kw-head">
-        <table class="kw-meta">
-          <tr><td>No. Bukti</td><td>:</td><td><b>{_esc(no)}</b></td></tr>
-          <tr><td>Tahun Anggaran</td><td>:</td><td>{_tahun(lembaga, p)}</td></tr>
-        </table>
-      </div>
-      <div class="kw-title">KUITANSI/{jenis}</div>
-      <table class="kw-isi">
-        <tr><td class="lbl">{label}</td><td class="titik">:</td>
-            <td>Kepala {_esc(lembaga.get('nama') or '')}</td></tr>
-        <tr><td class="lbl">{_esc(L)}</td><td class="titik">:</td>
-            <td>{_esc(lembaga.get('nama') or '')}</td></tr>
-        <tr><td class="lbl">Desa</td><td class="titik">:</td>
-            <td>{_esc(lembaga.get('desa') or '')}</td></tr>
-        <tr><td class="lbl">Kecamatan</td><td class="titik">:</td>
-            <td>{_esc(lembaga.get('kecamatan') or '')}</td></tr>
-        <tr><td class="lbl">Kabupaten</td><td class="titik">:</td>
-            <td>{_esc(lembaga.get('kabupaten') or '')}</td></tr>
-        <tr><td class="lbl">Provinsi</td><td class="titik">:</td>
-            <td>{_esc(lembaga.get('provinsi') or '')}</td></tr>
-        <tr><td class="lbl">Jumlah Uang</td><td class="titik">:</td>
-            <td class="nominal">Rp {rp(nilai)},-</td></tr>
-        <tr><td class="lbl">Terbilang</td><td class="titik">:</td>
-            <td><i>{_esc(store.terbilang(nilai))}</i></td></tr>
-        <tr><td class="lbl">{label_uraian}</td><td class="titik">:</td>
-            <td>{_esc(uraian)}</td></tr>
-        {catatan_potong}
-        <tr><td class="lbl">Sumber Dana</td><td class="titik">:</td>
-            <td>{_esc(_sumber_dana(lembaga, p, t))}</td></tr>
-      </table>
-      {blok_penerima}
-      <table class="kw-ttd"><tr>
-        <td class="kiri-blok" style="width:50%">{kiri_bawah}</td>
-        <td class="kanan-blok" style="width:50%">{kanan_bawah}</td>
-      </tr></table>
-    </div>"""
-
+def _kw_data(lembaga, t) -> dict:
+    """Konversi transaksi t menjadi dict untuk template kuitansi."""
+    return {
+        "nomor": t.get("no_bukti") or "-",
+        "tanggal": t.get("tanggal") or "",
+        "penerima": _penerima(t, lembaga),
+        "terbilang": store.terbilang(float(t.get("nilai") or 0) + float(t.get("ppn_hitung") or 0)),
+        "uraian": (t.get("uraian") or "") + (f" — {t['rincian']}" if t.get("rincian") else ""),
+        "jumlah": float(t.get("nilai") or 0) + float(t.get("ppn_hitung") or 0),
+        "nip_penerima": t.get("penerima_nip") or "-",
+    }
 
 
 def lap_kuitansi(con, lembaga, p):
     tid = p.get("id")
     if not tid:
-        return bungkus("Kuitansi", "<p>Pilih salah satu transaksi lebih dahulu.</p>")
+        return _halaman_kosong("Kuitansi", "Pilih salah satu transaksi.")
     t = store.ambil_transaksi(con, int(tid))
     if not t:
-        return bungkus("Kuitansi", "<p>Transaksi tidak ditemukan.</p>")
-    isi = _satu_kuitansi(lembaga, p, t)
-    return bungkus("Kuitansi " + (t.get("no_bukti") or ""), isi,
-                   t.get("uraian", "")[:60])
+        return _halaman_kosong("Kuitansi", "Transaksi tidak ditemukan.")
+    return render_template("kuitansi", lembaga, _tahun(lembaga, p),
+                           kuitansi=[_kw_data(lembaga, t)])
 
 
 def lap_kuitansi_massal(con, lembaga, p):
@@ -866,290 +362,142 @@ def lap_kuitansi_massal(con, lembaga, p):
         and (not tahap_id or t.get("tahap_id") == tahap_id)
     ]
     if not data:
-        return bungkus("Kuitansi Massal",
-                       "<p class='tengah'>Tidak ada transaksi belanja pada rentang tanggal itu.</p>")
-    bagian = []
-    for t in data:
-        bagian.append(f'<div class="kw-halaman">{_satu_kuitansi(lembaga, p, t)}</div>')
-    total = sum(float(t["bruto"]) for t in data)
-    nama_tahap = (next((x["nama"] for x in store.daftar_tahap(con)
-                        if x["id"] == tahap_id), "Semua") if tahap_id else "Semua")
-    muka = f"""{_identitas_laporan(lembaga, kanan=f"<div class='b'>TAHUN ANGGARAN {tahun}</div>")}
-      <h2 class="mt">KUMPULAN KUITANSI / BUKTI PENGELUARAN</h2>
-      <div class="sub">{_nama_bantuan(lembaga)} — {_periode_pendek(lembaga, p)}</div>
-      <table class="baris-info mt" style="width:100%">
-        <tr><td style="width:40mm">Tahun Anggaran</td><td style="width:4mm">:</td>
-            <td>{tahun}</td></tr>
-        <tr><td>Periode</td><td>:</td>
-            <td>{tgl_id(dari)} s.d. {tgl_id(sampai)}</td></tr>
-        <tr><td>Tahap</td><td>:</td><td>{_esc(nama_tahap)}</td></tr>
-        <tr><td>Jumlah kuitansi</td><td>:</td><td>{len(data)} lembar</td></tr>
-        <tr><td>Total nilai</td><td>:</td><td>Rp {rp(total)},-</td></tr>
-      </table>
-      {ttd(lembaga, _tempat_ttd(lembaga), _tgl_laporan(lembaga, p))}
-      <div class="pagebreak"></div>"""
-    return bungkus("Kuitansi Massal", muka + "".join(bagian),
-                   f"{len(data)} kuitansi · Rp {rp(total)}")
+        return _halaman_kosong("Kuitansi Massal", "Tidak ada transaksi belanja.")
+    return render_template("kuitansi_massal", lembaga, tahun,
+                           kuitansi=[_kw_data(lembaga, t) for t in data])
 
 
 def lap_sk_panitia(con, lembaga, p):
     tid = p.get("id")
     if not tid:
-        return bungkus("SK Panitia", "<p>Pilih transaksi yang punya SK Panitia.</p>")
+        return _halaman_kosong("SK Panitia", "Pilih transaksi yang punya SK Panitia.")
     t = store.ambil_transaksi(con, int(tid))
     if not t:
-        return bungkus("SK Panitia", "<p>Transaksi tidak ditemukan.</p>")
+        return _halaman_kosong("SK Panitia", "Transaksi tidak ditemukan.")
     sk_list = t.get("sk_panitia") or []
     if not sk_list:
-        return bungkus("SK Panitia", f"<p>Transaksi {t.get('no_bukti')} belum diaktifkan SK Panitianya.</p>")
-    
-    sk = sk_list[0] # Ambil SK pertama
-    nomor = _esc(sk.get('nomor') or '...')
-    tanggal = tgl_id(sk.get('tanggal')) if sk.get('tanggal') else '...'
-    tentang = _esc(sk.get('tentang') or t.get('uraian') or '...')
-    
-    anggota = sk.get('anggota') or []
-    # Kelompokkan berdasarkan seksi atau tampilkan langsung
-    # Contoh format seperti contoh docx: Menimbang, Mengingat, Memutuskan, Lampiran Susunan Panitia
-    
-    rows = "".join(
-        f'<tr><td style="border:1px solid #000; padding:4px; text-align:center">{n}</td>'
-        f'<td style="border:1px solid #000; padding:4px">{_esc(a.get("nama"))}</td>'
-        f'<td style="border:1px solid #000; padding:4px">{_esc(a.get("jabatan"))}</td>'
-        f'<td style="border:1px solid #000; padding:4px">{_esc(a.get("seksi"))}</td></tr>'
-        for n, a in enumerate(anggota, 1)
-    )
+        return _halaman_kosong("SK Panitia", f"Transaksi {t.get('no_bukti')} belum diaktifkan SK Panitianya.")
 
-    isi = f"""
-    <div style="padding:10mm; font-size:11pt; line-height:1.5">
-        {_kop(lembaga)}
-        <div style="text-align:center; font-weight:bold; font-size:13pt; margin-top:20px">SURAT KEPUTUSAN</div>
-        <div style="text-align:center; font-weight:bold; font-size:12pt">KEPALA {_esc(lembaga.get('nama').upper())}</div>
-        <div style="text-align:center; font-size:11pt; margin-top:4px">NOMOR : {nomor}</div>
-        
-        <div style="text-align:center; font-weight:bold; margin:20px 0">TENTANG</div>
-        <div style="text-align:center; font-weight:bold; text-transform:uppercase">{tentang}</div>
-        
-        <div style="text-align:center; font-weight:bold; font-size:12pt; margin:20px 0">KEPALA {_esc(lembaga.get('nama').upper())},</div>
-        
-        <table style="width:100%; margin-top:10px">
-          <tr><td style="width:15%; vertical-align:top">Menimbang</td><td style="width:2%; vertical-align:top">:</td><td style="vertical-align:top">Bahwa dalam rangka kelancaran pelaksanaan kegiatan pada {_esc(lembaga.get('nama'))}, dipandang perlu menetapkan Panitia Pelaksana yang tercantum dalam lampiran keputusan ini.</td></tr>
-          <tr><td style="vertical-align:top">Mengingat</td><td style="vertical-align:top">:</td><td style="vertical-align:top">1. Undang-Undang Nomor 20 Tahun 2003 tentang Sistem Pendidikan Nasional;<br>2. Peraturan yang berlaku.</td></tr>
-        </table>
-        
-        <div style="text-align:center; font-weight:bold; font-size:12pt; margin:20px 0">MEMUTUSKAN</div>
-        
-        <table style="width:100%">
-          <tr><td style="width:15%; vertical-align:top">Menetapkan</td><td style="width:2%; vertical-align:top">:</td><td style="vertical-align:top"><b>KESATU</b> : Membentuk Panitia Pelaksana sebagaimana tercantum dalam lampiran keputusan ini.<br><b>KEDUA</b> : Segala biaya yang timbul dibebankan pada anggaran yang relevan.<br><b>KETIGA</b> : Keputusan ini berlaku sejak tanggal ditetapkan.</td></tr>
-        </table>
-        
-        <div style="margin-top:20px; float:right; width:70mm; text-align:left">
-            <div>Ditetapkan di : {lembaga.get('tempat') or '...'}</div>
-            <div>Pada Tanggal : {tanggal}</div>
-            <div style="margin-top:10px">Kepala Sekolah,</div>
-            <div style="height:60px"></div>
-            <div><b>{_esc(lembaga.get('kepala') or '...')}</b></div>
-            <div>NIP. {_esc(lembaga.get('nip_kepala') or '...')}</div>
-        </div>
-        <div style="clear:both"></div>
-        
-        <div class="pagebreak"></div>
-        
-        <!-- LAMPIRAN -->
-        <div style="text-align:right; font-weight:bold">LAMPIRAN : SURAT KEPUTUSAN KEPALA SEKOLAH</div>
-        <div style="text-align:right">NOMOR : {nomor}</div>
-        <div style="text-align:right">TANGGAL : {tanggal}</div>
-        
-        <div style="text-align:center; font-weight:bold; font-size:12pt; margin:20px 0">
-            SUSUNAN PANITIA PELAKSANA<br>TENTANG {tentang}
-        </div>
-        
-        <table style="width:100%; border-collapse:collapse; margin-top:15px">
-          <thead><tr style="background:#f0f0f0">
-            <th style="border:1px solid #000; padding:6px; width:8%">No</th>
-            <th style="border:1px solid #000; padding:6px; width:35%">Nama</th>
-            <th style="border:1px solid #000; padding:6px; width:30%">Jabatan dalam Panitia</th>
-            <th style="border:1px solid #000; padding:6px; width:27%">Seksi / Keterangan</th>
-          </tr></thead>
-          <tbody>{rows}</tbody>
-        </table>
-        
-        <div style="margin-top:30px; float:right; width:70mm; text-align:left">
-            <div>Kepala Sekolah,</div>
-            <div style="height:60px"></div>
-            <div><b>{_esc(lembaga.get('kepala') or '...')}</b></div>
-            <div>NIP. {_esc(lembaga.get('nip_kepala') or '...')}</div>
-        </div>
-        <div style="clear:both"></div>
-    </div>
-    """
-    return bungkus("SK Panitia", isi)
+    sk = sk_list[0]
+    anggota = sk.get("anggota") or []
+    sk_ctx = {
+        "nomor": sk.get("nomor") or "...",
+        "tentang": sk.get("tentang") or t.get("uraian") or "...",
+        "pejabat": {
+            "nama": lembaga.get("kepala") or "...",
+            "nip": lembaga.get("nip_kepala") or "...",
+            "pangkat": lembaga.get("pangkat_kepala") or "",
+            "jabatan": f"Kepala {lembaga.get('nama', '')}".strip(),
+        },
+        "mengingat": "1. Undang-Undang Nomor 20 Tahun 2003 tentang Sistem Pendidikan Nasional.",
+        "nama_panitia": sk.get("nama_panitia") or "Pelaksana Kegiatan",
+        "tahun": _tahun(lembaga, p),
+        "anggota": [
+            {"nama": a.get("nama") or "", "nip": a.get("nip") or "-",
+             "jabatan": a.get("jabatan") or a.get("seksi") or ""}
+            for a in anggota
+        ],
+        "nomor_tugas": t.get("no_surat_tugas") or "...",
+        "tanggal_tugas": t.get("tgl_surat_tugas") or "",
+        "mulai": t.get("st_mulai") or sk.get("mulai") or "",
+        "selesai": t.get("st_selesai") or sk.get("selesai") or "",
+        "tempat": lembaga.get("tempat") or "...",
+        "tanggal": sk.get("tanggal") or "",
+        "tembusan": [
+            "Yayasan",
+            "Bendahara",
+            "Arsip",
+        ],
+    }
+    return render_template("sk_panitia", lembaga, _tahun(lembaga, p), sk=sk_ctx)
 
 
 def lap_surat_tugas(con, lembaga, p):
     tid = p.get("id")
     if not tid:
-        return bungkus("Surat Tugas", "<p>Pilih transaksi yang punya surat tugas.</p>")
+        return _halaman_kosong("Surat Tugas", "Pilih transaksi yang punya surat tugas.")
     t = store.ambil_transaksi(con, int(tid))
     if not t:
-        return bungkus("Surat Tugas", "<p>Transaksi tidak ditemukan.</p>")
+        return _halaman_kosong("Surat Tugas", "Transaksi tidak ditemukan.")
     no_st = (t.get("no_surat_tugas") or "").strip()
     if not no_st:
-        return bungkus("Surat Tugas", f"<p>Transaksi {t.get('no_bukti')} belum diaktifkan surat tugasnya.</p>")
-    
-    tgl_st = (t.get("tgl_surat_tugas") or "").strip()
-    keperluan = (t.get("st_keperluan") or "").strip() or (t.get("uraian") or "")
-    hari = (t.get("st_hari") or "").strip() or (tgl_id(tgl_st) if tgl_st else "...")
-    tempat = (t.get("st_tempat") or "").strip() or "..."
-    penerima_list = t.get("surat_tugas_penerima") or []
-    if not penerima_list:
-        penerima_html = f"<tr><td>{_esc(t.get('penerima') or '...')}</td><td>-</td><td>-</td></tr>"
-    else:
-        penerima_html = "".join(
-            f"<tr><td>{_esc(s['nama'])}</td><td>{_esc(s['nip'])}</td><td>{_esc(s['jabatan'])}</td></tr>"
-            for s in penerima_list
-        )
+        return _halaman_kosong("Surat Tugas",
+                               f"Transaksi {t.get('no_bukti')} belum diaktifkan surat tugasnya.")
 
-    isi = f"""
-    <div style="padding:10mm;">
-        {_kop(lembaga)}
-        <div style="text-align:center; font-weight:bold; font-size:14pt; text-decoration:underline; margin-top:15px">SURAT TUGAS</div>
-        <div style="text-align:center">Nomor: {no_st}</div>
-        <div style="margin-top:20px">
-            Yang bertanda tangan di bawah ini Kepala {_esc(lembaga.get('nama'))}, dengan ini menugaskan kepada:
-        </div>
-        <table style="width:100%; border-collapse:collapse; margin-top:12px">
-          <thead><tr style="background:#f0f0f0">
-            <th style="border:1px solid #000; padding:6px; width:10%">No</th>
-            <th style="border:1px solid #000; padding:6px; width:35%">Nama</th>
-            <th style="border:1px solid #000; padding:6px; width:25%">NIP</th>
-            <th style="border:1px solid #000; padding:6px; width:30%">Jabatan</th>
-          </tr></thead>
-          <tbody>{"".join(f'<tr><td style="border:1px solid #000; padding:4px; text-align:center">{n}</td><td style="border:1px solid #000; padding:4px">{_esc(s["nama"])}</td><td style="border:1px solid #000; padding:4px">{_esc(s["nip"])}</td><td style="border:1px solid #000; padding:4px">{_esc(s["jabatan"])}</td></tr>' for n, s in enumerate(penerima_list, 1))}</tbody>
-        </table>
-        <div style="margin-top:16px; line-height:1.8">
-          <div style="display:flex"><span style="width:30mm">Keperluan</span><span>: {_esc(keperluan)}</span></div>
-          <div style="display:flex"><span style="width:30mm">Tanggal</span><span>: {_esc(hari)}</span></div>
-          <div style="display:flex"><span style="width:30mm">Tempat</span><span>: {_esc(tempat)}</span></div>
-        </div>
-        <div style="margin-top:40px">Demikian surat tugas ini dibuat untuk dilaksanakan dengan penuh tanggung jawab.</div>
-        <div style="margin-top:20px; float:right; width:70mm; text-align:left">
-            <div>{lembaga.get('tempat') or '...'}, {tgl_id(tgl_st) if tgl_st else '...'}</div>
-            <div>Kepala Sekolah</div>
-            <div style="height:60px"></div>
-            <div><b>{_esc(lembaga.get('kepala') or '...')}</b></div>
-            <div>NIP. {_esc(lembaga.get('nip_kepala') or '...')}</div>
-        </div>
-        <div style="clear:both"></div>
-    </div>
-    """
-    return bungkus("Surat Tugas", isi)
+    tgl_st = (t.get("tgl_surat_tugas") or "").strip()
+    kegiatan = (t.get("st_keperluan") or "").strip() or (t.get("uraian") or "")
+    hari = (t.get("st_hari") or "").strip() or tgl_st
+    tempat = (t.get("st_tempat") or "").strip() or lembaga.get("tempat") or "..."
+    penerima_list = t.get("surat_tugas_penerima") or []
+
+    surat_ctx = {
+        "nomor": no_st,
+        "pejabat": {
+            "nama": lembaga.get("kepala") or "...",
+            "nip": lembaga.get("nip_kepala") or "...",
+            "pangkat": lembaga.get("pangkat_kepala") or "",
+            "jabatan": f"Kepala {lembaga.get('nama', '')}".strip(),
+        },
+        "kegiatan": kegiatan,
+        "tahun": _tahun(lembaga, p),
+        "anggota": [
+            {"nama": s.get("nama") or "", "nip": s.get("nip") or "-",
+             "jabatan_panitia": s.get("jabatan") or ""}
+            for s in penerima_list
+        ] or [
+            {"nama": t.get("penerima") or "...", "nip": "-", "jabatan_panitia": ""}
+        ],
+        "tugas": [f"Melaksanakan {kegiatan}"] if kegiatan else [],
+        "mulai": hari,
+        "selesai": (t.get("st_selesai") or hari),
+        "tempat": tempat,
+        "tanggal": tgl_st,
+    }
+    return render_template("surat_tugas", lembaga, _tahun(lembaga, p), surat=surat_ctx)
 
 
 # ----------------------------------------------------------------- faktur ---
 def lap_faktur(con, lembaga, p):
     tid = p.get("id")
+    if not tid:
+        return _halaman_kosong("Faktur", "Pilih salah satu transaksi yang punya rincian faktur.")
     t = store.ambil_transaksi(con, int(tid))
     if not t:
-        return bungkus("Faktur", "<p>Transaksi tidak ditemukan.</p>")
+        return _halaman_kosong("Faktur", "Transaksi tidak ditemukan.")
+    tahun = _tahun(lembaga, p)
     item = t.get("faktur_item") or []
     no_st = (t.get("no_surat_tugas") or "").strip()
     if not item:
         if no_st:
             return lap_surat_tugas(con, lembaga, p)
-        return bungkus("Faktur", f"<p>Transaksi {t.get('no_bukti')} belum punya rincian faktur. "
-                                 "Isi dulu di form transaksi (bagian Faktur/Nota).</p>")
-    total = sum(float(i["qty"]) * float(i["harga"]) for i in item)
-    baris = "".join(
-        f"<tr><td class='c'>{n}</td><td class='c'>{i['qty']:g}</td><td class='c'>{i['satuan']}</td>"
-        f"<td>{_esc(i['nama'])}</td><td class='n'>{rp(i['harga'])}</td>"
-        f"<td class='n'>{rp(float(i['qty']) * float(i['harga']))}</td></tr>"
-        for n, i in enumerate(item, 1)
-    )
-    penyedia = t.get("penyedia") or "..........................................."
-    alamat_toko = t.get("toko_alamat") or "............................................"
-    telp_toko = t.get("toko_telp") or "...................."
-    tahun = _tahun(lembaga, p)
-    no_faktur = (t.get("no_faktur") or "").strip() or f"......../FAKTUR/{tahun}"
-    tgl_st = (t.get("tgl_surat_tugas") or "").strip()
-    
-    # Fungsi cetak surat tugas
-    def cetak_st():
-        if not no_st: return ""
-        keperluan = (t.get("st_keperluan") or "").strip() or (t.get("uraian") or "")
-        hari = (t.get("st_hari") or "").strip() or (tgl_id(tgl_st) if tgl_st else "...")
-        tempat = (t.get("st_tempat") or "").strip() or "..."
-        penerima_list = t.get("surat_tugas_penerima") or []
-        if not penerima_list:
-            penerima_html = f"<tr><td>{_esc(t.get('penerima') or '...')}</td><td>-</td><td>-</td></tr>"
-        else:
-            penerima_html = "".join(
-                f"<tr><td>{_esc(s['nama'])}</td><td>{_esc(s['nip'])}</td><td>{_esc(s['jabatan'])}</td></tr>"
-                for s in penerima_list
-            )
-        return f"""
-        <div style="page-break-after:always; padding:20mm;">
-            <div style="text-align:center; font-weight:bold; font-size:14pt; text-decoration:underline">SURAT TUGAS</div>
-            <div style="text-align:center">Nomor: {no_st}</div>
-            <div style="margin-top:20px">
-                Yang bertanda tangan di bawah ini Kepala {_esc(lembaga.get('nama'))}, dengan ini menugaskan kepada:
-            </div>
-            <table style="width:100%; border-collapse:collapse; margin-top:12px">
-              <thead><tr style="background:#f0f0f0">
-                <th style="border:1px solid #000; padding:6px; width:45%">Nama</th>
-                <th style="border:1px solid #000; padding:6px; width:25%">NIP</th>
-                <th style="border:1px solid #000; padding:6px; width:30%">Jabatan</th>
-              </tr></thead>
-              <tbody>{penerima_html}</tbody>
-            </table>
-            <div style="margin-top:16px; line-height:1.6">
-              <div style="display:flex"><span style="width:30mm">Keperluan</span><span>: {_esc(keperluan)}</span></div>
-              <div style="display:flex"><span style="width:30mm">Tanggal</span><span>: {_esc(hari)}</span></div>
-              <div style="display:flex"><span style="width:30mm">Tempat</span><span>: {_esc(tempat)}</span></div>
-            </div>
-            <div style="margin-top:40px">Demikian surat tugas ini dibuat untuk dilaksanakan dengan penuh tanggung jawab.</div>
-            <div style="margin-top:20px; float:right; width:70mm; text-align:left">
-                <div>{lembaga.get('tempat') or '...'}, {tgl_id(tgl_st) if tgl_st else '...'}</div>
-                <div>Kepala Sekolah</div>
-                <div style="height:60px"></div>
-                <div><b>{_esc(lembaga.get('kepala') or '...')}</b></div>
-                <div>NIP. {_esc(lembaga.get('nip_kepala') or '...')}</div>
-            </div>
-            <div style="clear:both"></div>
-        </div>
-        """
-
-    st_info = f"""<div style="margin-top:6px; font-size:9pt; font-style:italic">Surat Tugas No. {no_st} {f"tanggal {tgl_id(tgl_st)}" if tgl_st else ""}</div>""" if no_st else ""
-    toko_kop = f"""<div class="faktur-kop">
-      <div>
-        <div class="toko">{_esc(penyedia)}</div>
-        <div class="alamat">{_esc(alamat_toko)}<br>Telp. {_esc(telp_toko)}</div>
-      </div>
-      <div class="kanan">
-        <div><b>Kepada Yth.</b><br>{_esc(lembaga.get('nama') or '')}<br>
-          {_esc(lembaga.get('alamat') or '')} {_esc(lembaga.get('desa') or '')}<br>
-          {_esc(lembaga.get('kecamatan') or '')} — {_esc(lembaga.get('kabupaten') or '')}</div>
-        <div class="mt6">No. {_esc(no_faktur)}<br>
-          Tanggal: {tgl_id(t['tanggal'])}{st_info}</div>
-      </div>
-    </div>"""
-
-    isi = f"""{cetak_st()}{toko_kop}
-      <h2 class="mt">FAKTUR / NOTA</h2>
-      <table class="kecil mt">
-        <thead><tr><th style="width:10mm">No.</th><th style="width:16mm">Banyaknya</th>
-        <th style="width:16mm">Satuan</th><th>Nama Barang</th>
-        <th style="width:26mm">Harga Satuan</th><th style="width:28mm">Jumlah (Rp)</th></tr></thead>
-        <tbody>{baris}
-          <tr class="b"><td colspan="5" class="c">Jumlah</td><td class="n">{rp(total)}</td></tr>
-        </tbody>
-      </table>
-      <div class="mt small">Terbilang: <i>{store.terbilang(total)}</i></div>
-      {ttd(lembaga, _tempat_ttd(lembaga), tgl_id(t['tanggal']), kiri='Hormat kami,',
-           jabatan_kiri=_esc(penyedia), nama_kiri='..........................',
-           jabatan_kanan='Penerima,', nama_kanan=lembaga.get('bendahara') or '')}
-      {""}"""
-    return bungkus("Faktur " + (t.get("no_bukti") or ""), isi, penyedia)
+        return _halaman_kosong(
+            "Faktur",
+            f"Transaksi {t.get('no_bukti') or ''} belum punya rincian faktur. "
+            "Isi dulu di form transaksi (bagian Faktur/Nota).")
+    rincian = [
+        {"nama": i.get("nama") or "...",
+         "jumlah": float(i.get("qty") or 0),
+         "satuan": i.get("satuan") or "-",
+         "harga": float(i.get("harga") or 0)}
+        for i in item
+    ]
+    subtotal = sum(r["jumlah"] * r["harga"] for r in rincian)
+    ppn = float(t.get("ppn_hitung") or 0)
+    pph = float(t.get("potongan_hitung") or 0)
+    faktur = {
+        "nomor": (t.get("no_faktur") or "").strip() or f"......../FAKTUR/{tahun}",
+        "tanggal": t.get("tanggal") or "",
+        "tempo": "",
+        "item": rincian,
+        "subtotal": subtotal,
+        "ppn": ppn,
+        "ppn_persen": 11,
+        "pph": pph,
+        "pph_persen": 2,
+        "total": subtotal,
+        "penerima": t.get("penerima") or t.get("penyedia") or "...",
+    }
+    return render_template("faktur", lembaga, tahun, faktur=faktur)
 
 
 # ------------------------------------------------------------ daftar honor ---
@@ -1169,110 +517,77 @@ def lap_honor(con, lembaga, p):
         data = [store.ambil_transaksi(con, t["id"]) for t in data]
         data = [t for t in data if t]
     if not data:
-        return bungkus("Daftar Penerimaan Honorarium",
-                       "<p class='tengah'>Belum ada transaksi honorarium yang ditandai.</p>")
+        return _halaman_kosong("Daftar Honorarium", "Belum ada transaksi honorarium yang ditandai.")
 
-    bagian = []
-    total_orang = 0
+    # Ratakan honor_penerima per transaksi → flat list honor
+    honor_flat = []
+    total_semua = 0.0
     for t in data:
-        penerima = t.get("honor_penerima") or [{
-            "nama": _penerima(t, lembaga), "jabatan": "",
+        penerima_list = t.get("honor_penerima") or [{
+            "nama": _penerima(t, lembaga), "nip": "-", "jabatan": "",
             "volume": 1, "satuan": "OB",
             "bruto": t["bruto"], "potongan": t.get("potongan_hitung") or 0,
         }]
-        baris = []
-        total_bruto = total_pot = 0.0
-        for n, h in enumerate(penerima, 1):
+        for h in penerima_list:
             bruto = float(h["bruto"] or 0)
             pot = float(h["potongan"] or 0)
             vol = float(h.get("volume") or 1)
-            harga_satuan = bruto / vol if vol else bruto
-            total_bruto += bruto
-            total_pot += pot
-            total_orang += 1
-            baris.append(
-                f"<tr><td class='c'>{n}</td><td>{_esc(_nama_honor(t, h, lembaga))}</td>"
-                f"<td>{_esc(h.get('jabatan') or '')}</td>"
-                f"<td class='c'>{vol:g}</td>"
-                f"<td class='c'>{_esc(h.get('satuan') or 'OB')}</td>"
-                f"<td class='n'>{rp(harga_satuan)}</td>"
-                f"<td class='n'>{rp(pot) if pot else '-'}</td>"
-                f"<td class='n'>{rp(bruto)}</td>"
-                f"<td class='n b'>{rp(bruto - pot)}</td>"
-                f"<td style='height:14mm'></td></tr>"
-            )
-        label_pajak = t.get("jenis_pajak") or "Pajak"
-        info = f"""<table class="baris-info" style="width:100%;margin:2px 0 8px">
-          <tr><td style="width:28mm">No. Bukti</td><td style="width:4mm">:</td>
-              <td>{_esc(t.get('no_bukti') or '')}</td>
-              <td style="width:26mm">Kode Rekening</td><td style="width:4mm">:</td>
-              <td>{_esc(t.get('kode') or '')}</td></tr>
-          <tr><td>Tanggal</td><td>:</td><td>{tgl_id(t.get('tanggal'))}</td>
-              <td>Tahap</td><td>:</td><td>{_esc(t.get('nama_tahap') or '')}</td></tr>
-          <tr><td>Uraian</td><td>:</td><td colspan="4">{_esc(t.get('uraian') or '')}
-              {(' — ' + _esc(t.get('rincian'))) if t.get('rincian') else ''}</td></tr>
-        </table>"""
-        bagian.append(f"""<div class="honor-hal">
-          {_identitas_laporan(lembaga, kanan=f"<div class='b'>TAHUN ANGGARAN {tahun}</div>")}
-          <h1>DAFTAR PENERIMAAN HONORARIUM</h1>
-          {info}
-          <table class="kecil">
-            <thead><tr><th style="width:9mm">No.</th><th>Nama</th>
-            <th style="width:24mm">Jabatan</th><th style="width:12mm">Volume</th>
-            <th style="width:12mm">Satuan</th>
-            <th style="width:22mm">Jumlah Satuan (Rp)</th>
-            <th style="width:19mm">{_esc(label_pajak)} (Rp)</th>
-            <th style="width:22mm">Jumlah (Rp)</th>
-            <th style="width:22mm">Jumlah Terima (Rp)</th>
-            <th style="width:28mm">Tanda Tangan</th></tr></thead>
-            <tbody>{''.join(baris)}
-              <tr class="b"><td colspan="5" class="c">Jumlah</td>
-              <td class="n">{rp(total_bruto)}</td>
-              <td class="n">{rp(total_pot)}</td>
-              <td class="n">{rp(total_bruto)}</td>
-              <td class="n">{rp(total_bruto - total_pot)}</td>
-              <td></td></tr>
-            </tbody></table>
-          {ttd(lembaga, _tempat_ttd(lembaga), tgl_id(t.get('tanggal')),
-               jabatan_kiri='Kepala ' + _esc(_lmbg(lembaga)), jabatan_kanan='Bendahara')}
-        </div>""")
+            besaran = bruto / vol if vol else bruto
+            net = bruto - pot
+            total_semua += net
+            ket = f"{t.get('no_bukti') or ''} · {t.get('uraian') or ''}"
+            if t.get("jenis_pajak"):
+                ket += f" ({t['jenis_pajak']})"
+            honor_flat.append({
+                "nama": _nama_honor(t, h, lembaga),
+                "nip": h.get("nip") or "-",
+                "jabatan": h.get("jabatan") or "-",
+                "hari": vol,
+                "besaran": besaran,
+                "jumlah": net,
+                "ket": ket,
+            })
 
-    isi = "".join(bagian)
-    return bungkus("Daftar Penerimaan Honorarium", isi,
-                   f"{len(data)} transaksi · {total_orang} penerima")
+    # Header halaman: ambil dari transaksi pertama
+    t0 = data[0]
+    kegiatan = t0.get("uraian") or "Kegiatan Honorarium"
+    mulai = min(t.get("tanggal") for t in data)
+    selesai = max(t.get("tanggal") for t in data)
+    tempat = lembaga.get("tempat") or "..."
+    sumber = _sumber_dana(lembaga, p, t0)
+
+    return render_template("honor", lembaga, tahun,
+                           kegiatan=kegiatan,
+                           mulai=mulai,
+                           selesai=selesai,
+                           tempat=tempat,
+                           sumber=sumber,
+                           honor=honor_flat,
+                           total=total_semua)
 
 
 # --------------------------------------------------------- buku aset/inven ---
 def lap_aset(con, lembaga, p):
+    tahun = _tahun(lembaga, p)
     data = store.daftar_aset(con)
-    baris = "".join(
-        f"<tr><td class='c'>{n}</td><td class='k'>{_esc(a.get('kode') or '')}</td>"
-        f"<td>{_esc(a['nama'])}</td><td class='c'>{a['jumlah']:g}</td><td class='c'>{_esc(a['satuan'])}</td>"
-        f"<td class='n'>{rp(a['harga'])}</td><td class='n'>{rp(float(a['jumlah']) * float(a['harga']))}</td>"
-        f"<td>{_esc(a.get('lokasi') or '')}</td><td class='c'>{_esc(a.get('kondisi') or '')}</td>"
-        f"<td class='c k'>{tgl_id(a['tanggal']) if a.get('tanggal') else ''}</td></tr>"
-        for n, a in enumerate(data, 1)
-    )
-    total = sum(float(a["jumlah"]) * float(a["harga"]) for a in data)
-    if not data:
-        baris = ("<tr><td colspan='10' class='c small' style='padding:16px'>"
-                 "Belum ada data aset. Tambahkan di menu <b>Aset &amp; Inventaris</b>.</td></tr>")
-    isi = f"""{_identitas_laporan(lembaga, kanan=f"<div class='b'>TAHUN ANGGARAN {_tahun(lembaga, p)}</div>")}
-      <h1>BUKU ASET / INVENTARIS</h1>
-      <div class="sub">Tahun Anggaran {_tahun(lembaga, p)}</div>
-      <table class="kecil">
-        <thead><tr><th style="width:9mm">No.</th><th style="width:20mm">Kode</th>
-        <th>Nama Barang</th><th style="width:14mm">Jml</th><th style="width:15mm">Satuan</th>
-        <th style="width:22mm">Harga (Rp)</th><th style="width:25mm">Total (Rp)</th>
-        <th style="width:26mm">Lokasi</th><th style="width:16mm">Kondisi</th>
-        <th style="width:22mm">Tgl Perolehan</th></tr></thead>
-        <tbody>{baris}
-          <tr class="b"><td colspan="6" class="c">Jumlah</td>
-          <td class="n">{rp(total)}</td><td colspan="3"></td></tr>
-        </tbody></table>
-      {ttd(lembaga, _tempat_ttd(lembaga), _tgl_laporan(lembaga, p))}
-      {""}"""
-    return bungkus("Buku Aset / Inventaris", isi, f"{len(data)} barang")
+    aset_list = []
+    total = 0.0
+    for a in data:
+        jumlah = float(a["jumlah"])
+        harga = float(a["harga"])
+        total += jumlah * harga
+        aset_list.append({
+            "tanggal": a.get("tanggal"),
+            "kode": a.get("kode"),
+            "nama": a["nama"],
+            "jumlah": jumlah,
+            "satuan": a["satuan"],
+            "harga": harga,
+            "lokasi": a.get("lokasi"),
+            "kondisi": a.get("kondisi"),
+            "ket": a.get("ket"),
+        })
+    return render_template("aset", lembaga, tahun, aset=aset_list, total=total)
 
 
 # ------------------------------------------------------------ checklist SPJ ---
@@ -1291,159 +606,63 @@ def lap_checklist(con, lembaga, p):
     sisa_pajak = sum(d["terutang"] for d in pajak)
     aset = len(store.daftar_aset(con))
 
-    def baris(no, nama, ada, ket=""):
-        return (f"<tr><td class='c'>{no}</td><td>{nama}</td>"
-                f"<td class='c'><span class='cek'></span></td>"
-                f"<td class='c'>{'Ada' if ada else '<span style=\"color:#b00\">Belum</span>'}</td>"
-                f"<td>{ket}</td></tr>")
-
-    isi = f"""{_identitas_laporan(lembaga, kanan=f"<div class='b'>CHECKLIST SPJ</div><div>TAHUN {tahun}</div>")}
-      <h1>CHECKLIST KELENGKAPAN SPJ</h1>
-      <div class="sub">Dana {_bops(lembaga)} Tahun Anggaran {tahun}
-      {('— ' + next((x['nama'] for x in store.daftar_tahap(con) if x['id'] == tahap_id), '')) if tahap_id else ''}</div>
-      <table class="kecil">
-        <thead><tr><th style="width:9mm">No.</th><th>Kelengkapan</th>
-        <th style="width:14mm">Cek</th><th style="width:22mm">Status</th>
-        <th style="width:60mm">Keterangan</th></tr></thead>
-        <tbody>
-          {baris(1, "SK Penetapan Penerima Dana BOS", True, "Arsip sekolah")}
-          {baris(2, "Rencana Kegiatan dan Anggaran Sekolah (RKAS)", True, "Menu Anggaran")}
-          {baris(3, "Buku Kas Umum (BKU)", True, "Menu Laporan")}
-          {baris(4, "Buku Pembantu Kas Tunai", True, "Menu Laporan")}
-          {baris(5, "Buku Pembantu Bank", True, "Menu Laporan")}
-          {baris(6, "Buku Pembantu Pajak", True, "Menu Laporan")}
-          {baris(7, "Rekapitulasi Realisasi Anggaran", True, "Menu Laporan")}
-          {baris(8, "Bukti pengeluaran / kuitansi", n_kuitansi > 0,
-                 f"{n_kuitansi} dari {len(trx)} transaksi ditandai")}
-          {baris(9, "Faktur / nota toko", n_faktur > 0, f"{n_faktur} transaksi")}
-          {baris(10, "Daftar penerimaan honorarium", n_honor > 0, f"{n_honor} transaksi")}
-          {baris(11, "Bukti setor pajak (SSPD)", sisa_pajak <= 0.5 and n_sspd > 0,
-                 f"{n_sspd} setoran; terutang Rp {rp(sisa_pajak)}")}
-          {baris(12, "Buku aset / inventaris", aset > 0, f"{aset} barang")}
-          {baris(13, "Dokumentasi kegiatan (foto)", n_foto > 0, f"{n_foto} transaksi")}
-          {baris(14, "Laporan Pertanggungjawaban (LPJ)", True, "Cover + rekap + lampiran")}
-        </tbody></table>
-      <div class="catatan">Status "Ada/Belum" dihitung otomatis dari data yang sudah diinput.
-      Kolom Cek untuk dicentang manual saat verifikasi berkas fisik.</div>
-      {ttd(lembaga, _tempat_ttd(lembaga), _tgl_laporan(lembaga, p))}
-      {""}"""
-    return bungkus("Checklist Kelengkapan SPJ", isi, f"{len(trx)} transaksi")
+    bops = _bops(lembaga)
+    L = _lmbg(lembaga)
+    checklist = [
+        {"dokumen": "SK Penetapan Penerima Dana BOS", "ada": True, "ket": "Arsip sekolah"},
+        {"dokumen": "Rencana Kegiatan dan Anggaran Sekolah (RKAS)", "ada": True, "ket": "Menu Anggaran"},
+        {"dokumen": "Buku Kas Umum (BKU)", "ada": True, "ket": "Menu Laporan"},
+        {"dokumen": "Buku Pembantu Kas Tunai", "ada": True, "ket": "Menu Laporan"},
+        {"dokumen": "Buku Pembantu Bank", "ada": True, "ket": "Menu Laporan"},
+        {"dokumen": "Buku Pembantu Pajak", "ada": True, "ket": "Menu Laporan"},
+        {"dokumen": "Rekapitulasi Realisasi Anggaran", "ada": True, "ket": "Menu Laporan"},
+        {"dokumen": "Bukti pengeluaran / kuitansi", "ada": n_kuitansi > 0, "ket": f"{n_kuitansi} dari {len(trx)} transaksi ditandai"},
+        {"dokumen": "Faktur / nota toko", "ada": n_faktur > 0, "ket": f"{n_faktur} transaksi"},
+        {"dokumen": "Daftar penerimaan honorarium", "ada": n_honor > 0, "ket": f"{n_honor} transaksi"},
+        {"dokumen": "Bukti setor pajak (SSPD)", "ada": sisa_pajak <= 0.5 and n_sspd > 0, "ket": f"{n_sspd} setoran; terutang Rp {rp(sisa_pajak)}"},
+        {"dokumen": "Buku aset / inventaris", "ada": aset > 0, "ket": f"{aset} barang"},
+        {"dokumen": "Dokumentasi kegiatan (foto)", "ada": n_foto > 0, "ket": f"{n_foto} transaksi"},
+        {"dokumen": "Laporan Pertanggungjawaban (LPJ)", "ada": True, "ket": "Cover + rekap + lampiran"},
+    ]
+    return render_template("checklist", lembaga, tahun, checklist=checklist)
 
 
 # ------------------------------------------------------------------ rekap ---
 def lap_rekap(con, lembaga, p):
     tahun = _tahun(lembaga, p)
     tahap_id = p.get("tahap_id")
+
+    # Fetch all needed data
+    tahap_list = store.daftar_tahap(con)
+    pohon = store.pohon_anggaran(con, tahun)
     rekap_tahap = store.rekap_per_tahap(con, tahun)
     rekap_kat = store.rekap_per_kategori(con, tahun, tahap_id)
-    pohon = store.pohon_anggaran(con, tahun)
     r = store.ringkasan(con, tahun)
 
-    th = "".join(
-        f"<tr><td>{_esc(x['nama'])}</td><td class='n'>{rp(x['anggaran'])}</td>"
-        f"<td class='n'>{rp(x['realisasi'])}</td><td class='n'>{rp(x['sisa'])}</td>"
-        f"<td class='c'>{persen(x['persen'])}</td></tr>"
-        for x in rekap_tahap
+    # Build total dicts keyed by tahap.id
+    total_anggaran_tahap = {t["id"]: t["anggaran"] for t in rekap_tahap}
+    total_realisasi_tahap = {t["id"]: t["realisasi"] for t in rekap_tahap}
+    total_sisa_tahap = {t["id"]: t["sisa"] for t in rekap_tahap}
+
+    return render_template(
+        "rekap",
+        lembaga, tahun,
+        tahap=tahap_list,
+        pohon=pohon,
+        total_anggaran_tahap=total_anggaran_tahap,
+        total_realisasi_tahap=total_realisasi_tahap,
+        total_sisa_tahap=total_sisa_tahap,
+        total_anggaran=r["total_pagu"],
+        total_realisasi=r["total_realisasi"],
+        total_sisa=r["sisa_pagu"],
+        qr=generate_qr_data(con, lembaga, tahun, "rekap", p),
     )
-    kategori = "".join(
-        f"<tr><td class='c'>{x['kode']}</td><td>{_esc(x['nama'])}</td>"
-        f"<td class='n'>{rp(x['anggaran'])}</td><td class='n'>{rp(x['realisasi'])}</td>"
-        f"<td class='n'>{rp(x['sisa'])}</td><td class='c'>{persen(x['persen'])}</td></tr>"
-        for x in rekap_kat if x["anggaran"] or x["realisasi"]
-    )
-    detail = []
-    for b in pohon:
-        if not (b["anggaran"] or b["realisasi"]):
-            continue
-        kelas = "b" if b["jenis"] == "kelompok" else ""
-        nama = ("&nbsp;" * 3 * b["level"]) + _esc(b["nama"])
-        detail.append(
-            f"<tr class='{kelas}'>"
-            f"<td class='k' style='font-size:8pt'>{_esc(b['kode'])}</td><td>{nama}</td>"
-            f"<td class='n'>{rp(b['anggaran'])}</td><td class='n'>{rp(b['realisasi'])}</td>"
-            f"<td class='n'>{rp(b['sisa'])}</td><td class='c'>{persen(b['persen'])}</td></tr>"
-        )
-
-    isi = f"""{_identitas_laporan(lembaga, kanan=f"<div class='b'>TAHUN ANGGARAN {tahun}</div>")}
-      <h1>REKAPITULASI REALISASI ANGGARAN {_bops(lembaga)}</h1>
-      <div class="sub">Tahun Anggaran {tahun}
-      {('— ' + next((x['nama'] for x in store.daftar_tahap(con) if x['id'] == tahap_id), '')) if tahap_id else ''}</div>
-
-      <h3 class="mt6" style="text-align:left">A. Rekap per Tahap</h3>
-      <table class="kecil">
-        <thead><tr><th>Tahap</th><th class="n" style="width:32mm">Anggaran (Rp)</th>
-        <th class="n" style="width:32mm">Realisasi (Rp)</th><th class="n" style="width:30mm">Sisa (Rp)</th>
-        <th style="width:20mm">%</th></tr></thead>
-        <tbody>{th}
-          <tr class="b"><td>Total</td><td class="n">{rp(r['total_pagu'])}</td>
-          <td class="n">{rp(r['total_realisasi'])}</td><td class="n">{rp(r['sisa_pagu'])}</td>
-          <td class="c">{persen(r['persen'])}</td></tr>
-        </tbody></table>
-
-      <h3 class="mt" style="text-align:left">B. Rekap per Komponen</h3>
-      <table class="kecil">
-        <thead><tr><th style="width:12mm">Kode</th><th>Komponen</th>
-        <th class="n" style="width:30mm">Anggaran (Rp)</th>
-        <th class="n" style="width:30mm">Realisasi (Rp)</th>
-        <th class="n" style="width:28mm">Sisa (Rp)</th><th style="width:18mm">%</th></tr></thead>
-        <tbody>{kategori}</tbody></table>
-
-      <h3 class="mt" style="text-align:left">C. Rincian per Rekening</h3>
-      <table class="kecil">
-        <thead><tr><th style="width:18mm">Kode</th><th>Uraian</th>
-        <th class="n" style="width:28mm">Anggaran (Rp)</th>
-        <th class="n" style="width:28mm">Realisasi (Rp)</th>
-        <th class="n" style="width:26mm">Sisa (Rp)</th><th style="width:16mm">%</th></tr></thead>
-        <tbody>{''.join(detail)}</tbody></table>
-
-      <div class="info mt small">Ringkasan: dana diterima Rp {rp(r['dana_diterima'])} ·
-        realisasi Rp {rp(r['total_realisasi'])} · saldo kas Rp {rp(r['saldo_kas'])} ·
-        saldo bank Rp {rp(r['saldo_bank'])} · pajak terutang Rp {rp(r['pajak_terutang'])}.</div>
-      {ttd(lembaga, _tempat_ttd(lembaga), _tgl_laporan(lembaga, p))}
-      {""}"""
-    return bungkus("Rekapitulasi Realisasi Anggaran", isi, f"Tahun {tahun}")
 
 
 # ------------------------------------------------------------------ cover ---
 def lap_cover(con, lembaga, p):
     tahun = _tahun(lembaga, p)
-    L = _lmbg(lembaga)
-
-    def baris(label, nilai):
-        return (f"<tr><td style='width:36mm'>{label}</td><td style='width:4mm'>:</td>"
-                f"<td>{_esc(nilai or '')}</td></tr>")
-
-    ident = f"""<table class="baris-info" style="width:86%;margin:0 auto;font-size:11pt">
-      {baris('Nama Sekolah', lembaga.get('nama'))}
-      {baris('NPSN', lembaga.get('npsn'))}
-      {baris('NSM', lembaga.get('nsm'))}
-      {baris('Alamat', lembaga.get('alamat'))}
-      {baris('Desa', lembaga.get('desa'))}
-      {baris('Kecamatan', lembaga.get('kecamatan'))}
-      {baris('Kabupaten', lembaga.get('kabupaten'))}
-      {baris('Provinsi', lembaga.get('provinsi'))}
-      {baris('No. Rekening', lembaga.get('no_rekening'))}
-      {baris('Nama Rekening', lembaga.get('nama_rekening'))}
-      {baris('Nama Bank', lembaga.get('bank'))}
-      {baris('NPWP', lembaga.get('npwp'))}
-      {baris('Email ' + L, lembaga.get('email'))}
-      {baris('Website/Blog', lembaga.get('website'))}
-    </table>"""
-
-    isi = f"""
-      <div style="height:18mm"></div>
-      <h1 style="font-size:19pt;line-height:1.4">LAPORAN PERTANGGUNGJAWABAN (LPJ)<br>
-        PENGGUNAAN DANA<br>
-        BANTUAN OPERASIONAL {'PENDIDIKAN (BOP)' if _bops(lembaga) == 'BOP' else 'SEKOLAH (BOS)'}</h1>
-      <div class="sub" style="font-size:12.5pt;margin-top:10px">{_periode_pendek(lembaga, p)}</div>
-      <div class="sub" style="font-size:13pt">TAHUN ANGGARAN {tahun}</div>
-      <div style="height:14mm"></div>
-      {ident}
-      <div style="height:10mm"></div>
-      <div class="tengah small" style="font-size:9pt;color:#555">
-        Berkas ini disusun dari data pembukuan aplikasi BOS PKPPS.
-      </div>"""
-    return bungkus("Cover LPJ", isi, f"Tahun {tahun}")
+    return render_template("cover", lembaga, tahun)
 
 
 # ------------------------------------------------------- surat pernyataan ---
@@ -1508,84 +727,113 @@ def lap_sptb(con, lembaga, p):
     bulan_akhir = "Juni" if smt == "I" else "Desember"
     tahap_romawi = "I (satu)" if smt == "I" else "II (dua)"
     bops = _bops(lembaga)
-    isi = f"""
-      <div class="tengah small" style="text-align:right;margin-top:-2px">
-        FORMULIR {bops}-09<br>Dibuat oleh<br>Kepala {_esc(_lmbg(lembaga))}</div>
-      <h2 class="mt">SURAT PERNYATAAN TANGGUNG JAWAB BELANJA</h2>
-      <div class="surat mt">
-        <p>Yang bertanda tangan di bawah ini,</p>
-        {_identitas_surat(lembaga)}
-        <p class="mt">{_paragraf_dana(lembaga, p, angka)}</p>
-        <p class="mt">Dengan ini menyatakan dengan sesungguhnya bahwa:</p>
-        <ol>
-          <li>Sampai dengan bulan {bulan_akhir} {tahun} telah menerima pencairan dana
-            {_nama_bantuan(lembaga)} Tahap ke {tahap_romawi} dengan nilai bantuan sebesar
-            Rp{rp(angka['dana'])},- ({_esc(store.terbilang(angka['dana']))}) dengan rincian
-            penggunaan sebagai berikut:
-            {_rincian_dana(lembaga, p, angka)}
-          </li>
-          <li>Persentase jumlah dana {_nama_bantuan(lembaga)} yang telah digunakan
-            adalah sebesar {persen(angka['persen'])};</li>
-          <li>Bertanggung jawab penuh atas pengeluaran yang telah dibayar lunas kepada
-            yang berhak menerima;</li>
-          <li>Bersedia menyimpan dengan baik seluruh bukti pengeluaran belanja yang telah
-            dilaksanakan;</li>
-          <li>Bersedia untuk dilakukan pemeriksaan terhadap bukti-bukti pengeluaran oleh
-            aparat pengawas intern pemerintah dan;</li>
-          <li>Apabila di kemudian hari, pernyataan yang saya buat ini mengakibatkan
-            kerugian Negara maka saya bersedia dituntut penggantian kerugian negara
-            dimaksud sesuai dengan ketentuan peraturan perundang-undangan.</li>
-        </ol>
-        <p class="mt">Demikian surat pernyataan ini dibuat dengan sebenarnya.</p>
-      </div>
-      {_ttd_tunggal(lembaga, _tgl_laporan(lembaga, p),
-                    jabatan=f"Kepala {_esc(_lmbg(lembaga))},",
-                    materai=True)}"""
-    return bungkus("SPTB (BOS-09)", isi, f"Tahun {tahun}")
+
+    # Fetch transaksi for rincian
+    trx = _trx_periode(con, tahun, smt)
+    trx_belanja = [t for t in trx if t["ke"] == "Belanja"]
+
+    rincian = []
+    total_anggaran = 0.0
+    total_realisasi = 0.0
+    for i, t in enumerate(trx_belanja, 1):
+        anggaran = float(t.get("nilai") or 0)
+        realisasi = float(t.get("realisasi") or 0)
+        total_anggaran += anggaran
+        total_realisasi += realisasi
+        rincian.append({
+            "kode": t.get("kode"),
+            "uraian": t.get("uraian"),
+            "anggaran": anggaran,
+            "realisasi": realisasi,
+            "sisa": anggaran - realisasi,
+        })
+
+    sptb = {
+        "nomor": lembaga.get("no_sptb") or f"......../{bops}-09/{tahun}",
+        "tanggal": _tgl_laporan(lembaga, p),
+        "tahap": f"{tahap_romawi} ({bulan_akhir} {tahun})",
+        "sumber": bops,
+        "bendahara": lembaga.get("bendahara"),
+        "nip_bendahara": lembaga.get("nip_bendahara"),
+        "rincian": rincian,
+        "total_anggaran": total_anggaran,
+        "total_realisasi": total_realisasi,
+        "total_sisa": total_anggaran - total_realisasi,
+    }
+    return render_template("sptb", lembaga, tahun, sptb=sptb,
+                           qr=generate_qr_data(con, lembaga, tahun, "sptb", p))
 
 
 def lap_lpj(con, lembaga, p):
     tahun = _tahun(lembaga, p)
     angka = _angka_periode(con, lembaga, p)
     bops = _bops(lembaga)
-    isi = f"""
-      <div class="tengah small" style="text-align:right;margin-top:-2px">
-        FORMULIR {bops}-10<br>Dibuat oleh {_esc(_lmbg(lembaga))}<br>dikirim ke PKK</div>
-      <h2 class="mt">LAPORAN PERTANGGUNGJAWABAN BANTUAN OPERASIONAL
-        {'PENDIDIKAN' if bops == 'BOP' else 'SEKOLAH'}</h2>
-      <div class="surat mt">
-        <p>Yang bertanda tangan di bawah ini,</p>
-        {_identitas_surat(lembaga)}
-        <p class="mt">{_paragraf_dana(lembaga, p, angka)}</p>
-        <p class="mt">Sehubungan dengan hal tersebut, dengan ini saya menyampaikan laporan
-          pertanggungjawaban bantuan sebagai berikut:</p>
-        <ol>
-          <li>Laporan penggunaan jumlah dana:
-            {_rincian_dana(lembaga, p, angka, dengan_kurung=True)}
-          </li>
-          <li>Telah menyelesaikan seluruh pekerjaan dengan realisasi penggunaan
-            {_nama_bantuan(lembaga)} sebesar {persen(angka['persen'])}
-            berdasarkan Perjanjian Kerja Sama tersebut di atas.</li>
-        </ol>
-        <p class="mt">Berdasarkan hal tersebut di atas, dengan ini saya menyatakan dengan
-          sebenar-benarnya bahwa:</p>
-        <ol>
-          <li>Bukti-bukti pengeluaran penggunaan dana {_nama_bantuan(lembaga)} sebesar
-            Rp{rp(angka['dana'])},- ({_esc(store.terbilang(angka['dana']))}) telah kami
-            simpan sesuai dengan ketentuan untuk kelengkapan administrasi dan pemeriksaan
-            aparat pengawas fungsional.</li>
-          <li>{_paragraf_sisa(angka)}</li>
-          <li>Apabila di kemudian hari, atas penggunaan dana {_nama_bantuan(lembaga)}
-            mengakibatkan kerugian Negara maka saya bersedia dituntut penggantian kerugian
-            negara dimaksud sesuai dengan ketentuan peraturan perundang-undangan.</li>
-        </ol>
-        <p class="mt">Demikian laporan pertanggungjawaban {_nama_bantuan(lembaga)} ini
-          Kami buat dengan sesungguhnya dan penuh tanggung jawab.</p>
-      </div>
-      {_ttd_tunggal(lembaga, _tgl_laporan(lembaga, p),
-                    jabatan=f"Kepala {_esc(_lmbg(lembaga))},",
-                    materai=False)}"""
-    return bungkus("Laporan LPJ (BOS-10)", isi, f"Tahun {tahun}")
+    smt = _semester(lembaga, p)
+    bulan_akhir = "Juni" if smt == "I" else "Desember"
+    tahap_romawi = "I (satu)" if smt == "I" else "II (dua)"
+
+    # Fetch transaksi for rincian
+    trx = _trx_periode(con, tahun, smt)
+    trx_belanja = [t for t in trx if t["ke"] == "Belanja"]
+
+    rincian = []
+    total_anggaran = 0.0
+    total_realisasi = 0.0
+    for i, t in enumerate(trx_belanja, 1):
+        anggaran = float(t.get("nilai") or 0)
+        realisasi = float(t.get("realisasi") or 0)
+        total_anggaran += anggaran
+        total_realisasi += realisasi
+        sisa = anggaran - realisasi
+        persen = (realisasi / anggaran * 100) if anggaran else 0
+        rincian.append({
+            "kode": t.get("kode"),
+            "uraian": t.get("uraian"),
+            "anggaran": anggaran,
+            "realisasi": realisasi,
+            "sisa": sisa,
+            "persen": round(persen, 2),
+        })
+
+    # Pajak data
+    pajak_data = store.pajak_terutang(con, tahun)
+    ppn_dipungut = sum(d["dipungut"] for d in pajak_data if d["jenis"] == "PPN")
+    pph_dipotong = sum(d["dipotong"] for d in pajak_data if d["jenis"] != "PPN")
+    pajak_disetor = sum(d["disetor"] for d in pajak_data)
+    pajak_terutang_total = sum(d["terutang"] for d in pajak_data)
+
+    # Saldo posisi
+    pos = store.saldo_posisi(con, f"{tahun}-{6 if smt == 'I' else 12}-30")
+    saldo_kas = pos.get("kas", 0.0)
+    saldo_bank = pos.get("bank", 0.0)
+
+    lpj = {
+        "nomor": lembaga.get("no_lpj") or f"......../{bops}-10/{tahun}",
+        "tanggal": _tgl_laporan(lembaga, p),
+        "tahap": f"{tahap_romawi} ({bulan_akhir} {tahun})",
+        "sumber": bops,
+        "kepala": lembaga.get("kepala"),
+        "nip_kepala": lembaga.get("nip_kepala"),
+        "bendahara": lembaga.get("bendahara"),
+        "nip_bendahara": lembaga.get("nip_bendahara"),
+        "total_pagu": angka["dana"],
+        "total_realisasi": angka["realisasi"],
+        "total_sisa": angka["sisa"],
+        "dana_diterima": angka["dana"],
+        "saldo_kas": saldo_kas,
+        "saldo_bank": saldo_bank,
+        "ppn_dipungut": ppn_dipungut,
+        "pph_dipotong": pph_dipotong,
+        "pajak_disetor": pajak_disetor,
+        "pajak_terutang": pajak_terutang_total,
+        "rincian": rincian,
+        "total_anggaran": total_anggaran,
+        "total_realisasi": total_realisasi,
+        "total_sisa": total_anggaran - total_realisasi,
+        "total_persen": round((total_realisasi / total_anggaran * 100) if total_anggaran else 0, 2),
+    }
+    return render_template("lpj", lembaga, tahun, lpj=lpj,
+                           qr=generate_qr_data(con, lembaga, tahun, "lpj", p))
 
 
 # -------------------------------------------------------- surat pengantar ---
@@ -1598,210 +846,142 @@ def lap_pengantar(con, lembaga, p):
             f"{_periode_pendek(lembaga, p)} {lembaga.get('nama') or ''} "
             f"{lembaga.get('desa') or ''} Kecamatan {lembaga.get('kecamatan') or ''} "
             f"{lembaga.get('kabupaten') or ''}.")
-    isi = f"""
-      <h2 class="mt">SURAT PENGANTAR</h2>
-      <div class="tengah small">Nomor: {_esc(nomor)}</div>
-      <div class="mt" style="margin-left:6mm">
-        <div>Kepada</div>
-        <div style="margin-left:8mm">Yth.&nbsp;&nbsp;Kepala Kantor Kementerian Agama</div>
-        <div style="margin-left:14mm">{_esc(lembaga.get('satker') or '................')}</div>
-        <div style="margin-left:8mm">c.q.&nbsp;Pejabat Pembuat Komitmen {bops}</div>
-        <div style="margin-left:14mm">Kementerian Agama {_esc(lembaga.get('satker') or '................')}</div>
-        <div style="margin-left:14mm">di {_esc(_tempat_ttd(lembaga))}</div>
-      </div>
-      <table class="kecil mt" style="width:100%">
-        <thead><tr><th style="width:9mm">No.</th><th>Jenis Surat</th>
-          <th style="width:30mm">Banyaknya</th><th style="width:52mm">Keterangan</th></tr></thead>
-        <tbody><tr><td class="c">1</td><td>{_esc(desk)}</td>
-          <td class="c">1 (Satu) Bendel</td>
-          <td class="small">Dikirimkan dengan hormat agar menjadi maklum dan terima kasih.</td></tr>
-        </tbody></table>
-      {_ttd_tunggal(lembaga, _tgl_laporan(lembaga, p),
-                    jabatan=f"Kepala {_esc(L)},", materai=True)}"""
-    return bungkus("Surat Pengantar LPJ", isi, f"Tahun {tahun}")
+    tempat = lembaga.get("tempat") or "..."
+    tanggal = _tgl_laporan(lembaga, p)
+
+    surat = {
+        "nomor": nomor,
+        "lampiran": "1 (Satu) Bendel",
+        "perihal": desk,
+        "kepada": f"Kepala Kantor Kementerian Agama {lembaga.get('satker') or '................'}",
+        "alamat_tujuan": f"c.q. Pejabat Pembuat Komitmen {bops}, Kementerian Agama {lembaga.get('satker') or '................'}, di {tempat}",
+        "tahun": tahun,
+        "tempat": tempat,
+        "tanggal": tanggal,
+        "penandatangan": {
+            "jabatan": f"Kepala {L}",
+            "nama": lembaga.get("kepala") or "..........................",
+            "nip": lembaga.get("nip_kepala") or "",
+        },
+        "tembusan": [
+            f"Kepala Kantor Kementerian Agama {lembaga.get('satker') or '................'}",
+            f"Pejabat Pembuat Komitmen {bops}",
+            "Arsip",
+        ],
+    }
+    return render_template("pengantar", lembaga, tahun, surat=surat)
 
 
 # ------------------------------------------------------------------ verval ---
 def lap_verval(con, lembaga, p):
     tahun = _tahun(lembaga, p)
     trx = [t for t in store.daftar_transaksi(con, tahun) if t["ke"] == "Belanja"]
-    n_kuitansi = sum(1 for t in trx if t.get("kuitansi"))
     bops = _bops(lembaga)
-    daftar = [
-        ("Kover", True, "Disediakan aplikasi"),
-        ("Check List", True, "Disediakan aplikasi"),
-        ("Surat Pengantar", True, "Disediakan aplikasi"),
-        ("Surat Pernyataan Pertanggungjawaban", True, f"Formulir {bops}-09"),
-        (f"Formulir {bops} - 02", False, "Formulir manual"),
-        (f"Formulir {bops} - 02 (Lampiran)", False, "Formulir manual"),
-        (f"Formulir {bops} - 03", False, "Formulir manual"),
-        (f"Formulir {bops} - 04", False, "Formulir manual"),
-        (f"Formulir {bops} - 06", False, "Formulir manual"),
-        (f"Formulir {bops} - 07", False, "Formulir manual"),
-        (f"Formulir {bops} - 08", False, "Formulir manual"),
-        (f"Formulir {bops} - 09", True, "Disediakan aplikasi"),
-        (f"Formulir {bops} - 10", True, "Disediakan aplikasi"),
-        (f"Formulir {bops} - 11", False, "Formulir manual"),
-        (f"Formulir {bops} K - 02", True, "Buku Kas Umum"),
-        (f"Formulir {bops} K - 03", True, "Buku Pembantu Pajak"),
-        (f"Formulir {bops} K - 04", True, "Buku Pembantu Kas"),
-        (f"Formulir {bops} K - 05", True, "Buku Pembantu Bank"),
-        (f"Rincian Kegiatan Anggaran {_lmbg(lembaga)}", True, "RKAM"),
-        ("Nota/Kuitansi/Data Pendukung", n_kuitansi > 0, f"{n_kuitansi} transaksi"),
-    ]
-    baris = "".join(
-        f"<tr><td class='no'>{n}</td><td>{_esc(nama)}</td>"
-        f"<td class='status'>{'&#10003;' if ada else ''}</td>"
-        f"<td class='status'>{'' if ada else '&#9744;'}</td>"
-        f"<td class='small'>{_esc(ket)}</td></tr>"
-        for n, (nama, ada, ket) in enumerate(daftar, 1)
-    )
-    isi = f"""{_identitas_laporan(lembaga, kanan=f"<div class='b'>VERVAL {bops} {tahun}</div>")}
-      <h2 class="mt">LEMBAR VERIFIKASI DAN VALIDASI PENGAJUAN {bops} {tahun}</h2>
-      <table class="baris-info mt" style="width:100%">
-        <tr><td style="width:32mm">Nama {_esc(_lmbg(lembaga))}</td><td style="width:4mm">:</td>
-            <td>{_esc(lembaga.get('nama') or '')}</td></tr>
-        <tr><td>NSM</td><td>:</td><td>{_esc(lembaga.get('nsm') or '')}</td></tr>
-        <tr><td>Alamat {_esc(_lmbg(lembaga))}</td><td>:</td>
-            <td>{_esc(lembaga.get('alamat') or '')} {_esc(lembaga.get('desa') or '')}</td></tr>
-        <tr><td>Kecamatan</td><td>:</td><td>{_esc(lembaga.get('kecamatan') or '')}</td></tr>
-        <tr><td>Periode</td><td>:</td><td>{_periode(lembaga, p)}</td></tr>
-      </table>
-      <div class="tengah b mt" style="letter-spacing:.4px">BERKAS YANG HARUS DIVERIFIKASI</div>
-      <table class="verval mt6">
-        <thead><tr><th class="no">No.</th><th>Nama Berkas</th><th class="status">Ada</th>
-          <th class="status">Tidak</th><th style="width:48mm">Keterangan</th></tr></thead>
-        <tbody>{baris}</tbody>
-      </table>
-      <div class="catatan">Tanda &#10003; dihitung otomatis untuk berkas yang disediakan
-        aplikasi. Formulir manual tetap diverifikasi fisik.</div>
-      <table class="ttd mt">
-        <tr><td style="width:50%">Kepala {_esc(_lmbg(lembaga))}
-            <div class="garis">{_esc(lembaga.get('kepala') or '..........................')}</div>
-            {f"NIP. {_esc(lembaga.get('nip_kepala'))}" if lembaga.get('nip_kepala') else ''}</td>
-          <td style="width:50%">Pengawas {_esc(_lmbg(lembaga))}
-            <div class="garis">{_esc(lembaga.get('pengawas') or '..........................')}</div>
-            {f"NIP. {_esc(lembaga.get('nip_pengawas'))}" if lembaga.get('nip_pengawas') else ''}</td></tr>
-        <tr><td colspan="2" class="tengah b" style="padding-top:10mm">Verifikator</td></tr>
-        <tr><td>Verifikator I
-            <div class="garis">{_esc(lembaga.get('verifikator1') or '..........................')}</div>
-            {f"NIP. {_esc(lembaga.get('nip_verifikator1'))}" if lembaga.get('nip_verifikator1') else ''}</td>
-          <td>Verifikator II
-            <div class="garis">{_esc(lembaga.get('verifikator2') or '..........................')}</div>
-            {f"NIP. {_esc(lembaga.get('nip_verifikator2'))}" if lembaga.get('nip_verifikator2') else ''}</td></tr>
-      </table>
-      {""}"""
-    return bungkus("Lembar Verifikasi (Verval)", isi, f"Tahun {tahun}")
+
+    # Build verval list
+    verval_list = []
+    for i, t in enumerate(trx, 1):
+        anggaran = float(t.get("nilai") or 0)
+        realisasi = float(t.get("realisasi") or 0)
+        sisa = anggaran - realisasi
+        # Determine status
+        has_kuitansi = bool(t.get("kuitansi"))
+        has_faktur = bool(t.get("faktur"))
+        has_foto = bool(t.get("foto"))
+        dokumen_lengkap = has_kuitansi and has_faktur and has_foto
+        if realisasi > anggaran + 0.5:
+            status = "tidak valid"
+            ket = "Realisasi melebihi anggaran"
+        elif not dokumen_lengkap:
+            status = "kurang"
+            ket = "Dokumen belum lengkap"
+        else:
+            status = "valid"
+            ket = "Lengkap"
+
+        # Get tahap name
+        tahap_nama = ""
+        if t.get("tahap_id"):
+            for tp in store.daftar_tahap(con):
+                if tp["id"] == t["tahap_id"]:
+                    tahap_nama = tp["nama"]
+                    break
+
+        verval_list.append({
+            "tanggal": tgl_id(t["tanggal"]),
+            "no_bukti": t.get("no_bukti") or "",
+            "uraian": t.get("uraian") or "",
+            "kode": t.get("kode") or "",
+            "tahap": tahap_nama,
+            "anggaran": anggaran,
+            "realisasi": realisasi,
+            "sisa": sisa,
+            "status": status,
+            "ket": ket,
+        })
+
+    return render_template("verval", lembaga, tahun, verval=verval_list,
+                       qr=generate_qr_data(con, lembaga, tahun, "verval", p))
 
 
 # ------------------------------------------------------------------- RKAM ---
 def lap_rkam(con, lembaga, p):
     tahun = _tahun(lembaga, p)
     smt = _semester(lembaga, p)
-    L = _lmbg(lembaga)
     pagu_rows = store.daftar_pagu(con, tahun)
-    total_pagu = sum(float(x["jumlah"] or 0) for x in pagu_rows)
     trx = _trx_periode(con, tahun, smt)
 
-    # --- sumber dana -------------------------------------------------------
-    sumber_anggaran: dict[str, float] = {}
-    for s in store.daftar_sumber(con):
-        sumber_anggaran[s["nama"]] = 0.0
-    for x in pagu_rows:
-        nama = x.get("nama_sumber") or ""
-        for s in store.daftar_sumber(con):
-            if s["id"] == x.get("sumber_id"):
-                nama = s["nama"]
-        sumber_anggaran[nama] = sumber_anggaran.get(nama, 0.0) + float(x["jumlah"] or 0)
+    # Build rkam list from pagu rows
+    rkam = []
+    total_jumlah = 0.0
+    total_anggaran = 0.0
+    total_realisasi = 0.0
+    for i, x in enumerate(pagu_rows, 1):
+        anggaran = float(x["jumlah"] or 0)
+        kode = x.get("kode")
+        # Find realisasi for this rekening in current semester
+        realisasi = 0.0
+        for t in trx:
+            if t["ke"] == "Belanja" and t.get("kode") == kode:
+                realisasi += float(t.get("realisasi") or 0)
+        sisa = anggaran - realisasi
+        persen = (realisasi / anggaran * 100) if anggaran else 0
+        # Get volume, satuan, harga from rekening if available
+        # For now use defaults since we don't have those in pagu
+        volume = 1
+        satuan = "Paket"
+        harga = anggaran
+        jumlah = anggaran
+        rkam.append({
+            "kode": kode,
+            "uraian": x.get("uraian") or x.get("nama_rekening") or "",
+            "volume": volume,
+            "satuan": satuan,
+            "harga": harga,
+            "jumlah": jumlah,
+            "anggaran": anggaran,
+            "realisasi": realisasi,
+            "sisa": sisa,
+            "persen": round(persen, 2),
+        })
+        total_jumlah += jumlah
+        total_anggaran += anggaran
+        total_realisasi += realisasi
 
-    sumber_baris = [("I.", "1", "Sisa tahun lalu", 0.0),
-                    ("II.", "2", "Pendapatan rutin", 0.0)]
-    for i, (nama, jumlah) in enumerate(sumber_anggaran.items(), 1):
-        if i == 1:
-            sumber_baris.append(("III.", "3",
-                                 f"Bantuan operasional {'pendidikan (BOP)' if _bops(lembaga) == 'BOP' else 'sekolah (BOS)'}",
-                                 0.0))
-        sumber_baris.append(("", f"3.{i}", nama, jumlah))
-    sumber_baris += [("IV.", "4", "Bantuan", 0.0),
-                     ("", "4.1", "Dana Dekonsentrasi", 0.0),
-                     ("", "4.2", "Dana Tugas Pembantuan", 0.0),
-                     ("", "4.3", "Dana Alokasi Khusus", 0.0),
-                     ("", "4.4", "Lain-lain (Bantuan luar negeri/Hibah)*", 0.0),
-                     ("V.", "5", f"Pendapatan asli {L}", 0.0),
-                     ("", "5.1", "", 0.0),
-                     ("", "5.2", "", 0.0)]
-    total_sumber = sum(x[3] for x in sumber_baris)
+    total_sisa = total_anggaran - total_realisasi
+    total_persen = round((total_realisasi / total_anggaran * 100) if total_anggaran else 0, 2)
 
-    # --- penggunaan dana ---------------------------------------------------
-    real_kat = {k: 0.0 for k in store.NAMA_KATEGORI}
-    for t in trx:
-        if t["ke"] != "Belanja":
-            continue
-        kat = t.get("kategori") or store.kategori_dari_kode(t.get("kode", ""))
-        if kat in real_kat:
-            real_kat[kat] += float(t["realisasi"] or 0)
-    penggunaan = [("I.", "1", f"Program {L}", 0.0)]
-    for i, (kode, nama) in enumerate(store.NAMA_KATEGORI.items(), 1):
-        penggunaan.append(("", f"1.{i}", nama, real_kat.get(kode, 0.0)))
-    penggunaan += [("II.", "2", "Penggunaan dana lainnya", 0.0),
-                   ("", "2.1", "Belanja ………..", 0.0),
-                   ("", "2.2", "Belanja ………..", 0.0),
-                   ("", "2.3", "Belanja ………..", 0.0)]
-    total_penggunaan = sum(x[3] for x in penggunaan)
-
-    n = max(len(sumber_baris), len(penggunaan))
-    baris = []
-    for i in range(n):
-        kiri = sumber_baris[i] if i < len(sumber_baris) else ("", "", "", None)
-        kanan = penggunaan[i] if i < len(penggunaan) else ("", "", "", None)
-        def sel(x):
-            no, kode, uraian, jml = x
-            if jml is None:
-                return "<td></td><td></td><td></td><td></td>"
-            return (f"<td class='c'>{_esc(no)}</td><td class='c'>{_esc(kode)}</td>"
-                    f"<td>{_esc(uraian)}</td><td class='n'>{rp(jml) if jml else ''}</td>")
-        baris.append(f"<tr>{sel(kiri)}{sel(kanan)}</tr>")
-
-    isi = f"""{_identitas_laporan(lembaga, kanan=f"<div class='b'>RKAM {tahun}</div>")}
-      <h2 class="mt">RENCANA KEGIATAN DAN ANGGARAN {'ROUDLATUL ATHFAL (RKARA)' if _bops(lembaga) == 'BOP' else 'MADRASAH (RKAM)'}</h2>
-      <div class="sub">TAHUN ANGGARAN {tahun} — {_periode_pendek(lembaga, p)}</div>
-      <table class="baris-info" style="margin-bottom:8px">
-        <tr><td style="width:24mm">Nama {_esc(L)}</td><td style="width:4mm">:</td>
-            <td>{_esc(lembaga.get('nama') or '')}</td>
-            <td class="kanan small">FORMAT {_bops(lembaga)} K-1 B</td></tr>
-        <tr><td>Alamat</td><td>:</td><td>{_esc(lembaga.get('alamat') or '')}</td>
-            <td class="kanan small">Diisi oleh {_esc(L)}</td></tr>
-        <tr><td>Kecamatan</td><td>:</td><td>{_esc(lembaga.get('kecamatan') or '')}</td>
-            <td class="kanan small">Dikirim ke PKK atau BPP</td></tr>
-        <tr><td>Kabupaten/Kota</td><td>:</td><td>{_esc(lembaga.get('kabupaten') or '')}</td></tr>
-        <tr><td>Provinsi</td><td>:</td><td>{_esc(lembaga.get('provinsi') or '')}</td></tr>
-      </table>
-      <table class="rkam2">
-        <thead>
-          <tr><th colspan="4" class="grp">SUMBER DANA</th><th colspan="4" class="grp">PENGGUNAAN</th></tr>
-          <tr><th style="width:8mm">No.</th><th style="width:10mm">Kode</th><th>Uraian</th>
-              <th style="width:24mm">Jumlah</th>
-              <th style="width:8mm">No.</th><th style="width:10mm">Kode</th><th>Uraian</th>
-              <th style="width:24mm">Jumlah</th></tr>
-        </thead>
-        <tbody>{''.join(baris)}
-          <tr class="jml"><td colspan="3" class="c">Jumlah Penerimaan</td>
-            <td class="n">{rp(total_sumber)}</td>
-            <td colspan="3" class="c">Jumlah Pengeluaran</td>
-            <td class="n">{rp(total_penggunaan)}</td></tr>
-        </tbody>
-      </table>
-      <table class="ttd3"><tr>
-        <td style="width:33%">Mengetahui,<br>Ketua Yayasan {_esc(lembaga.get('yayasan') or '')}
-          <div class="garis">{_esc(lembaga.get('ketua_yayasan') or '..........................')}</div></td>
-        <td style="width:33%">Menyetujui,<br>Ketua Komite {_esc(L)}
-          <div class="garis">{_esc(lembaga.get('ketua_komite') or '..........................')}</div></td>
-        <td style="width:34%">Dibuat oleh,<br>Kepala {_esc(lembaga.get('nama') or '')}
-          <div class="garis">{_esc(lembaga.get('kepala') or '..........................')}</div>
-          {f"NIP. {_esc(lembaga.get('nip_kepala'))}" if lembaga.get('nip_kepala') else ''}</td>
-      </tr></table>
-      {""}"""
-    return bungkus("RKAM", isi, f"Tahun {tahun}", lanskap=True)
+    return render_template(
+        "rkam",
+        lembaga, tahun,
+        rkam=rkam,
+        total_jumlah=total_jumlah,
+        total_anggaran=total_anggaran,
+        total_realisasi=total_realisasi,
+        total_sisa=total_sisa,
+        total_persen=total_persen,
+        qr=generate_qr_data(con, lembaga, tahun, "rkam", p),
+    )
 
 
 # ------------------------------------------------------- daftar transaksi ---
@@ -1810,35 +990,38 @@ def lap_daftar(con, lembaga, p):
     dari = p.get("dari") or f"{tahun}-01-01"
     sampai = p.get("sampai") or f"{tahun}-12-31"
     data = [t for t in store.daftar_transaksi(con, tahun) if dari <= t["tanggal"] <= sampai]
-    baris = []
-    total_in = total_out = 0.0
-    for n, t in enumerate(data, 1):
-        masuk = t["masuk_kas"] + t["masuk_bank"]
-        keluar = t["keluar_kas"] + t["keluar_bank"]
-        total_in += masuk
-        total_out += keluar
-        baris.append(
-            f"<tr><td class='c'>{n}</td><td class='c k'>{tgl_id(t['tanggal'])}</td>"
-            f"<td class='k'>{_esc(t.get('no_bukti') or '')}</td><td>{_esc(t['uraian'])}</td>"
-            f"<td class='c k'>{_esc(t.get('kode') or '')}</td>"
-            f"<td class='n'>{rp(masuk) if masuk else ''}</td>"
-            f"<td class='n'>{rp(keluar) if keluar else ''}</td></tr>"
-        )
-    isi = f"""{_identitas_laporan(lembaga, kanan=f"<div class='b'>DAFTAR TRANSAKSI</div>")}
-      <h1>DAFTAR TRANSAKSI / BUKU KAS</h1>
-      <div class="sub">Periode {tgl_id(dari)} s.d. {tgl_id(sampai)}</div>
-      <table class="kecil">
-        <thead><tr><th style="width:9mm">No.</th><th style="width:26mm">Tanggal</th>
-        <th style="width:18mm">No. Bukti</th><th>Uraian</th>
-        <th style="width:18mm">Kode</th><th style="width:26mm">Penerimaan (Rp)</th>
-        <th style="width:26mm">Pengeluaran (Rp)</th></tr></thead>
-        <tbody>{''.join(baris)}
-          <tr class="b"><td colspan="5" class="c">Jumlah</td>
-          <td class="n">{rp(total_in)}</td><td class="n">{rp(total_out)}</td></tr>
-        </tbody></table>
-      {ttd(lembaga, _tempat_ttd(lembaga), _tgl_laporan(lembaga, p))}
-      {""}"""
-    return bungkus("Daftar Transaksi", isi, f"{len(data)} baris")
+
+    # Build transaksi list with all needed fields
+    transaksi_list = []
+    for t in data:
+        # Get tahap name
+        tahap_nama = ""
+        if t.get("tahap_id"):
+            for tp in store.daftar_tahap(con):
+                if tp["id"] == t["tahap_id"]:
+                    tahap_nama = tp["nama"]
+                    break
+
+        transaksi_list.append({
+            "tanggal": tgl_id(t["tanggal"]),
+            "no_bukti": t.get("no_bukti") or "",
+            "uraian": t.get("uraian") or "",
+            "nama_tahap": tahap_nama,
+            "kode": t.get("kode") or "",
+            "nilai": float(t.get("nilai") or 0),
+            "ppn_hitung": float(t.get("ppn_hitung") or 0),
+            "potongan_hitung": float(t.get("potongan_hitung") or 0),
+            "realisasi": float(t.get("realisasi") or 0),
+            "masuk_kas": float(t.get("masuk_kas") or 0),
+            "keluar_kas": float(t.get("keluar_kas") or 0),
+            "masuk_bank": float(t.get("masuk_bank") or 0),
+            "keluar_bank": float(t.get("keluar_bank") or 0),
+            "jenis_pajak": t.get("jenis_pajak") or "",
+            "arah_pajak": t.get("arah_pajak") or "",
+            "penerima": t.get("penerima") or "",
+        })
+
+    return render_template("daftar", lembaga, tahun, transaksi=transaksi_list)
 
 
 RUTE = {
@@ -1868,8 +1051,8 @@ RUTE = {
 def render(con, jenis: str, p: dict) -> str:
     fn = RUTE.get(jenis)
     if not fn:
-        return bungkus("Laporan tidak dikenal",
-                       f"<p>Jenis laporan <b>{_esc(jenis)}</b> tidak tersedia.</p>")
+        return _halaman_kosong("Laporan tidak dikenal",
+                               f"Jenis laporan '{_esc(jenis)}' tidak tersedia.")
     lembaga = store.ambil_lembaga(con)
     p = dict(p or {})
     if not p.get("semester"):

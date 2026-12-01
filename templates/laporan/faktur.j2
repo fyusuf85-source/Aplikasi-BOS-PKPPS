@@ -1,0 +1,92 @@
+{% extends "base.j2" %}
+{% set lanskap = false %}
+{% set judul = "FAKTUR / NOTA" %}
+
+{% block content %}
+<div class="faktur-kop">
+    <div>
+        <div class="toko">{{ lembaga.nama }}</div>
+        <div class="alamat">{{ lembaga.alamat }}, {{ lembaga.desa }}, {{ lembaga.kecamatan }}, {{ lembaga.kabupaten }}, {{ lembaga.provinsi }}</div>
+    </div>
+    <div class="kanan">
+        <div>No. Faktur: {{ faktur.nomor }}</div>
+        <div>Tanggal: {{ tgl_id(faktur.tanggal) }}</div>
+        <div>Tempo: {{ tgl_id(faktur.tempo) if faktur.tempo else "-" }}</div>
+    </div>
+</div>
+
+<table class="kecil" style="margin-top: 8px;">
+    <thead>
+        <tr>
+            <th class="no">No.</th>
+            <th>Nama Barang / Jasa</th>
+            <th class="c">Jumlah</th>
+            <th class="c">Satuan</th>
+            <th class="n">Harga (Rp)</th>
+            <th class="n">Total (Rp)</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for i, item in enumerate(faktur.item) %}
+        <tr>
+            <td class="c">{{ i + 1 }}</td>
+            <td>{{ item.nama }}</td>
+            <td class="c">{{ item.jumlah }}</td>
+            <td class="c">{{ item.satuan }}</td>
+            <td class="n">{{ rp(item.harga) }}</td>
+            <td class="n">{{ rp(item.jumlah * item.harga) }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+
+<div style="margin-top: 8px; text-align: right;">
+    <table style="width: auto; margin-left: auto; border: 0;">
+        <tr>
+            <td style="border: 0; padding: 2px 8px;">Subtotal</td>
+            <td class="n" style="border: 0; padding: 2px 8px;">{{ rp(faktur.subtotal) }}</td>
+        </tr>
+        {% if faktur.ppn > 0 %}
+        <tr>
+            <td style="border: 0; padding: 2px 8px;">PPN ({{ faktur.ppn_persen or 11 }}%)</td>
+            <td class="n" style="border: 0; padding: 2px 8px;">{{ rp(faktur.ppn) }}</td>
+        </tr>
+        {% endif %}
+        {% if faktur.pph > 0 %}
+        <tr>
+            <td style="border: 0; padding: 2px 8px;">PPh ({{ faktur.pph_persen or 2 }}%)</td>
+            <td class="n" style="border: 0; padding: 2px 8px;">{{ rp(faktur.pph) }}</td>
+        </tr>
+        {% endif %}
+        <tr>
+            <td style="border: 0; padding: 2px 8px;"><strong>TOTAL</strong></td>
+            <td class="n" style="border: 0; padding: 2px 8px;"><strong>{{ rp(faktur.total) }}</strong></td>
+        </tr>
+    </table>
+</div>
+
+<div class="ttd3" style="margin-top: 30px;">
+    <table style="width: 100%;">
+        <tr>
+            <td style="width: 33%;">Dibuat oleh,</td>
+            <td style="width: 34%;"></td>
+            <td style="width: 33%;">Diterima oleh,</td>
+        </tr>
+        <tr><td colspan="3" style="height: 50px;"></td></tr>
+        <tr>
+            <td class="garis">{{ lembaga.bendahara }}</td>
+            <td></td>
+            <td class="garis">{{ faktur.penerima }}</td>
+        </tr>
+        <tr>
+            <td>Bendahara</td>
+            <td></td>
+            <td>( {{ faktur.penerima }} )</td>
+        </tr>
+    </table>
+</div>
+
+<div class="catatan">
+    Catatan: Faktur ini berlaku sebagai bukti pembayaran sah.
+</div>
+{% endblock %}

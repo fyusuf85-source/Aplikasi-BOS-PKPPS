@@ -93,7 +93,9 @@ def api_transaksi(con, q, body, tid=None, metode="GET"):
                 raise Api("Transaksi tidak ditemukan", 404)
             return d
         tahun = _int(q, "tahun")
-        data = store.daftar_transaksi(con, tahun)
+        page = _int(q, "page") or 1
+        size = _int(q, "size") or 50
+        data = store.daftar_transaksi(con, tahun, page, size)
         bulan = _q(q, "bulan")
         if bulan:
             data = [t for t in data if t["tanggal"][5:7] == f"{int(bulan):02d}"]
@@ -150,6 +152,26 @@ def api_transaksi(con, q, body, tid=None, metode="GET"):
         store.hapus_transaksi(con, int(tid))
         return {"ok": True}
     raise Api("Metode tidak dikenal", 405)
+
+
+def api_transaksi_impor(con, q, body):
+    """Impor transaksi dari file CSV (multipart/form-data atau text/plain)."""
+    # Get tahun from query
+    tahun = _int(q, "tahun") or int(store.ambil_lembaga(con).get("tahun") or 0) or 2026
+
+    # Expect body to contain the CSV content
+    if isinstance(body, dict) and "csv" in body:
+        csv_konten = body["csv"]
+    elif isinstance(body, str):
+        csv_konten = body
+    else:
+        raise Api("Format tidak valid: kirim CSV sebagai field 'csv' atau body text/plain", 400)
+
+    try:
+        hasil = store.impor_transaksi_csv(con, csv_konten, tahun)
+        return hasil
+    except ValueError as e:
+        raise Api(str(e), 400)
 
 
 def api_nomor(con, q, body):
@@ -531,6 +553,52 @@ def api_ekspor(con, q, body):
     return {"berkas": path}
 
 
+def api_verifikasi(con, payload: str):
+    import reports
+    import base64
+    import json
+    try:
+        # Add padding if needed
+        padding = '=' * (-len(payload) % 4)
+        decoded = base64.urlsafe_b64decode(payload + padding)
+        data = json.loads(decoded)
+    except Exception as e:
+        raise Api(f"Payload tidak valid: {e}", 400)
+
+    jenis = data.get("jenis")
+    tahun = data.get("tahun")
+    npsn = data.get("npsn")
+    expected_hash = data.get("hash")
+
+    if not all([jenis, tahun, npsn, expected_hash]):
+        raise Api("Payload tidak lengkap", 400)
+
+    # Get lembaga
+    lembaga = store.ambil_lembaga(con)
+    if not lembaga:
+        raise Api("Lembaga tidak ditemukan", 404)
+
+    # Verify npsn matches
+    if (lembaga.get("npsn") or "") != npsn:
+        raise Api("NPSN tidak cocok", 404)
+
+    # Recompute hash from current data
+    basis = reports.basis_verifikasi(con, lembaga, tahun, jenis)
+    computed_hash = reports._hash_basis(basis)
+
+    valid = (computed_hash == expected_hash)
+
+    return {
+        "valid": valid,
+        "hash": expected_hash,
+        "computed_hash": computed_hash,
+        "jenis": jenis,
+        "tahun": tahun,
+        "npsn": npsn,
+        "match": valid,
+    }
+
+
 # --------------------------------------------------------------------- HTML ---
 def halaman_cetak(con, jenis: str, q) -> str:
     import reports
@@ -561,6 +629,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", tipe)
         self.send_header("Content-Length", str(len(isi)))
         self.send_header("Cache-Control", "no-store")
+        # Security Headers
+        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
         for k, v in (ekstra or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -576,15 +648,70 @@ class Handler(BaseHTTPRequestHandler):
         if not n:
             return {}
         raw = self.rfile.read(n)
+        ctype = self.headers.get("Content-Type", "")
+        if ctype.startswith("multipart/form-data"):
+            return self._parse_multipart(raw, ctype)
         try:
             return json.loads(raw.decode("utf-8"))
         except json.JSONDecodeError:
-            raise Api("Format JSON tidak sah")
+            # Coba decode sebagai text/plain (mis. CSV dikirim langsung)
+            return raw.decode("utf-8")
+
+    def _parse_multipart(self, raw: bytes, ctype: str) -> dict:
+        """Parse multipart/form-data sederhana untuk file upload (tanpa cgi module)."""
+        import re
+
+        # Extract boundary from Content-Type
+        m = re.search(r'boundary=([^;]+)', ctype)
+        if not m:
+            raise ValueError("Boundary tidak ditemukan di Content-Type")
+        boundary = m.group(1).strip('"')
+
+        # Split by boundary using regex (handles first boundary without \r\n prefix)
+        pattern = rb'(?:^|\r\n)--' + re.escape(boundary.encode()) + rb'(?:--)?\r\n'
+        parts = re.split(pattern, raw)
+        hasil = {}
+
+        for part in parts:
+            if not part:
+                continue
+
+            # Parse headers and body
+            header_end = part.find(b'\r\n\r\n')
+            if header_end == -1:
+                continue
+
+            headers_raw = part[:header_end].decode('utf-8', errors='ignore')
+            body = part[header_end + 4:]
+
+            # Remove trailing \r\n from body if present
+            if body.endswith(b'\r\n'):
+                body = body[:-2]
+
+            # Parse Content-Disposition
+            name_match = re.search(r'name="([^"]+)"', headers_raw)
+            if not name_match:
+                continue
+            name = name_match.group(1)
+
+            # Check if file upload
+            filename_match = re.search(r'filename="([^"]+)"', headers_raw)
+            if filename_match:
+                # File upload - decode body
+                hasil[name] = body.decode('utf-8', errors='ignore')
+            else:
+                # Regular field
+                hasil[name] = body.decode('utf-8', errors='ignore')
+
+        return hasil
 
     def berkas_statis(self, path: str):
         if path in ("", "/"):
             path = "/index.html"
         akar = os.path.realpath(STATIC)
+        # Strip /static/ prefix since STATIC is already the static folder
+        if path.startswith("/static/"):
+            path = path[7:]  # remove "/static"
         penuh = os.path.realpath(os.path.join(akar, path.lstrip("/")))
         # Tolak path absolut (mis. /C:/Windows/...) dan keluar dari folder static.
         if penuh != akar and not penuh.startswith(akar + os.sep):
@@ -628,18 +755,20 @@ class Handler(BaseHTTPRequestHandler):
                 self.kirim(200, html.encode("utf-8"), "text/html; charset=utf-8")
                 return
 
-            if path == "/api/ekspor":
+            if path in ("/api/ekspor", "/api/ekspor/excel"):
                 con = store.koneksi()
                 try:
                     hasil = api_ekspor(con, q, {})
                 finally:
                     con.close()
-                nama = os.path.basename(hasil["berkas"])
-                with open(hasil["berkas"], "rb") as f:
+                # Proteksi path traversal
+                berkas = os.path.basename(hasil["berkas"])
+                path_full = os.path.join(store.DATA_DIR, berkas)
+                with open(path_full, "rb") as f:
                     isi = f.read()
                 self.kirim(200, isi,
                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                           {"Content-Disposition": f'attachment; filename="{nama}"'})
+                           {"Content-Disposition": f'attachment; filename="{berkas}"'})
                 return
 
             if path == "/api/backup":
@@ -660,10 +789,21 @@ class Handler(BaseHTTPRequestHandler):
 
             if path == "/api/backup/pulihkan" and metode == "POST":
                 body = self.baca_body()
+                berkas = os.path.basename(body.get("berkas", ""))
                 try:
-                    hasil = store.pulihkan_db(body.get("berkas"))
+                    hasil = store.pulihkan_db(berkas)
                 except (ValueError, FileNotFoundError) as e:
                     raise Api(str(e))
+                self.json(hasil)
+                return
+
+            if path.startswith("/api/verifikasi/") and metode == "GET":
+                payload = path[len("/api/verifikasi/"):]
+                con = store.koneksi()
+                try:
+                    hasil = api_verifikasi(con, payload)
+                finally:
+                    con.close()
                 self.json(hasil)
                 return
 
@@ -721,7 +861,14 @@ class Handler(BaseHTTPRequestHandler):
             return api_sisa(con, q, body, metode)
 
         if kepala == "transaksi":
-            tid = int(bagian[1]) if len(bagian) > 1 else None
+            if len(bagian) > 1 and bagian[1] == "impor" and metode == "POST":
+                return api_transaksi_impor(con, q, body)
+            tid = None
+            if len(bagian) > 1:
+                try:
+                    tid = int(bagian[1])
+                except ValueError:
+                    tid = None
             return api_transaksi(con, q, body, tid, metode)
         if kepala == "rekening":
             if len(bagian) > 1 and bagian[1] == "impor" and metode == "POST":

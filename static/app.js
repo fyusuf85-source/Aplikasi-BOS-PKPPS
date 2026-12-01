@@ -408,6 +408,8 @@ async function viewTransaksi() {
         <div class="kanan">
           <button class="tbl putih kecil" onclick="gantiView('laporan')">Laporan</button>
           <button class="tbl kecil" onclick="formTransaksi()">+ Tambah</button>
+          <button class="tbl putih kecil" onclick="imporTransaksiCSV()">Import CSV</button>
+          <button class="tbl putih kecil" onclick="unduhTemplateCSV()">Template CSV</button>
         </div>
       </div>
       <div class="saring">
@@ -1670,6 +1672,58 @@ async function hapusTransaksi(id) {
     toast("Transaksi dihapus.");
     await boot(); await render();
   } catch (e) { toast(e.message, true); }
+}
+
+async function imporTransaksiCSV() {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = ".csv,text/csv";
+  input.onchange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    const formData = new FormData();
+    formData.append("csv", file);
+
+    // Tampilkan loading
+    const btn = document.activeElement;
+    if (btn && btn.tagName === "BUTTON") btn.disabled = true;
+
+    try {
+      const res = await api("/transaksi/impor?tahun=" + S.tahun, {
+        method: "POST",
+        body: formData,
+        headers: {} // Let browser set Content-Type with boundary
+      });
+
+      let pesan = `Import selesai: ${res.sukses} berhasil, ${res.gagal} gagal.`;
+      if (res.gagal > 0) {
+        const detail = res.detail.filter(d => d.status === "error").map(d => `Baris ${d.baris}: ${d.pesan}`).join("\n");
+        pesan += "\n\nError:\n" + detail;
+      }
+      alert(pesan);
+      await boot(); await render();
+    } catch (e) {
+      toast(e.message, true);
+    } finally {
+      if (btn && btn.tagName === "BUTTON") btn.disabled = false;
+    }
+  };
+  input.click();
+}
+
+function unduhTemplateCSV() {
+  const header = "tanggal,uraian,kode,nilai,tahap_id,sumber_id,no_bukti,rincian,dari,ke,ppn,potongan,jenis_pajak";
+  const contoh = "2026-02-15,Contoh Belanja ATK,1.1,150000,1,1,BKT001,ATK untuk kegiatan,BOS Pusat,Belanja,15000,0,PPh 21";
+  const csv = header + "\n" + contoh + "\n";
+
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "template_transaksi_bos.csv";
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 /* -------------------------------------------------------------- anggaran -- */
@@ -3142,7 +3196,39 @@ function tutupModal() {
 }
 
 document.addEventListener("keydown", (e) => {
+  // Escape: tutup modal
   if (e.key === "Escape" && el("modal").className.includes("modal")) tutupModal();
+
+  // Ctrl+Enter: simpan form transaksi (jika sedang fokus di form)
+  if (e.ctrlKey && e.key === "Enter") {
+    // Cari tombol simpan dalam modal atau form aktif
+    const btnSimpan = el("btn-modal-simpan") || document.querySelector("button.tbl:contains('Simpan')");
+    if (btnSimpan) btnSimpan.click();
+  }
+});
+
+/* Event Delegation untuk semua tombol agar selalu berfungsi setelah render */
+document.addEventListener("click", (e) => {
+  const target = e.target.closest("button");
+  if (!target) return;
+
+  // Tangani tombol berdasarkan data-action attribute
+  const action = target.dataset.action;
+  if (action === "tambah-transaksi") formTransaksi();
+  if (action === "impor-csv") imporTransaksiCSV();
+  if (action === "template-csv") unduhTemplateCSV();
+
+  // Fallback: tangani tombol berdasarkan onclick attribute (untuk tombol lama/dinamis)
+  if (!action) {
+    const onclick = target.getAttribute("onclick");
+    if (onclick) {
+      if (onclick.includes("formTransaksi")) formTransaksi();
+      if (onclick.includes("imporTransaksiCSV")) imporTransaksiCSV();
+      if (onclick.includes("unduhTemplateCSV")) unduhTemplateCSV();
+      if (onclick.includes("gantiView('laporan')")) gantiView("laporan");
+      if (onclick.includes("tutupModal")) tutupModal();
+    }
+  }
 });
 
 /* ------------------------------------------------------------------ init -- */
@@ -3155,7 +3241,6 @@ el("pilih-tahun").onchange = async (e) => {
   await boot();
   await gantiView(S.view);
 };
-el("btn-tambah").onclick = () => formTransaksi();
 
 const viewAwal = new URLSearchParams(location.search).get("view");
 boot().then(() => gantiView(JUDUL[viewAwal] ? viewAwal : "dashboard"));

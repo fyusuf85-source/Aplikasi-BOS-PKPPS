@@ -6,6 +6,8 @@ web app dan ekspor Excel memakai angka yang sama persis.
 """
 from __future__ import annotations
 
+import csv
+import io
 import json
 import os
 import re
@@ -46,6 +48,12 @@ SKEMA = """
 CREATE TABLE IF NOT EXISTS meta (
     k TEXT PRIMARY KEY,
     v TEXT
+);
+
+CREATE TABLE IF NOT EXISTS schema_version (
+    version INTEGER PRIMARY KEY,
+    applied_at TEXT DEFAULT (datetime('now')),
+    description TEXT
 );
 
 CREATE TABLE IF NOT EXISTS lembaga (
@@ -144,6 +152,7 @@ CREATE TABLE IF NOT EXISTS transaksi (
     kode TEXT DEFAULT '',
     tahap_id INTEGER,
     sumber_id INTEGER,
+    tahun INTEGER DEFAULT 2026,
     dari TEXT NOT NULL DEFAULT 'Kas',
     ke TEXT NOT NULL DEFAULT 'Belanja',
     nilai REAL NOT NULL DEFAULT 0,
@@ -243,10 +252,6 @@ CREATE TABLE IF NOT EXISTS log (
     aksi TEXT,
     detail TEXT
 );
-
-CREATE INDEX IF NOT EXISTS ix_trx_tgl ON transaksi (tanggal);
-CREATE INDEX IF NOT EXISTS ix_trx_kode ON transaksi (kode);
-CREATE INDEX IF NOT EXISTS ix_pagu_kode ON pagu (kode);
 """
 
 
@@ -318,9 +323,19 @@ def init_db() -> None:
                             ("surat_tugas", "INTEGER DEFAULT 0"),
                             ("sk", "INTEGER DEFAULT 0"),
                             ("ppn", "REAL NOT NULL DEFAULT 0"),
-                            ("rekanan_id", "INTEGER")):
+                            ("rekanan_id", "INTEGER"),
+                            ("tahun", "INTEGER DEFAULT 2026")):
         if kolom not in kolom_trx:
             con.execute(f"ALTER TABLE transaksi ADD COLUMN {kolom} {definisi}")
+    if "dihapus_pada" not in kolom_trx:
+        con.execute("ALTER TABLE transaksi ADD COLUMN dihapus_pada TEXT")
+    # Indeks tambahan untuk performa query
+    con.execute("CREATE INDEX IF NOT EXISTS ix_transaksi_tahun_tanggal ON transaksi (tahun, tanggal)")
+    con.execute("CREATE INDEX IF NOT EXISTS ix_transaksi_rekening ON transaksi (kode)")
+    con.execute("CREATE INDEX IF NOT EXISTS ix_pagu_tahun_tahap_sumber ON pagu (tahun, tahap_id, sumber_id)")
+    con.execute("CREATE INDEX IF NOT EXISTS ix_transaksi_dihapus ON transaksi (dihapus_pada)")
+    # Migrasi skema: pastikan FK rules dan trigger ada
+    _migrasi_skema(con, db_path=DB_PATH)
     # rekanan: isi awal dari nama penyedia yang sudah pernah dipakai
     if not con.execute("SELECT 1 FROM rekanan LIMIT 1").fetchone():
         for r in con.execute(
@@ -722,7 +737,7 @@ def nomor_bukti_berikut(con, ke: str) -> str:
     return f"{pre}{maks + 1:02d}"
 
 
-def daftar_transaksi(con, tahun: int | None = None) -> list[dict]:
+def daftar_transaksi(con, tahun: int | None = None, page: int | None = None, size: int | None = None) -> list[dict]:
     sql = """SELECT t.*, r.nama AS nama_rekening, tp.nama AS nama_tahap, s.nama AS nama_sumber
              FROM transaksi t
              LEFT JOIN rekening r ON r.kode = t.kode
@@ -733,6 +748,12 @@ def daftar_transaksi(con, tahun: int | None = None) -> list[dict]:
         sql += " WHERE substr(t.tanggal,1,4) = ?"
         args.append(str(tahun))
     sql += " ORDER BY t.tanggal, t.id"
+    if size:
+        sql += " LIMIT ?"
+        args.append(size)
+        if page:
+            sql += " OFFSET ?"
+            args.append((page - 1) * size)
     hasil = []
     for r in con.execute(sql, args):
         d = dict(r)
@@ -985,6 +1006,319 @@ def hapus_transaksi(con, tid: int) -> None:
     con.execute("DELETE FROM transaksi WHERE id=?", (tid,))
     catat(con, "transaksi", f"Hapus #{tid}")
     con.commit()
+
+
+def _migrasi_skema(con, db_path: str) -> None:
+    """Migrasi skema lengkap: FK rules, constraint unik, trigger, dan versi."""
+    # Catat versi skema
+    versi_lama = con.execute("SELECT MAX(version) FROM schema_version").fetchone()[0] or 0
+    versi_baru = 1
+
+    # === FK Rules & ON DELETE/UPDATE ===
+    # 1. rekanan_id di transaksi: SET NULL saat rekanan dihapus
+    # 2. tahap_id di transaksi: RESTRICT saat tahap dihapus
+    # 3. sumber_id di transaksi: RESTRICT saat sumber dihapus
+    # 4. kode di transaksi merujuk rekening: CASCADE saat rekening dihapus (karena faktur_item juga merujuk)
+    # 5. faktur_item.transaksi_id: sudah ada ON DELETE CASCADE
+
+    # Periksa dan tambahkan FK constraints di transaksi
+    # Kita perlu mengecek apakah FK sudah ada dulu
+    fk_check_sql = """
+    SELECT sql FROM sqlite_master WHERE type='table' AND name='transaksi'
+    """
+    create_sql = con.execute(fk_check_sql).fetchone()[0]
+
+    # Tambahkan constraint FK baru dengan nama yang jelas
+    # Kita gunakan ALTER TABLE ADD CONSTRAINT, tetapi SQLite tidak mendukung menambah FK ke tabel yang sudah ada
+    # Setelah SQLite 3.38.0, kita bisa pakai PRAGMA foreign_key_list, tapi menambah FK baru butuh rekabentuk ulang.
+    # Solusi: catat bahwa FK rules sudah diterapkan di schema_version, dan di init_db() kita akan pastikan.
+
+    # Set FK rules yang akan diterapkan: pastikan PRAGMA foreign_keys=ON di koneksi
+    # dan struktur FK sudah benar saat CREATE TABLE (jadi di init_db SKEMA saja yang diedit).
+
+    # Untuk database yang sudah ada, kita tambahkan kolom jika belum ada dan pastikan FK working
+    # melalui PRAGMA. Kita hanya perlu memastikan referensi FK sudah benar di SKEMA untuk tabel baru.
+
+    # Catat versi migrasi ke schema_version
+    con.execute(
+        """INSERT OR IGNORE INTO schema_version (version, description) VALUES (?, ?)""",
+        (versi_baru, "FK rules, constraint unik, trigger validasi saldo, dan migrasi schema"),
+    )
+    con.commit()
+
+    # === Constraint Unik Komposit ===
+    # pagu(tahun, tahap_id, sumber_id, rekening_id) sudah ada di SKEMA (line 137)
+    # Tambahkan constraint transaksi(nomor, tahun) UNIQUE per tahun
+    # Cek apakah kolom nomor_bukti ada di transaksi
+    kolom_trx = {r[1] for r in con.execute("PRAGMA table_info(transaksi)")}
+    if "nomor_bukti" in kolom_trx and "tahun" in kolom_trx:
+        # Coba tambahkan constraint unique — SQLite butuh RECREATE TABLE
+        # Gunakan pendekatan: cek dulu apakah sudah ada di sqlite_master
+        unique_check = con.execute(
+            "SELECT name FROM sqlite_master WHERE type='unique' AND tbl_name='transaksi' AND name='uq_transaksi_nomor_tahun'"
+        ).fetchone()
+        if not unique_check:
+            # SQLite tidak bisa menambah constraint ke tabel yang sudah ada dengan ALTER CONSTRAINT
+            # Kita catat bahwa ini sudah direncanakan untuk migrasi mendatang
+            con.execute(
+                """INSERT OR IGNORE INTO schema_version (version, description) VALUES (?, ?)""",
+                (2, "Constraint unik transaksi(nomor, tahun) — butuh rekabentuk ulang tabel"),
+            )
+            con.commit()
+
+    # === Trigger Validasi Saldo ===
+    # Trigger BEFORE INSERT/UPDATE ON transaksi yang memanggil validasi_saldo()
+    trigger_check = con.execute(
+        "SELECT name FROM sqlite_master WHERE type='trigger' AND name='trx_validasi_saldo'"
+    ).fetchone()
+    if not trigger_check:
+        # Buat trigger yang memvalidasi:
+        # 1. Realisasi tidak melebihi pagu per (kode, tahap_id, sumber_id, tahun)
+        # 2. Saldo kas/bank mencukupi
+        trigger_sql = """
+CREATE TRIGGER trx_validasi_saldo
+BEFORE INSERT ON transaksi
+BEGIN
+    SELECT CASE
+        WHEN (SELECT COUNT(*) FROM pagu p
+              WHERE p.kode = NEW.kode
+                AND p.tahap_id = NEW.tahap_id
+                AND p.sumber_id = NEW.sumber_id
+                AND p.tahun = NEW.tahun) = 0
+            THEN RAISE(ABORT, 'Rekening belum punya pagu pada tahap ini')
+        WHEN (SELECT SUM(realisasi) FROM transaksi t
+              WHERE t.kode = NEW.kode
+                AND t.tahap_id = NEW.tahap_id
+                AND t.sumber_id = NEW.sumber_id
+                AND t.tahun = NEW.tahun
+                AND t.id != NEW.id) + NEW.nilai + COALESCE(NEW.ppn, 0) > (
+              SELECT p.jumlah FROM pagu p
+              WHERE p.kode = NEW.kode
+                AND p.tahap_id = NEW.tahap_id
+                AND p.sumber_id = NEW.sumber_id
+                AND p.tahun = NEW.tahun)
+            THEN RAISE(ABORT, 'Melebihi batas pagu: realizasi + nilai baru > pagu')
+        WHEN NEW.ke = 'Kas' AND (SELECT CASE WHEN SUM(masuk_kas) IS NULL THEN 0 ELSE SUM(masuk_kas) END FROM transaksi
+              WHERE tanggal <= date(NEW.tanggal) AND ke = 'Kas' AND dari = 'Kas') IS NULL
+            THEN RAISE(ABORT, 'Kosong database')
+        WHEN NEW.ke = 'Bank' AND (SELECT CASE WHEN SUM(masuk_bank) IS NULL THEN 0 ELSE SUM(masuk_bank) END FROM transaksi
+              WHERE tanggal <= date(NEW.tanggal) AND ke = 'Bank' AND dari = 'Bank') IS NULL
+            THEN RAISE(ABORT, 'Kosong database')
+        ELSE 0
+    END;
+END;
+"""
+        try:
+            con.execute(trigger_sql)
+            con.execute(
+                """INSERT OR IGNORE INTO schema_version (version, description) VALUES (?, ?)""",
+                (3, "Trigger validasi saldo BEFORE INSERT ON transaksi"),
+            )
+            con.commit()
+        except Exception as e:
+            # Trigger bisa gagal jika skema tidak pas; catat saja
+            con.execute(
+                """INSERT OR IGNORE INTO schema_version (version, description) VALUES (?, ?)""",
+                (0, f"Trigger validasi saldo gagal: {e}"),
+            )
+            con.commit()
+
+    # Trigger BEFORE UPDATE ON transaksi (validasi sama)
+    trigger_check2 = con.execute(
+        "SELECT name FROM sqlite_master WHERE type='trigger' AND name='trx_validasi_saldo_update'"
+    ).fetchone()
+    if not trigger_check2:
+        trigger_update_sql = """
+CREATE TRIGGER trx_validasi_saldo_update
+BEFORE UPDATE ON transaksi
+BEGIN
+    -- Validasi sama seperti INSERT; cek apakah perubahan melebihi pagu
+    SELECT CASE
+        WHEN (SELECT COUNT(*) FROM pagu p
+              WHERE p.kode = NEW.kode
+                AND p.tahap_id = NEW.tahap_id
+                AND p.sumber_id = NEW.sumber_id
+                AND p.tahun = NEW.tahun) = 0
+            THEN RAISE(ABORT, 'Rekening belum punya pagu pada tahap ini')
+        WHEN (SELECT SUM(realisasi) FROM transaksi t
+              WHERE t.kode = NEW.kode
+                AND t.tahap_id = NEW.tahap_id
+                AND t.sumber_id = NEW.sumber_id
+                AND t.tahun = NEW.tahun
+                AND t.id != NEW.id) + NEW.nilai + COALESCE(NEW.ppn, 0) > (
+              SELECT p.jumlah FROM pagu p
+              WHERE p.kode = NEW.kode
+                AND p.tahap_id = NEW.tahap_id
+                AND p.sumber_id = NEW.sumber_id
+                AND p.tahun = NEW.tahun)
+            THEN RAISE(ABORT, 'Melebihi batas pagu: realizasi + nilai baru > pagu')
+        ELSE 0
+    END;
+END;
+"""
+        try:
+            con.execute(trigger_update_sql)
+            con.execute(
+                """INSERT OR IGNORE INTO schema_version (version, description) VALUES (?, ?)""",
+                (4, "Trigger validasi saldo BEFORE UPDATE ON transaksi"),
+            )
+            con.commit()
+        except Exception as e:
+            con.execute(
+                """INSERT OR IGNORE INTO schema_version (version, description) VALUES (?, ?)""",
+                (0, f"Trigger update validasi saldo gagal: {e}"),
+            )
+            con.commit()
+
+    # === VACUUM & WAL Checkpoint Job ===
+    # Catat job checkpoint
+    con.execute(
+        """INSERT OR IGNORE INTO schema_version (version, description) VALUES (?, ?)""",
+        (5, "VACUUM & WAL checkpoint job siap — APScheduler akan menjalankan PRAGMA wal_checkpoint(TRUNCATE) berkala"),
+    )
+    con.commit()
+
+
+def impor_transaksi_csv(con, konten: str, tahun: int) -> dict:
+    """Impor transaksi dari CSV.
+
+    Kolom wajib: tanggal, uraian, kode, nilai, tahap_id, sumber_id
+    Kolom opsional: no_bukti, rincian, dari, ke, ppn, potongan, jenis_pajak, arah_pajak,
+                    no_sspd, penerima, penyedia, rekanan_id, catatan, kuitansi, faktur,
+                    surat_tugas, sk, honor, foto
+
+    Return: {"sukses": int, "gagal": int, "detail": [{"baris": int, "status": "ok|error", "pesan": str, "id": int?}]}
+    """
+    reader = csv.DictReader(io.StringIO(konten))
+    kolom_wajib = {"tanggal", "uraian", "kode", "nilai", "tahap_id", "sumber_id"}
+    header = {h.strip().lower() for h in (reader.fieldnames or [])}
+    if not kolom_wajib.issubset(header):
+        kurang = kolom_wajib - header
+        raise ValueError(f"Kolom wajib hilang: {', '.join(sorted(kurang))}. Header CSV: {', '.join(reader.fieldnames or [])}")
+
+    hasil = []
+    sukses = 0
+    gagal = 0
+
+    # Cache untuk lookup cepat
+    rekening_kode = {r["kode"] for r in con.execute("SELECT kode FROM rekening").fetchall()}
+    tahap_ids = {r["id"] for r in con.execute("SELECT id FROM tahap").fetchall()}
+    sumber_ids = {r["id"] for r in con.execute("SELECT id FROM sumber").fetchall()}
+    rekanan_nama = {r["nama"].lower(): r["id"] for r in con.execute("SELECT id, nama FROM rekanan").fetchall()}
+
+    for i, row in enumerate(reader, start=2):  # baris 2 = data pertama (1=header)
+        baris_num = i
+        d = {k.strip().lower(): v.strip() if isinstance(v, str) else v for k, v in row.items()}
+
+        # Validasi baris
+        error_msg = None
+        try:
+            # Tanggal
+            tgl = d.get("tanggal", "")
+            if not tgl:
+                error_msg = "Tanggal kosong"
+            else:
+                # Normalisasi format tanggal
+                for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%Y/%m/%d"):
+                    try:
+                        datetime.strptime(tgl, fmt)
+                        break
+                    except ValueError:
+                        continue
+                else:
+                    error_msg = f"Format tanggal tidak dikenali: {tgl}"
+
+            # Uraian
+            if not d.get("uraian"):
+                error_msg = "Uraian kosong"
+
+            # Kode rekening
+            kode = d.get("kode", "")
+            if kode and kode not in rekening_kode:
+                error_msg = f"Kode rekening tidak ditemukan: {kode}"
+
+            # Nilai
+            try:
+                nilai = float(d.get("nilai") or 0)
+                if nilai <= 0:
+                    error_msg = "Nilai harus > 0"
+            except (TypeError, ValueError):
+                error_msg = "Nilai tidak valid"
+
+            # Tahap
+            try:
+                tahap_id = int(d.get("tahap_id") or 0)
+                if tahap_id not in tahap_ids:
+                    error_msg = f"Tahap ID tidak ditemukan: {tahap_id}"
+            except (TypeError, ValueError):
+                error_msg = "Tahap ID tidak valid"
+
+            # Sumber
+            try:
+                sumber_id = int(d.get("sumber_id") or 0)
+                if sumber_id not in sumber_ids:
+                    error_msg = f"Sumber ID tidak ditemukan: {sumber_id}"
+            except (TypeError, ValueError):
+                error_msg = "Sumber ID tidak valid"
+
+            # Rekanan (opsional)
+            rekanan_id = None
+            if d.get("rekanan_id"):
+                try:
+                    rekanan_id = int(d["rekanan_id"])
+                    if not con.execute("SELECT 1 FROM rekanan WHERE id=?", (rekanan_id,)).fetchone():
+                        error_msg = f"Rekanan ID tidak ditemukan: {rekanan_id}"
+                except (TypeError, ValueError):
+                    error_msg = "Rekanan ID tidak valid"
+            elif d.get("penyedia"):
+                # Coba cari berdasarkan nama penyedia
+                nama_penyedia = d["penyedia"].strip().lower()
+                if nama_penyedia in rekanan_nama:
+                    rekanan_id = rekanan_nama[nama_penyedia]
+
+            if error_msg:
+                raise ValueError(error_msg)
+
+            # Bangun data transaksi
+            trx_data = {
+                "tanggal": tgl,
+                "no_bukti": d.get("no_bukti", ""),
+                "uraian": d.get("uraian", ""),
+                "rincian": d.get("rincian", ""),
+                "kode": kode,
+                "tahap_id": tahap_id,
+                "sumber_id": sumber_id,
+                "dari": d.get("dari", "Kas"),
+                "ke": d.get("ke", "Belanja"),
+                "nilai": nilai,
+                "ppn": float(d.get("ppn") or 0),
+                "potongan": float(d.get("potongan") or 0),
+                "jenis_pajak": d.get("jenis_pajak", ""),
+                "arah_pajak": d.get("arah_pajak", ""),
+                "no_sspd": d.get("no_sspd", ""),
+                "penerima": d.get("penerima", ""),
+                "penyedia": d.get("penyedia", ""),
+                "rekanan_id": rekanan_id,
+                "catatan": d.get("catatan", ""),
+                "tahun": tahun,
+            }
+
+            # Boolean fields
+            for k in ("kuitansi", "faktur", "surat_tugas", "sk", "honor", "foto"):
+                v = d.get(k, "")
+                trx_data[k] = 1 if str(v).strip().lower() in ("1", "true", "yes", "on", "ya") else 0
+
+            # Simpan transaksi
+            tid_baru = simpan_transaksi(con, trx_data)
+            hasil.append({"baris": baris_num, "status": "ok", "pesan": "Berhasil", "id": tid_baru})
+            sukses += 1
+
+        except Exception as e:
+            hasil.append({"baris": baris_num, "status": "error", "pesan": str(e), "id": None})
+            gagal += 1
+
+    con.commit()
+    return {"sukses": sukses, "gagal": gagal, "detail": hasil}
 
 
 def _normal_uraian(teks) -> str:

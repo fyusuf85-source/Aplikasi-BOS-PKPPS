@@ -1,0 +1,115 @@
+{% extends "base.j2" %}
+{% set lanskap = true %}
+{% set judul = "RKAM (RENCANA KEGIATAN DAN ANGGARAN MADRASAH)" %}
+{% set ket = "Tahun Anggaran " ~ tahun %}
+
+{% block content %}
+<div class="buku-kepala">
+    <table>
+        <tr>
+            <td rowspan="6" style="width: 80px;">
+                {% if lembaga.logo %}<img src="data:image/png;base64,{{ lembaga.logo }}" style="height: 70px;" alt="Logo">{% endif %}
+            </td>
+            <td colspan="2" class="kanan-ident">
+                {{ lembaga.nama }}<br>
+                {{ lembaga.alamat }}, {{ lembaga.desa }}, {{ lembaga.kecamatan }}, {{ lembaga.kabupaten }}, {{ lembaga.provinsi }}
+            </td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">Kepala</td>
+            <td class="ident-kiri">: {{ lembaga.kepala }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">Bendahara</td>
+            <td class="ident-kiri">: {{ lembaga.bendahara }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">NIP Kepala</td>
+            <td class="ident-kiri">: {{ lembaga.nip_kepala }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">NIP Bendahara</td>
+            <td class="ident-kiri">: {{ lembaga.nip_bendahara }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">Tahun Anggaran</td>
+            <td class="ident-kiri">: {{ tahun }}</td>
+        </tr>
+    </table>
+</div>
+
+<h1 class="judul-buku">RENCANA KEGIATAN DAN ANGGARAN MADRASAH (RKAM)</h1>
+
+<table class="kecil rkam2">
+    <thead>
+        <tr>
+            <th class="no">No.</th>
+            <th class="k">Kode</th>
+            <th>Kegiatan / Rekening</th>
+            <th class="n">Volume</th>
+            <th class="c">Satuan</th>
+            <th class="n">Harga Satuan (Rp)</th>
+            <th class="n">Jumlah (Rp)</th>
+            <th class="n">Anggaran (Rp)</th>
+            <th class="n">Realisasi (Rp)</th>
+            <th class="n">Sisa (Rp)</th>
+            <th class="c">%</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for i, r in enumerate(rkam) %}
+        <tr>
+            <td class="c">{{ i + 1 }}</td>
+            <td class="k">{{ r.kode }}</td>
+            <td>{{ r.uraian }}</td>
+            <td class="n">{{ r.volume }}</td>
+            <td class="c">{{ r.satuan }}</td>
+            <td class="n">{{ rp(r.harga) }}</td>
+            <td class="n">{{ rp(r.jumlah) }}</td>
+            <td class="n">{{ rp(r.anggaran) }}</td>
+            <td class="n">{{ rp(r.realisasi) }}</td>
+            <td class="n">{{ rp(r.sisa) }}</td>
+            <td class="c">{{ r.persen }}%</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+    <tfoot>
+        <tr style="font-weight: 700; background: #fff7da;">
+            <td colspan="6" style="text-align: right;">JUMLAH</td>
+            <td class="n">{{ rp(total_jumlah) }}</td>
+            <td class="n">{{ rp(total_anggaran) }}</td>
+            <td class="n">{{ rp(total_realisasi) }}</td>
+            <td class="n">{{ rp(total_sisa) }}</td>
+            <td class="c">{{ total_persen }}%</td>
+        </tr>
+    </tfoot>
+</table>
+
+<div class="ttd3" style="margin-top: 30px;">
+    <table style="width: 100%;">
+        <tr>
+            <td style="width: 33%;">Disusun oleh,</td>
+            <td style="width: 34%;"></td>
+            <td style="width: 33%;">Mengetahui,</td>
+        </tr>
+        <tr><td colspan="3" style="height: 50px;"></td></tr>
+        <tr>
+            <td class="garis">{{ lembaga.bendahara }}</td>
+            <td></td>
+            <td class="garis">{{ lembaga.kepala }}</td>
+        </tr>
+        <tr>
+            <td>Bendahara</td>
+            <td></td>
+            <td>Kepala {{ lembaga.jenjang or "PKPPS" }}</td>
+        </tr>
+        {% if lembaga.nip_bendahara or lembaga.nip_kepala %}
+        <tr>
+            <td>NIP. {{ lembaga.nip_bendahara }}</td>
+            <td></td>
+            <td>NIP. {{ lembaga.nip_kepala }}</td>
+        </tr>
+        {% endif %}
+    </table>
+</div>
+{% endblock %}

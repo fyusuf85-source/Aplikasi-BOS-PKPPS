@@ -1,0 +1,152 @@
+{% extends "base.j2" %}
+{% set lanskap = false %}
+{% set judul = "SPTB (BOS-09)" %}
+
+{% block content %}
+<div class="buku-kepala">
+    <table>
+        <tr>
+            <td rowspan="6" style="width: 80px;">
+                {% if lembaga.logo %}<img src="data:image/png;base64,{{ lembaga.logo }}" style="height: 70px;" alt="Logo">{% endif %}
+            </td>
+            <td colspan="2" class="kanan-ident">
+                {{ lembaga.nama }}<br>
+                {{ lembaga.alamat }}, {{ lembaga.desa }}, {{ lembaga.kecamatan }}, {{ lembaga.kabupaten }}, {{ lembaga.provinsi }}
+            </td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">Kepala</td>
+            <td class="ident-kiri">: {{ lembaga.kepala }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">Bendahara</td>
+            <td class="ident-kiri">: {{ lembaga.bendahara }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">NIP Kepala</td>
+            <td class="ident-kiri">: {{ lembaga.nip_kepala }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">NIP Bendahara</td>
+            <td class="ident-kiri">: {{ lembaga.nip_bendahara }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">Tahun Anggaran</td>
+            <td class="ident-kiri">: {{ tahun }}</td>
+        </tr>
+    </table>
+</div>
+
+<h1 class="judul-buku">SURAT PERNYATAAN TANGGUNG JAWAB BELANJA<br>(SPTB / BOS-09)</h1>
+
+<table class="info" style="margin-bottom: 15px;">
+    <tr>
+        <td class="lbl">Nomor</td>
+        <td class="titik">:</td>
+        <td>{{ sptb.nomor }}</td>
+    </tr>
+    <tr>
+        <td class="lbl">Tanggal</td>
+        <td class="titik">:</td>
+        <td>{{ tgl_id(sptb.tanggal) }}</td>
+    </tr>
+    <tr>
+        <td class="lbl">Tahap</td>
+        <td class="titik">:</td>
+        <td>{{ sptb.tahap }}</td>
+    </tr>
+    <tr>
+        <td class="lbl">Sumber Dana</td>
+        <td class="titik">:</td>
+        <td>{{ sptb.sumber }}</td>
+    </tr>
+</table>
+
+<p class="indent">Yang bertanda tangan di bawah ini:</p>
+<table class="ident-lap">
+    <tr>
+        <td class="ident-kiri lbl">Nama</td>
+        <td class="ident-kiri titik">:</td>
+        <td class="ident-kiri">{{ sptb.bendahara }}</td>
+    </tr>
+    <tr>
+        <td class="ident-kiri lbl">NIP</td>
+        <td class="ident-kiri titik">:</td>
+        <td class="ident-kiri">{{ sptb.nip_bendahara }}</td>
+    </tr>
+    <tr>
+        <td class="ident-kiri lbl">Jabatan</td>
+        <td class="ident-kiri titik">:</td>
+        <td class="ident-kiri">Bendahara</td>
+    </tr>
+</table>
+
+<p class="indent">Dengan ini menyatakan bertanggung jawab atas kebenaran belanja Dana Bantuan Operasional Sekolah (BOS) Tahun Anggaran {{ tahun }} Tahap {{ sptb.tahap }} Sumber {{ sptb.sumber }} dengan rincian sebagai berikut:</p>
+
+<table class="kecil">
+    <thead>
+        <tr>
+            <th class="no">No.</th>
+            <th>Kode Rekening</th>
+            <th>Uraian</th>
+            <th class="n">Anggaran (Rp)</th>
+            <th class="n">Realisasi (Rp)</th>
+            <th class="n">Sisa (Rp)</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for i, r in enumerate(sptb.rincian) %}
+        <tr>
+            <td class="c">{{ i + 1 }}</td>
+            <td class="k">{{ r.kode }}</td>
+            <td>{{ r.uraian }}</td>
+            <td class="n">{{ rp(r.anggaran) }}</td>
+            <td class="n">{{ rp(r.realisasi) }}</td>
+            <td class="n">{{ rp(r.sisa) }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+    <tfoot>
+        <tr style="font-weight: 700; background: #fff7da;">
+            <td colspan="3" style="text-align: right;">JUMLAH</td>
+            <td class="n">{{ rp(sptb.total_anggaran) }}</td>
+            <td class="n">{{ rp(sptb.total_realisasi) }}</td>
+            <td class="n">{{ rp(sptb.total_sisa) }}</td>
+        </tr>
+    </tfoot>
+</table>
+
+<p class="indent" style="margin-top: 15px;">Demikian Surat Pernyataan Tanggung Jawab Belanja ini dibuat dengan sebenar-benarnya dan dapat dipergunakan sebagaimana mestinya.</p>
+
+<div class="ttd3" style="margin-top: 30px;">
+    <table style="width: 100%;">
+        <tr>
+            <td style="width: 33%;">Mengetahui,</td>
+            <td style="width: 34%;"></td>
+            <td style="width: 33%;">{{ lembaga.tempat }}, {{ tgl_id(sptb.tanggal) }}</td>
+        </tr>
+        <tr>
+            <td>Kepala {{ lembaga.jenjang or "PKPPS" }}</td>
+            <td></td>
+            <td>Bendahara</td>
+        </tr>
+        <tr><td colspan="3" style="height: 50px;"></td></tr>
+        <tr>
+            <td class="garis">{{ lembaga.kepala }}</td>
+            <td></td>
+            <td class="garis">{{ sptb.bendahara }}</td>
+        </tr>
+        {% if lembaga.nip_kepala or sptb.nip_bendahara %}
+        <tr>
+            <td>NIP. {{ lembaga.nip_kepala }}</td>
+            <td></td>
+            <td>NIP. {{ sptb.nip_bendahara }}</td>
+        </tr>
+        {% endif %}
+    </table>
+</div>
+
+<div style="margin-top: 30px; text-align: center;">
+    <span class="materai">MATERAI 10000</span>
+</div>
+{% endblock %}

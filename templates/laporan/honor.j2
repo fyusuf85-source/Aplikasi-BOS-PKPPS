@@ -1,0 +1,126 @@
+{% extends "base.j2" %}
+{% set lanskap = false %}
+{% set judul = "DAFTAR HONORARIUM" %}
+{% set ket = "Tahun Anggaran " ~ tahun %}
+
+{% block content %}
+<div class="buku-kepala">
+    <table>
+        <tr>
+            <td rowspan="6" style="width: 80px;">
+                {% if lembaga.logo %}<img src="data:image/png;base64,{{ lembaga.logo }}" style="height: 70px;" alt="Logo">{% endif %}
+            </td>
+            <td colspan="2" class="kanan-ident">
+                {{ lembaga.nama }}<br>
+                {{ lembaga.alamat }}, {{ lembaga.desa }}, {{ lembaga.kecamatan }}, {{ lembaga.kabupaten }}, {{ lembaga.provinsi }}
+            </td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">Kepala</td>
+            <td class="ident-kiri">: {{ lembaga.kepala }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">Bendahara</td>
+            <td class="ident-kiri">: {{ lembaga.bendahara }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">NIP Kepala</td>
+            <td class="ident-kiri">: {{ lembaga.nip_kepala }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">NIP Bendahara</td>
+            <td class="ident-kiri">: {{ lembaga.nip_bendahara }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">Tahun Anggaran</td>
+            <td class="ident-kiri">: {{ tahun }}</td>
+        </tr>
+    </table>
+</div>
+
+<h1 class="judul-buku">DAFTAR HONORARIUM PANITIA BOS</h1>
+
+<table class="info" style="margin-bottom: 10px;">
+    <tr>
+        <td class="lbl">Kegiatan</td>
+        <td class="titik">:</td>
+        <td>{{ kegiatan }}</td>
+    </tr>
+    <tr>
+        <td class="lbl">Tanggal</td>
+        <td class="titik">:</td>
+        <td>{{ tgl_id(mulai) }} s.d. {{ tgl_id(selesai) }}</td>
+    </tr>
+    <tr>
+        <td class="lbl">Tempat</td>
+        <td class="titik">:</td>
+        <td>{{ tempat }}</td>
+    </tr>
+    <tr>
+        <td class="lbl">Sumber Dana</td>
+        <td class="titik">:</td>
+        <td>{{ sumber }}</td>
+    </tr>
+</table>
+
+<table class="kecil">
+    <thead>
+        <tr>
+            <th class="no">No.</th>
+            <th>Nama</th>
+            <th class="c">NIP</th>
+            <th>Jabatan</th>
+            <th class="c">Hari</th>
+            <th class="n">Besaran/Hari (Rp)</th>
+            <th class="n">Jumlah (Rp)</th>
+            <th>Keterangan</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for i, h in enumerate(honor) %}
+        <tr>
+            <td class="c">{{ i + 1 }}</td>
+            <td>{{ h.nama }}</td>
+            <td class="c">{{ h.nip }}</td>
+            <td>{{ h.jabatan }}</td>
+            <td class="c">{{ h.hari }}</td>
+            <td class="n">{{ rp(h.besaran) }}</td>
+            <td class="n">{{ rp(h.jumlah) }}</td>
+            <td>{{ h.ket }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+
+<div style="margin-top: 10px; text-align: right; font-weight: 700;">
+    Total: {{ rp(total) }}
+</div>
+
+<div class="ttd3" style="margin-top: 30px;">
+    <table style="width: 100%;">
+        <tr>
+            <td style="width: 33%;">Mengetahui,</td>
+            <td style="width: 34%;"></td>
+            <td style="width: 33%;">{{ lembaga.tempat }}, {{ tgl_id(date.today()) }}</td>
+        </tr>
+        <tr>
+            <td>Kepala {{ lembaga.jenjang or "PKPPS" }}</td>
+            <td></td>
+            <td>Bendahara</td>
+        </tr>
+        <tr><td colspan="3" style="height: 50px;"></td></tr>
+        <tr>
+            <td class="garis">{{ lembaga.kepala }}</td>
+            <td></td>
+            <td class="garis">{{ lembaga.bendahara }}</td>
+        </tr>
+        {% if lembaga.nip_kepala or lembaga.nip_bendahara %}
+        <tr>
+            <td>NIP. {{ lembaga.nip_kepala }}</td>
+            <td></td>
+            <td>NIP. {{ lembaga.nip_bendahara }}</td>
+        </tr>
+        {% endif %}
+    </table>
+</div>
+{% endblock %}

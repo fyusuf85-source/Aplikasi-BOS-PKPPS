@@ -1,0 +1,89 @@
+{% extends "base.j2" %}
+{% set lanskap = false %}
+{% set judul = "SURAT KEPUTUSAN PANITIA" %}
+
+{% block content %}
+<div class="surat">
+    <div style="text-align: center; margin-bottom: 20px;">
+        <h3 style="text-decoration: underline;">SURAT KEPUTUSAN</h3>
+        <div>Nomor: {{ sk.nomor }}</div>
+        <div>Tentang: {{ sk.tentang }}</div>
+    </div>
+
+    <p>Yang bertanda tangan di bawah ini:</p>
+    <table class="ident-lap">
+        <tr>
+            <td class="ident-kiri lbl">Nama</td>
+            <td class="ident-kiri titik">:</td>
+            <td class="ident-kiri">{{ sk.pejabat.nama }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">NIP</td>
+            <td class="ident-kiri titik">:</td>
+            <td class="ident-kiri">{{ sk.pejabat.nip }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">Pangkat/Golongan</td>
+            <td class="ident-kiri titik">:</td>
+            <td class="ident-kiri">{{ sk.pejabat.pangkat }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">Jabatan</td>
+            <td class="ident-kiri titik">:</td>
+            <td class="ident-kiri">{{ sk.pejabat.jabatan }}</td>
+        </tr>
+    </table>
+
+    <p class="indent">Mengingat : {{ sk.mengingat }}</p>
+
+    <p class="indent">MEMUTUSKAN:</p>
+
+    <p class="indent" style="font-weight: 700; text-decoration: underline;">Menetapkan : Susunan Panitia {{ sk.nama_panitia }} Tahun Anggaran {{ sk.tahun }}</p>
+
+    <table class="kecil" style="width: 100%; margin-top: 10px;">
+        <thead>
+            <tr>
+                <th class="no">No.</th>
+                <th>Nama</th>
+                <th>NIP</th>
+                <th>Jabatan dalam Panitia</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for i, a in enumerate(sk.anggota) %}
+            <tr>
+                <td class="c">{{ i + 1 }}</td>
+                <td>{{ a.nama }}</td>
+                <td class="c">{{ a.nip }}</td>
+                <td>{{ a.jabatan }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <p class="indent">Tugas dan tanggung jawab panitia sebagaimana tercantum dalam Surat Tugas Nomor {{ sk.nomor_tugas }} tanggal {{ tgl_id(sk.tanggal_tugas) }}.</p>
+
+    <p class="indent">Surat Keputusan ini mulai berlaku pada tanggal {{ tgl_id(sk.mulai) }} sampai dengan {{ tgl_id(sk.selesai) }}.</p>
+
+    <div style="margin-top: 30px;">
+        <div style="float: right; text-align: center; width: 45%;">
+            <p>{{ sk.tempat }}, {{ tgl_id(sk.tanggal) }}</p>
+            <p>{{ sk.pejabat.jabatan }}</p>
+            <br><br><br>
+            <p class="garis">{{ sk.pejabat.nama }}</p>
+            <p>NIP. {{ sk.pejabat.nip }}</p>
+        </div>
+    </div>
+
+    <div style="clear: both; margin-top: 60px; text-align: center;">
+        <span class="materai">MATERAI 10000</span>
+    </div>
+
+    <p style="margin-top: 20px; font-size: 9pt;">
+        Tembusan:<br>
+        {% for t in sk.tembusan %}
+        - {{ t }}<br>
+        {% endfor %}
+    </p>
+</div>
+{% endblock %}

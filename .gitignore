@@ -1,4 +1,5 @@
 # Data runtime & lokal
+bos.db
 data/bos.db
 data/bos.db-shm
 data/bos.db-wal

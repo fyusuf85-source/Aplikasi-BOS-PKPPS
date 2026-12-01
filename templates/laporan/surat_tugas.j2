@@ -1,0 +1,69 @@
+{% extends "base.j2" %}
+{% set lanskap = false %}
+{% set judul = "SURAT TUGAS" %}
+
+{% block content %}
+<div class="surat">
+    <div style="text-align: center; margin-bottom: 20px;">
+        <h3 style="text-decoration: underline;">SURAT TUGAS</h3>
+        <div>Nomor: {{ surat.nomor }}</div>
+    </div>
+
+    <p>Yang bertanda tangan di bawah ini:</p>
+    <table class="ident-lap">
+        <tr>
+            <td class="ident-kiri lbl">Nama</td>
+            <td class="ident-kiri titik">:</td>
+            <td class="ident-kiri">{{ surat.pejabat.nama }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">NIP</td>
+            <td class="ident-kiri titik">:</td>
+            <td class="ident-kiri">{{ surat.pejabat.nip }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">Pangkat/Golongan</td>
+            <td class="ident-kiri titik">:</td>
+            <td class="ident-kiri">{{ surat.pejabat.pangkat }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">Jabatan</td>
+            <td class="ident-kiri titik">:</td>
+            <td class="ident-kiri">{{ surat.pejabat.jabatan }}</td>
+        </tr>
+    </table>
+
+    <p class="indent">Membentuk / Menugaskan Panitia Pelaksana Kegiatan <strong>{{ surat.kegiatan }}</strong> Tahun Anggaran {{ surat.tahun }} dengan susunan sebagai berikut:</p>
+
+    <ol>
+        {% for a in surat.anggota %}
+        <li>{{ a.nama }} (NIP. {{ a.nip }}) — {{ a.jabatan_panitia }}</li>
+        {% endfor %}
+    </ol>
+
+    <p class="indent">Tugas pokok panitia adalah:</p>
+    <ul>
+        {% for t in surat.tugas %}
+        <li>{{ t }}</li>
+        {% endfor %}
+    </ul>
+
+    <p class="indent">Pelaksanaan tugas dimulai pada tanggal {{ tgl_id(surat.mulai) }} sampai dengan {{ tgl_id(surat.selesai) }}.</p>
+
+    <p class="indent">Surat tugas ini berlaku sejak tanggal ditetapkan dan dicabut pada saat selesainya tugas.</p>
+
+    <div style="margin-top: 30px;">
+        <div style="float: right; text-align: center; width: 45%;">
+            <p>{{ surat.tempat }}, {{ tgl_id(surat.tanggal) }}</p>
+            <p>{{ surat.pejabat.jabatan }}</p>
+            <br><br><br>
+            <p class="garis">{{ surat.pejabat.nama }}</p>
+            <p>NIP. {{ surat.pejabat.nip }}</p>
+        </div>
+    </div>
+
+    <div style="clear: both; margin-top: 60px; text-align: center;">
+        <span class="materai">MATERAI 10000</span>
+    </div>
+</div>
+{% endblock %}

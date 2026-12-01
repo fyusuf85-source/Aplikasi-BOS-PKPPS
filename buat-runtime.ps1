@@ -68,7 +68,7 @@ if ($LASTEXITCODE -ne 0 -or -not $site) {
 }
 $siteTujuan = Join-Path $tujuan "Lib\site-packages"
 New-Item -ItemType Directory -Force -Path $siteTujuan | Out-Null
-foreach ($paket in @("openpyxl", "et_xmlfile")) {
+foreach ($paket in @("openpyxl", "et_xmlfile", "jinja2", "markupsafe", "qrcode", "PIL")) {
     $asal = Join-Path $site $paket
     if (Test-Path $asal) {
         Copy-Item $asal $siteTujuan -Recurse -Force
@@ -79,7 +79,7 @@ foreach ($paket in @("openpyxl", "et_xmlfile")) {
 
 # --- uji tanpa memakai pustaka Python yang terpasang di komputer ------------
 $env:PYTHONNOUSERSITE = "1"
-& (Join-Path $tujuan "python.exe") -c "import sqlite3, http.server, openpyxl, et_xmlfile; print('runtime siap:', openpyxl.__version__)"
+& (Join-Path $tujuan "python.exe") -c "import sqlite3, http.server, openpyxl, et_xmlfile, jinja2, markupsafe, qrcode, PIL; print('runtime siap:', openpyxl.__version__)"
 if ($LASTEXITCODE -ne 0) { throw "Runtime tidak lolos uji." }
 
 $ukuran = (Get-ChildItem $tujuan -Recurse -File | Measure-Object Length -Sum).Sum / 1MB

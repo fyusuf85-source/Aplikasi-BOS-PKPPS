@@ -1,0 +1,104 @@
+{% extends "base.j2" %}
+{% set lanskap = false %}
+{% set judul = "CHECKLIST SPJ BOS" %}
+{% set ket = "Tahun Anggaran " ~ tahun %}
+
+{% block content %}
+<div class="buku-kepala">
+    <table>
+        <tr>
+            <td rowspan="6" style="width: 80px;">
+                {% if lembaga.logo %}<img src="data:image/png;base64,{{ lembaga.logo }}" style="height: 70px;" alt="Logo">{% endif %}
+            </td>
+            <td colspan="2" class="kanan-ident">
+                {{ lembaga.nama }}<br>
+                {{ lembaga.alamat }}, {{ lembaga.desa }}, {{ lembaga.kecamatan }}, {{ lembaga.kabupaten }}, {{ lembaga.provinsi }}
+            </td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">Kepala</td>
+            <td class="ident-kiri">: {{ lembaga.kepala }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">Bendahara</td>
+            <td class="ident-kiri">: {{ lembaga.bendahara }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">NIP Kepala</td>
+            <td class="ident-kiri">: {{ lembaga.nip_kepala }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">NIP Bendahara</td>
+            <td class="ident-kiri">: {{ lembaga.nip_bendahara }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">Tahun Anggaran</td>
+            <td class="ident-kiri">: {{ tahun }}</td>
+        </tr>
+    </table>
+</div>
+
+<h1 class="judul-buku">CHECKLIST SYARAT PENYUSUNAN SPJ BOS</h1>
+
+<table class="kecil">
+    <thead>
+        <tr>
+            <th class="no">No.</th>
+            <th>Dokumen / Syarat</th>
+            <th class="c">Ada/Tidak</th>
+            <th>Keterangan</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for i, c in enumerate(checklist) %}
+        <tr>
+            <td class="c">{{ i + 1 }}</td>
+            <td>{{ c.dokumen }}</td>
+            <td class="c">
+                {% if c.ada %}
+                <span class="cek"></span> Ya
+                {% else %}
+                <span class="cek" style="color: red;">✗</span> Tidak
+                {% endif %}
+            </td>
+            <td>{{ c.ket }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+
+<div class="catatan" style="margin-top: 15px;">
+    <strong>Catatan:</strong><br>
+    1. Checklist ini digunakan sebagai pedoman kelengkapan dokumen SPJ BOS.<br>
+    2. Semua dokumen harus lengkap dan tertanda tangan sesuai ketentuan.<br>
+    3. SPJ tidak lengkap tidak dapat diproses pencairan dana tahap selanjutnya.
+</div>
+
+<div class="ttd3" style="margin-top: 30px;">
+    <table style="width: 100%;">
+        <tr>
+            <td style="width: 33%;">Disusun oleh,</td>
+            <td style="width: 34%;"></td>
+            <td style="width: 33%;">Mengetahui,</td>
+        </tr>
+        <tr><td colspan="3" style="height: 50px;"></td></tr>
+        <tr>
+            <td class="garis">{{ lembaga.bendahara }}</td>
+            <td></td>
+            <td class="garis">{{ lembaga.kepala }}</td>
+        </tr>
+        <tr>
+            <td>Bendahara</td>
+            <td></td>
+            <td>Kepala {{ lembaga.jenjang or "PKPPS" }}</td>
+        </tr>
+        {% if lembaga.nip_bendahara or lembaga.nip_kepala %}
+        <tr>
+            <td>NIP. {{ lembaga.nip_bendahara }}</td>
+            <td></td>
+            <td>NIP. {{ lembaga.nip_kepala }}</td>
+        </tr>
+        {% endif %}
+    </table>
+</div>
+{% endblock %}

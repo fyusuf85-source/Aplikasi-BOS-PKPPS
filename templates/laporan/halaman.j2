@@ -1,0 +1,16 @@
+{% extends "base.j2" %}
+{% set lanskap = false %}
+{% set judul = judul or "Laporan" %}
+
+{% block content %}
+<div style="text-align: center; padding-top: 60mm;">
+    <div style="font-size: 40pt; color: #c0392b; font-weight: 700;">!</div>
+    <h2 style="margin: 14px 0 10px;">Tidak Ada Data untuk Dicetak</h2>
+    <p style="font-size: 11pt; color: #333; max-width: 130mm; margin: 0 auto; line-height: 1.6;">
+        {{ pesan }}
+    </p>
+    <p style="font-size: 9pt; color: #666; margin-top: 30px;">
+        Silakan lengkapi data pada menu terkait, lalu coba cetak ulang.
+    </p>
+</div>
+{% endblock %}

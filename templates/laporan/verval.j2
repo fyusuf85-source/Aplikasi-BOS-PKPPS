@@ -1,0 +1,120 @@
+{% extends "base.j2" %}
+{% set lanskap = true %}
+{% set judul = "VERIFIKASI VALIDASI (VERVAL)" %}
+{% set ket = "Tahun Anggaran " ~ tahun %}
+
+{% block content %}
+<div class="buku-kepala">
+    <table>
+        <tr>
+            <td rowspan="6" style="width: 80px;">
+                {% if lembaga.logo %}<img src="data:image/png;base64,{{ lembaga.logo }}" style="height: 70px;" alt="Logo">{% endif %}
+            </td>
+            <td colspan="2" class="kanan-ident">
+                {{ lembaga.nama }}<br>
+                {{ lembaga.alamat }}, {{ lembaga.desa }}, {{ lembaga.kecamatan }}, {{ lembaga.kabupaten }}, {{ lembaga.provinsi }}
+            </td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">Kepala</td>
+            <td class="ident-kiri">: {{ lembaga.kepala }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">Bendahara</td>
+            <td class="ident-kiri">: {{ lembaga.bendahara }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">NIP Kepala</td>
+            <td class="ident-kiri">: {{ lembaga.nip_kepala }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">NIP Bendahara</td>
+            <td class="ident-kiri">: {{ lembaga.nip_bendahara }}</td>
+        </tr>
+        <tr>
+            <td class="ident-kiri lbl">Tahun Anggaran</td>
+            <td class="ident-kiri">: {{ tahun }}</td>
+        </tr>
+    </table>
+</div>
+
+<h1 class="judul-buku">VERIFIKASI VALIDASI DATA BOS (VERVAL)</h1>
+
+<table class="kecil verval">
+    <thead>
+        <tr>
+            <th class="no">No.</th>
+            <th class="k">Tanggal</th>
+            <th class="k">No. Bukti</th>
+            <th>Uraian</th>
+            <th class="k">Kode</th>
+            <th class="c">Tahap</th>
+            <th class="n">Anggaran (Rp)</th>
+            <th class="n">Realisasi (Rp)</th>
+            <th class="n">Sisa (Rp)</th>
+            <th class="status">Status</th>
+            <th>Keterangan</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for i, v in enumerate(verval) %}
+        <tr>
+            <td class="c">{{ i + 1 }}</td>
+            <td class="k">{{ v.tanggal }}</td>
+            <td class="k">{{ v.no_bukti }}</td>
+            <td>{{ v.uraian }}</td>
+            <td class="k">{{ v.kode }}</td>
+            <td class="c">{{ v.tahap }}</td>
+            <td class="n">{{ rp(v.anggaran) }}</td>
+            <td class="n">{{ rp(v.realisasi) }}</td>
+            <td class="n">{{ rp(v.sisa) }}</td>
+            <td class="status">
+                {% if v.status == "valid" %}
+                <span style="color: green;">✓ Valid</span>
+                {% elif v.status == "kurang" %}
+                <span style="color: orange;">⚠ Kurang</span>
+                {% else %}
+                <span style="color: red;">✗ Tidak Valid</span>
+                {% endif %}
+            </td>
+            <td>{{ v.ket }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+
+<div class="catatan" style="margin-top: 15px;">
+    <strong>Keterangan Status:</strong><br>
+    ✓ Valid = Realisasi ≤ Anggaran & dokumen lengkap<br>
+    ⚠ Kurang = Realisasi ≤ Anggaran tapi dokumen belum lengkap<br>
+    ✗ Tidak Valid = Realisasi > Anggaran atau data tidak sesuai
+</div>
+
+<div class="ttd3" style="margin-top: 30px;">
+    <table style="width: 100%;">
+        <tr>
+            <td style="width: 33%;">Disusun oleh,</td>
+            <td style="width: 34%;"></td>
+            <td style="width: 33%;">Mengetahui,</td>
+        </tr>
+        <tr><td colspan="3" style="height: 50px;"></td></tr>
+        <tr>
+            <td class="garis">{{ lembaga.bendahara }}</td>
+            <td></td>
+            <td class="garis">{{ lembaga.kepala }}</td>
+        </tr>
+        <tr>
+            <td>Bendahara</td>
+            <td></td>
+            <td>Kepala {{ lembaga.jenjang or "PKPPS" }}</td>
+        </tr>
+        {% if lembaga.nip_bendahara or lembaga.nip_kepala %}
+        <tr>
+            <td>NIP. {{ lembaga.nip_bendahara }}</td>
+            <td></td>
+            <td>NIP. {{ lembaga.nip_kepala }}</td>
+        </tr>
+        {% endif %}
+    </table>
+</div>
+{% endblock %}

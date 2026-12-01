@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="id">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>{{ judul }}</title>
+    <style>
+    @page { size: A4; margin: 12mm 12mm 13mm 14mm; }
+    {% if lanskap %}
+    @page { size: A4 landscape; margin: 10mm 10mm 11mm 12mm; }
+    {% endif %}
+    * { box-sizing: border-box; }
+    :root { --r-radius: 12px; --r-gap: 14px; --r-pad: 18px; }
+    body { font-family: "Times New Roman", Georgia, serif; font-size: 11pt;
+           color: #111; margin: 0; padding: 0; background: #e8ece9; }
+    .alat { position: sticky; top: 0; z-index: 10; display: flex; gap: var(--r-gap);
+            align-items: center; padding: 10px var(--r-pad);
+            background: linear-gradient(120deg, #113a2a 0%, #1d5a3f 100%);
+            color: #fff; font-family: "Segoe UI", Arial, sans-serif; font-size: 13px;
+            border-radius: 0 0 var(--r-radius) var(--r-radius);
+            box-shadow: 0 4px 16px rgba(10, 35, 24, .18); }
+    .alat-badge { display: inline-grid; place-items: center; width: 32px; height: 32px;
+            border-radius: 9px; background: #d9a800; color: #1b1600;
+            font-size: 11px; font-weight: 800; letter-spacing: .5px; flex: none; }
+    .alat-judul { font-weight: 700; font-size: 14px; letter-spacing: .2px; }
+    .alat-ket { padding: 5px 12px; border-radius: 999px; font-size: 12px;
+            color: #dcebe3; background: rgba(255, 255, 255, .11);
+            border: 1px solid rgba(255, 255, 255, .14); white-space: nowrap; }
+    .alat button { font: inherit; padding: 7px 15px; border: 1px solid transparent;
+            border-radius: 9px; background: #d9a800; color: #221c00;
+            cursor: pointer; font-weight: 700; }
+    .alat button:hover { filter: brightness(1.06); }
+    .alat button.garis { background: rgba(255, 255, 255, .05); color: #fff;
+            border-color: rgba(255, 255, 255, .42); font-weight: 600; }
+    .alat .sp { flex: 1; }
+    .sheet { width: 210mm; min-height: 297mm; margin: var(--r-gap) auto;
+            padding: 14mm; background: #fff; border: 1px solid #dde4df;
+            border-radius: var(--r-radius); box-shadow: 0 12px 30px rgba(17, 44, 31, .14); }
+    .sheet.lanskap { width: 297mm; min-height: 210mm; }
+    h1, h2, h3, h4 { margin: 0; text-align: center; font-weight: 700; }
+    h1 { font-size: 14pt; letter-spacing: .25px; }
+    h2 { font-size: 12pt; }
+    h3 { font-size: 11pt; }
+    .sub { text-align: center; font-size: 10.5pt; margin: 2px 0 10px; color: #333; }
+    .sub2 { text-align: center; font-size: 9.5pt; margin: -6px 0 9px; }
+    table { width: 100%; border-collapse: collapse; }
+    thead { display: table-header-group; }
+    th, td { border: 1px solid #444; padding: 3px 5px; vertical-align: top; }
+    th { background: #f1f4f1; border-color: #555; font-size: 9.5pt; text-align: center; }
+    td.n, th.n { text-align: right; white-space: nowrap; }
+    td.c { text-align: center; }
+    td.k { white-space: nowrap; }
+    .small { font-size: 9pt; }
+    .tiny { font-size: 8pt; }
+    .kanan { text-align: right; }
+    .tengah { text-align: center; }
+    .b { font-weight: 700; }
+    .mt { margin-top: 12px; }
+    .mt6 { margin-top: 6px; }
+    .ttd { margin-top: 32px; width: 100%; page-break-inside: avoid; }
+    .ttd td { border: 0; padding: 0; text-align: center; vertical-align: bottom; }
+    .ttd .garis { padding-top: 70px; font-weight: 700; text-decoration: underline; }
+    .info { margin: 8px 0; font-size: 10pt; }
+    .info table td { border: 0; padding: 1px 4px; }
+    .baris-info td { border: 0; padding: 1px 2px; font-size: 10.5pt; }
+    .potong { font-size: 9.5pt; }
+    .kecil td, .kecil th { font-size: 8.6pt; padding: 2px 3px; }
+    .baris-kosong td::before { content: ""; display: inline-block;
+      height: 10px; vertical-align: middle; }
+    .pisah { border-top: 1px dashed #999; margin: 6mm 0; }
+    .pagebreak { page-break-after: always; }
+    .faktur-kop { display: flex; justify-content: space-between; gap: 10mm; }
+    .faktur-kop .toko { font-size: 12pt; font-weight: 700; }
+    .faktur-kop .alamat { font-size: 9pt; max-width: 70mm; }
+    .faktur-kop .kanan { text-align: left; font-size: 9.5pt; line-height: 1.45; }
+    /* -- daftar honorarium: beri jarak atas & bawah -- */
+    .honor-hal { padding-top: 6mm; }
+    .honor-hal + .honor-hal { page-break-before: always; }
+    .honor-hal h1 { margin: 14px 0 18px; letter-spacing: .4px; }
+    .honor-hal .baris-info { margin: 0 0 14px; }
+    .honor-hal .ttd { margin-top: 22px; }
+    .kaki-laporan { margin-top: 11px; border-top: 1px solid #c8d1ca; padding-top: 5px;
+            font-size: 8pt; color: #4b564f; display: flex;
+            justify-content: space-between; gap: 8mm; }
+    .catatan { font-size: 8.5pt; color: #444; margin-top: 6px; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8mm; }
+    .cek { display: inline-block; width: 11px; height: 11px; border: 1px solid #111;
+           margin-right: 5px; vertical-align: -1px; }
+
+    /* -- identitas laporan (tanpa kop) -- */
+    .ident-lap { border: 0; margin: 0 0 6px; }
+    .ident-lap > tbody > tr > td { border: 0; padding: 0 3px; vertical-align: top; }
+    .ident-kiri { border: 0; width: auto; }
+    .ident-kiri td { border: 0; padding: 1px 3px; font-size: 10pt; vertical-align: top; }
+    .ident-kiri td.titik { width: 4mm; }
+    .ident-kiri td.lbl { white-space: nowrap; }
+    .kanan-ident { text-align: right; font-size: 9.5pt; line-height: 1.55; }
+
+    /* -- identitas di atas buku -- */
+    .buku-kepala { border: 0; margin-bottom: 6px; }
+    .buku-kepala > tbody > tr > td { border: 0; padding: 0; vertical-align: top; }
+    .buku-ident { border: 0; }
+    .buku-ident td { border: 0; padding: 0 3px; font-size: 9.5pt; vertical-align: top; }
+    .buku-ident .kanan-buku { text-align: right; font-size: 9pt; line-height: 1.45; }
+    .judul-buku { font-size: 14pt; letter-spacing: 1px; margin-top: 14px; margin-bottom: 14px; }
+
+    /* -- penutup buku kas -- */
+    .penutup { margin-top: 8px; font-size: 9.5pt; page-break-inside: avoid; }
+    .penutup table { width: auto; border: 0; margin-top: 2px; }
+    .penutup td { border: 0; padding: 0 3px; vertical-align: top; }
+    .penutup td.n { text-align: right; white-space: nowrap; }
+
+    /* -- kuitansi -- */
+    .kw-halaman + .kw-halaman { page-break-before: always; }
+    .kuitansi { border: 1.6px solid #111; padding: 6mm 7mm 5mm; margin-bottom: 7mm;
+            page-break-inside: avoid; }
+    .kw-head { display: flex; justify-content: flex-end; margin-bottom: 1mm; }
+    .kw-title { text-align: center; font-size: 13pt; font-weight: 700; letter-spacing: .4px;
+            text-decoration: underline; margin: 0 0 6mm; }
+    .kw-meta { width: auto; border: 0; }
+    .kw-meta td { border: 0; padding: 0 3px; font-size: 9.5pt; white-space: nowrap; }
+    .kw-isi { border: 0; margin-bottom: 3mm; }
+    .kw-isi td { border: 0; padding: 2.5px 4px; font-size: 10.5pt; vertical-align: top; }
+    .kw-isi td.lbl { width: 36mm; }
+    .kw-isi td.titik { width: 4mm; }
+    .kw-isi td.nominal { font-size: 13pt; font-weight: 700; }
+    .kw-isi .garis-bawah { border-bottom: 1px dotted #555; }
+    .kw-penerima { border: 0; margin: 3mm 0 0; }
+    .kw-penerima td { border: 0; padding: 0 4px; vertical-align: top; font-size: 10pt; }
+    .kw-penerima .spasi-pendek { height: 12mm; }
+    .kw-ttd { border: 0; margin-top: 5mm; page-break-inside: avoid; }
+    .kw-ttd td { border: 0; padding: 0 4px; vertical-align: top; font-size: 10pt; }
+    .kw-ttd .spasi { height: 18mm; }
+    .kw-ttd .nama { font-weight: 700; text-decoration: underline; }
+    .kw-ttd .kanan-blok { text-align: left; }
+    .kw-ttd .kiri-blok { text-align: left; }
+
+    /* -- surat -- */
+    .surat p { margin: 0 0 8px; text-align: justify; line-height: 1.5; }
+    .surat .indent { text-indent: 10mm; }
+    .surat ol, .surat ul { margin: 2px 0 8px 6mm; padding-left: 8mm; }
+    .surat li { margin-bottom: 5px; text-align: justify; line-height: 1.45; }
+    .surat table.rincian { width: auto; border: 0; margin: 4px 0 8px 14mm; }
+    .surat table.rincian td { border: 0; padding: 1px 4px; vertical-align: top; }
+    .materai { display: inline-block; border: 1px dashed #666; padding: 4px 8px;
+           font-size: 8pt; text-align: center; margin: 3mm 0; color: #555; }
+
+    /* -- verval -- */
+    .verval td, .verval th { font-size: 9pt; padding: 3px 4px; }
+    .verval .status { text-align: center; width: 13mm; }
+    .verval .no { text-align: center; width: 9mm; }
+
+    /* -- RKAM dua kolom -- */
+    .rkam2 td, .rkam2 th { font-size: 8.2pt; padding: 2px 3px; }
+    .rkam2 .grp { background: #eef2ef; font-weight: 700; text-align: center; }
+    .rkam2 .jml { font-weight: 700; background: #f6f6f6; }
+
+    /* -- tiga tanda tangan -- */
+    .ttd3 { margin-top: 18px; }
+    .ttd3 td { border: 0; padding: 0 4px; text-align: center; vertical-align: bottom; }
+    .ttd3 .garis { padding-top: 46px; font-weight: 700; text-decoration: underline; }
+
+    @media print {
+      .alat { display: none; }
+      body { background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .sheet, .sheet.lanskap { width: auto; min-height: 0; margin: 0; padding: 0;
+          border: 0; border-radius: 0; box-shadow: none; }
+    }
+    </style>
+    <script>
+    function halamanAwal() {
+      var views = ["dashboard", "transaksi", "anggaran", "rekening", "aset",
+                   "laporan", "tahap", "lembaga", "data"];
+      var balik = "";
+      try { balik = new URLSearchParams(location.search).get("balik") || ""; } catch (e) {}
+      if (views.indexOf(balik) === -1) balik = "dashboard";
+      return "/?view=" + balik;
+    }
+    function tutupLaporan() {
+      // Jika jendela ini dibuka sebagai popup, tutup jendela.
+      if (window.name === "bos_cetak" || window.opener) {
+        window.close();
+        return;
+      }
+      // Jika tidak (dibuka langsung), kembalikan ke halaman asal.
+      window.location.replace(halamanAwal());
+    }
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") tutupLaporan();
+    });
+    </script>
+</head>
+<body>
+    <div class="alat">
+        <span class="alat-badge">BOS</span>
+        <span class="alat-judul">{{ judul }}</span>
+        <span class="sp"></span>
+        {% if ket %}
+        <span class="alat-ket">{{ ket }}</span>
+        {% endif %}
+        <button type="button" onclick="window.print()">Cetak / Simpan PDF</button>
+        <button type="button" class="garis" onclick="tutupLaporan()"
+                title="Kembali ke halaman aplikasi">Tutup</button>
+    </div>
+    <div class="sheet {% if lanskap %}lanskap{% endif %}">
+        {% block content %}{% endblock %}
+    </div>
+    {% block footer %}
+    <div class="kaki-laporan">
+        <span>{{ judul }}{% if ket %} — {{ ket }}{% endif %}</span>
+        <span>NPSN: {{ lembaga.npsn or '-' }} · {{ lembaga.nama or '' }}</span>
+        {% if qr and qr.data_url %}
+        <div class="kaki-qr" title="{{ qr.url }}">
+            <img src="{{ qr.data_url }}" alt="QR verifikasi" style="height: 44px;">
+        </div>
+        {% endif %}
+    </div>
+    {% endblock %}
+</body>
+</html>
