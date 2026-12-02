@@ -3189,54 +3189,45 @@ async function viewData() {
 
     <!-- Tab 1: Cadangan & Pindah -->
     <div id="tab-pane-cadangan" class="hal-panel ${tab === 'cadangan' ? 'aktif' : ''}" data-dpanel="cadangan" style="margin-top:12px">
-      <div class="kartu">
-        <div class="kepala"><h2>Cadangan (backup)</h2>
-          <div class="ket">${cadangan.length} berkas cadangan</div></div>
-        <div class="badan">
-          <div class="info-kecil">Cadangan <b>otomatis</b> dibuat sebelum setiap perubahan data
-            (paling sering satu kali per dua menit). Cadangan <b>manual</b> dibuat dengan tombol
-            di bawah. Folder: <code>${esc(folder)}</code>.</div>
-          <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
-            <button class="tbl" onclick="buatBackup()">Buat cadangan sekarang</button>
-            <button class="tbl putih" onclick="viewData()">Muat ulang daftar</button>
+      <div class="grid" style="display:grid;grid-template-columns: 2fr 1fr; gap: 18px">
+        <div class="kartu">
+          <div class="kepala"><h2>Cadangan (backup)</h2>
+            <div class="ket">${cadangan.length} berkas cadangan</div></div>
+          <div class="badan">
+            <div class="info-kecil">Cadangan <b>otomatis</b> dibuat setiap ada perubahan. Folder: <code>${esc(folder)}</code>.</div>
+            <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+              <button class="tbl" onclick="buatBackup()">Buat cadangan sekarang</button>
+              <button class="tbl putih" onclick="viewData()">Muat ulang daftar</button>
+            </div>
           </div>
+          <div class="badan tanpa"><div class="tabel-bungkus">
+            <table class="tabel compact">
+              <thead><tr><th style="width:160px">Waktu</th><th>Berkas</th>
+                <th style="width:90px" class="n">Ukuran</th><th style="width:110px"></th></tr></thead>
+              <tbody>${barisCadangan || `<tr><td colspan="4" class="kosong">Belum ada cadangan.</td></tr>`}</tbody>
+            </table>
+          </div></div>
         </div>
-        <div class="badan tanpa"><div class="tabel-bungkus">
-          <table class="tabel compact">
-            <thead><tr><th style="width:160px">Waktu</th><th>Berkas</th>
-              <th style="width:90px" class="n">Ukuran</th><th style="width:110px"></th></tr></thead>
-            <tbody>${barisCadangan || `<tr><td colspan="4" class="kosong">Belum ada cadangan.</td></tr>`}</tbody>
-          </table>
-        </div></div>
-      </div>
-      <!-- Paket Pindah Komputer -->
-      <div class="kartu" style="margin-top:18px">
-        <div class="badan">
-          <div class="nama b" style="font-size:16px;margin-bottom:6px">Paket Pindah Komputer</div>
-          <div class="info-kecil">Seluruh data — termasuk lampiran bukti (scan/foto/PDF) — sudah tersimpan
-            di dalam satu berkas database <code>data/bos.db</code>. Buat paket di bawah, lalu salin folder aplikasi
-            ke komputer lain. Paket berisi cadangan database yang siap dipulihkan.</div>
-          <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
-            <button class="tbl" onclick="buatPaketPindah()">Buat Paket Pindah</button>
-            <button class="tbl putih" onclick="viewData()">Muat ulang daftar</button>
+        <div style="display:flex; flex-direction:column; gap:18px">
+          <!-- Paket Pindah Komputer -->
+          <div class="kartu">
+            <div class="badan">
+              <div class="nama b" style="font-size:16px;margin-bottom:6px">Paket Pindah Komputer</div>
+              <div class="info-kecil">Data tersimpan di <code>data/bos.db</code>. Buat paket untuk dipindah ke komputer baru.</div>
+              <div style="margin-top:14px">
+                <button class="tbl" onclick="buatPaketPindah()">Buat Paket Pindah</button>
+              </div>
+            </div>
           </div>
-          <div class="info-kecil" style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--garis)">
-            <b>Cara pindah komputer:</b><br>
-            1. Salin seluruh folder aplikasi ke komputer tujuan (USB, drive, dll.).<br>
-            2. Jalankan <code>runtime\python.exe app.py --no-buka</code> di komputer tujuan.<br>
-            3. Buka menu Data & Cadangan → pulihkan paket database yang baru saja dibuat.<br>
-            4. Semua transaksi, lampiran, dan saldo awal akan tersedia seperti semula.
-          </div>
-        </div>
-      </div>
-      <!-- Cek Kesehatan Data -->
-      <div class="kartu" style="margin-top:18px">
-        <div class="badan">
-          <div class="nama b" style="font-size:16px;margin-bottom:6px">Cek Kesehatan Data (Diagnostik)</div>
-          <div class="info-kecil">Memeriksa konsistensi database (lampiran yatim, transaksi belanja tanpa rekening, dll.)
-            sebelum laporan dicetak resmi.</div>
-          <div style="margin-top:14px">
-            <button class="tbl putih" onclick="jalankanDiagnostik()">Jalankan Cek Kesehatan</button>
+          <!-- Cek Kesehatan Data -->
+          <div class="kartu">
+            <div class="badan">
+              <div class="nama b" style="font-size:16px;margin-bottom:6px">Diagnostik Data</div>
+              <div class="info-kecil">Deteksi anomali database sebelum laporan resmi.</div>
+              <div style="margin-top:14px">
+                <button class="tbl putih" onclick="jalankanDiagnostik()">Jalankan Cek Kesehatan</button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -3244,28 +3235,38 @@ async function viewData() {
 
     <!-- Tab 2: Saldo & Tutup Tahun -->
     <div id="tab-pane-saldo" class="hal-panel ${tab === 'saldo' ? 'aktif' : ''}" data-dpanel="saldo" style="margin-top:12px">
-      <div class="kartu">
-        <div class="kepala"><h2>Saldo Awal &amp; Tutup Tahun</h2>
-          <div class="ket">${S.tahunTerkunci ? "Tahun ini sudah dikunci." : "Tahun ini belum dikunci."}</div></div>
-        <div class="badan">
-          <div class="info-kecil">Saldo awal tahun dipakai sebagai baris pertama BKU/BP dan jadi sumber dana
-            tahun berikutnya. Saldo akhir tahun otomatis dipakai sebagai saldo awal tahun depan.</div>
-          <div class="grid k3" style="margin-top:12px">
-            <label class="lapangan"><span>Saldo awal kas</span>
-              <input type="number" id="sa-kas" min="0" step="1" value="${Number(S.saldoAwal?.kas) || 0}"></label>
-            <label class="lapangan"><span>Saldo awal bank</span>
-              <input type="number" id="sa-bank" min="0" step="1" value="${Number(S.saldoAwal?.bank) || 0}"></label>
-            <label class="lapangan"><span>Catatan</span>
-              <input type="text" id="sa-catatan" value="${esc(S.saldoAwal?.catatan || "")}"></label>
+      <div class="grid" style="display:grid;grid-template-columns: 3fr 2fr; gap: 18px">
+        <div class="kartu">
+          <div class="kepala"><h2>Saldo Awal Tahun ${S.tahun}</h2></div>
+          <div class="badan">
+            <div class="info-kecil">Saldo awal dipakai sebagai baris pertama BKU/BP dan sumber dana awal tahun ini.</div>
+            <div style="margin-top:12px; display:flex; flex-direction:column; gap:12px">
+              <label class="lapangan"><span>Saldo awal kas</span>
+                <input type="number" id="sa-kas" min="0" step="1" value="${Number(S.saldoAwal?.kas) || 0}"></label>
+              <label class="lapangan"><span>Saldo awal bank</span>
+                <input type="number" id="sa-bank" min="0" step="1" value="${Number(S.saldoAwal?.bank) || 0}"></label>
+              <label class="lapangan"><span>Catatan Saldo Awal</span>
+                <input type="text" id="sa-catatan" value="${esc(S.saldoAwal?.catatan || "")}"></label>
+            </div>
+            <div style="margin-top:14px">
+              <button class="tbl" onclick="simpanSaldoAwal()">Simpan saldo awal</button>
+            </div>
           </div>
-          <div class="info-kecil" style="margin-top:8px">
-            Saldo akhir ${S.tahun}: kas ${rp(S.ringkasan?.saldo_kas || 0)} · bank ${rp(S.ringkasan?.saldo_bank || 0)}
-            · total ${rp((Number(S.ringkasan?.saldo_kas) || 0) + (Number(S.ringkasan?.saldo_bank) || 0))}
-            ${(Number(S.ringkasan?.pajak_terutang) || 0) > 0 ? `· pajak terutang ${rp(S.ringkasan?.pajak_terutang)}` : ""}
-          </div>
-          <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
-            <button class="tbl" onclick="simpanSaldoAwal()">Simpan saldo awal ${S.tahun}</button>
-            <button class="tbl emas" onclick="tutupTahun()">Tutup tahun ${S.tahun}</button>
+        </div>
+        <div class="kartu">
+          <div class="kepala"><h2>Tutup Tahun Anggaran</h2>
+            <div class="ket">${S.tahunTerkunci ? "Terkunci" : "Terbuka"}</div></div>
+          <div class="badan">
+            <div class="info-kecil">Saldo akhir tahun ${S.tahun} akan otomatis dibawa menjadi saldo awal tahun berikutnya (${Number(S.tahun) + 1}), dan tahun ini akan dikunci.</div>
+            <div class="info-kecil" style="margin-top:10px; padding:10px; background:#f7faf8; border-radius:8px">
+              <b>Ringkasan ${S.tahun}:</b><br>
+              · Kas: ${rp(S.ringkasan?.saldo_kas || 0)}<br>
+              · Bank: ${rp(S.ringkasan?.saldo_bank || 0)}<br>
+              · Total: ${rp((Number(S.ringkasan?.saldo_kas) || 0) + (Number(S.ringkasan?.saldo_bank) || 0))}
+            </div>
+            <div style="margin-top:14px">
+              <button class="tbl emas" onclick="tutupTahun()">Tutup tahun ${S.tahun}</button>
+            </div>
           </div>
         </div>
       </div>
@@ -3273,21 +3274,25 @@ async function viewData() {
 
     <!-- Tab 3: Ekspor & Log -->
     <div id="tab-pane-ekspor" class="hal-panel ${tab === 'ekspor' ? 'aktif' : ''}" data-dpanel="ekspor" style="margin-top:12px">
-      <div class="kartu">
-        <div class="kepala"><h2>Ekspor Excel</h2>
-          <div class="info-kecil">Mengunduh satu berkas .xlsx berisi ringkasan, BKU, tiga buku
-            pembantu, realisasi per rekening, referensi rekening, transaksi, dan aset.</div>
-          <div style="margin-top:14px"><button class="tbl emas" onclick="eksporExcel()">Unduh Excel ${S.tahun}</button></div>
+      <div class="grid" style="display:grid;grid-template-columns: 1fr 2fr; gap: 18px">
+        <div class="kartu">
+          <div class="kepala"><h2>Ekspor Data Excel</h2></div>
+          <div class="badan">
+            <div class="info-kecil">Unduh seluruh laporan, BKU, buku pembantu, dan transaksi tahun ${S.tahun} ke dalam satu file Excel (.xlsx).</div>
+            <div style="margin-top:14px">
+              <button class="tbl emas" onclick="eksporExcel()">Unduh Excel ${S.tahun}</button>
+            </div>
+          </div>
         </div>
-      </div>
-      <div class="kartu" style="margin-top:18px">
-        <div class="kepala"><h2>Riwayat Perubahan</h2><div class="ket">200 aktivitas terakhir</div></div>
-        <div class="badan tanpa"><div class="tabel-bungkus">
-          <table class="tabel compact">
-            <thead><tr><th style="width:160px">Waktu</th><th style="width:110px">Aksi</th><th>Detail</th></tr></thead>
-            <tbody>${barisLog || `<tr><td colspan="3" class="kosong">Belum ada aktivitas.</td></tr>`}</tbody>
-          </table>
-        </div></div>
+        <div class="kartu">
+          <div class="kepala"><h2>Riwayat Perubahan (Log)</h2><div class="ket">200 aktivitas terakhir</div></div>
+          <div class="badan tanpa"><div class="tabel-bungkus" style="max-height: 400px; overflow-y: auto">
+            <table class="tabel compact">
+              <thead><tr><th style="width:140px">Waktu</th><th style="width:100px">Aksi</th><th>Detail</th></tr></thead>
+              <tbody>${barisLog || `<tr><td colspan="3" class="kosong">Belum ada aktivitas.</td></tr>`}</tbody>
+            </table>
+          </div></div>
+        </div>
       </div>
     </div>
   `;
