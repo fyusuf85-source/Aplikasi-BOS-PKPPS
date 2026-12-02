@@ -68,6 +68,7 @@ def api_bootstrap(con, q, body):
         "rekap_tahap": store.rekap_per_tahap(con, tahun),
         "rekap_kategori": store.rekap_per_kategori(con, tahun),
         "pajak": store.pajak_terutang(con, tahun),
+        "rekanan": store.daftar_rekanan(con),
         "kategori": store.NAMA_KATEGORI,
         "tahun": sorted({t["tanggal"][:4] for t in store.daftar_transaksi(con) if t["tanggal"]}),
         "versi": "1.0",
@@ -123,7 +124,10 @@ def api_transaksi(con, q, body, tid=None, metode="GET"):
                     409,
                     {"duplikat": dup},
                 )
-        return {"id": store.simpan_transaksi(con, body)}
+        try:
+            return {"id": store.simpan_transaksi(con, body)}
+        except ValueError as e:
+            raise Api(str(e))
     if metode == "PUT":
         if not tid:
             raise Api("ID transaksi wajib ada")
@@ -138,7 +142,10 @@ def api_transaksi(con, q, body, tid=None, metode="GET"):
                     409,
                     {"duplikat": dup},
                 )
-        return {"id": store.simpan_transaksi(con, body, int(tid))}
+        try:
+            return {"id": store.simpan_transaksi(con, body, int(tid))}
+        except ValueError as e:
+            raise Api(str(e))
     if metode == "DELETE":
         store.hapus_transaksi(con, int(tid))
         return {"ok": True}
@@ -234,6 +241,37 @@ def api_rekening(con, q, body, metode="GET"):
         con.execute("DELETE FROM rekening WHERE kode=?", (kode,))
         store.catat(con, "rekening", f"Hapus rekening {kode}")
         con.commit()
+        return {"ok": True}
+    raise Api("Metode tidak dikenal", 405)
+
+
+def api_rekanan(con, q, body, metode="GET"):
+    """Master toko/rekanan: pilih dari daftar, tambah baru dari form transaksi."""
+    if metode == "GET":
+        return store.daftar_rekanan(con, (_q(q, "q") or "").strip())
+    if metode == "POST":
+        try:
+            rid = store.simpan_rekanan(con, body)
+        except ValueError as e:
+            raise Api(str(e))
+        return {"id": rid, "rekanan": store.ambil_rekanan(con, rid)}
+    if metode == "PUT":
+        rid = int(body.get("id") or 0)
+        if not rid or not store.ambil_rekanan(con, rid):
+            raise Api("Rekanan tidak ditemukan", 404)
+        try:
+            store.simpan_rekanan(con, body, rid)
+        except ValueError as e:
+            raise Api(str(e))
+        return {"id": rid, "rekanan": store.ambil_rekanan(con, rid)}
+    if metode == "DELETE":
+        rid = _int(q, "id") or int((body or {}).get("id") or 0)
+        if not rid:
+            raise Api("ID rekanan wajib diisi")
+        try:
+            store.hapus_rekanan(con, rid)
+        except ValueError as e:
+            raise Api(str(e))
         return {"ok": True}
     raise Api("Metode tidak dikenal", 405)
 
@@ -689,6 +727,8 @@ class Handler(BaseHTTPRequestHandler):
             if len(bagian) > 1 and bagian[1] == "impor" and metode == "POST":
                 return api_rekening(con, q, body, "POST")
             return api_rekening(con, q, body, metode)
+        if kepala == "rekanan":
+            return api_rekanan(con, q, body, metode)
         if kepala == "pagu":
             return api_pagu(con, q, body, metode)
         if kepala == "tahap":

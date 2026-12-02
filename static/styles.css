@@ -324,6 +324,75 @@ input[readonly] { background: #f3f5f4; color: #4c5b54; }
   box-shadow: 0 1px 3px rgba(0,0,0,.1);
 }
 
+/* ---------------------------------------------------- pemilih jenis trx -- */
+.pilih-jenis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 18px;
+}
+.pilih-jenis button {
+  border: 1px solid var(--garis);
+  background: #fff;
+  border-radius: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: border-color .15s, background .15s, box-shadow .15s;
+}
+.pilih-jenis button:hover { border-color: var(--hijau3); background: #f7faf8; }
+.pilih-jenis button.aktif {
+  border-color: var(--hijau);
+  background: var(--hijau-bg);
+  box-shadow: 0 0 0 1px var(--hijau) inset;
+}
+.pilih-jenis .ikon { font-size: 16px; color: var(--hijau3); }
+.pilih-jenis b { font-size: 13px; }
+.pilih-jenis small { font-size: 11px; color: var(--redup); line-height: 1.25; }
+@media (max-width: 680px) { .pilih-jenis { grid-template-columns: repeat(2, 1fr); } }
+
+.label-lapangan { display: block; font-size: 12px; font-weight: 600;
+                  color: #40514a; margin-bottom: 5px; }
+.label-lapangan .wajib { color: var(--merah); }
+
+.pilihan-bayar {
+  flex: 1; display: flex; align-items: center; justify-content: center;
+  gap: 6px; padding: 7px 6px; font-size: 12.5px; cursor: pointer;
+  border-radius: 7px;
+}
+.pilihan-bayar input { width: 15px; height: 15px; accent-color: var(--hijau3); }
+.pilihan-bayar:has(input:checked) { background: #fff; font-weight: 600; color: var(--hijau);
+  box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+
+.kotak-pajak {
+  border: 1px solid var(--garis);
+  border-radius: 10px;
+  padding: 14px;
+  background: #fbfcfb;
+}
+.kotak-pajak .judul-pajak {
+  font-weight: 700; font-size: 13px; margin-bottom: 10px;
+  display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+}
+.kotak-pajak .judul-pajak .info-kecil { font-weight: 400; }
+.kotak-pajak .form-grid { gap: 10px 12px; }
+.kotak-pajak .peringatan { margin-bottom: 6px; }
+.aksi-pajak { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+
+.panel-baru {
+  border: 1px dashed var(--hijau3);
+  background: #f8faf9;
+  border-radius: 10px;
+  padding: 12px;
+  margin-top: 10px;
+}
+.panel-baru .form-grid { gap: 10px 12px; }
+.sembunyi { display: none !important; }
+.teks-pkp { color: #1c6b47; font-weight: 600; }
+
 .area-tabel {
   max-height: 300px;
   overflow-y: auto;
@@ -454,3 +523,40 @@ input[readonly] { background: #f3f5f4; color: #4c5b54; }
 .tengah { text-align: center; }
 .kanan { text-align: right; }
 .mini { width: 70px; }
+
+/* ----------------------------------------------------------- pajak page -- */
+.kumpulan-kartu {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+}
+.kartu-kecil {
+  background: #fff;
+  border: 1px solid var(--garis);
+  border-radius: var(--radius);
+  padding: 16px;
+  box-shadow: var(--bayang);
+}
+.kartu-kecil .judul {
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: var(--redup);
+  font-weight: 600;
+}
+.kartu-kecil .nilai {
+  font-size: 20px;
+  font-weight: 700;
+  margin-top: 6px;
+  color: var(--teks);
+}
+.kartu-kecil .ket {
+  font-size: 12px;
+  color: var(--redup);
+  margin-top: 4px;
+}
+.peringatan-kartu {
+  border-color: var(--merah);
+  background: var(--merah-bg);
+}
+.peringatan-kartu .nilai { color: var(--merah); }

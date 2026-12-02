@@ -3,7 +3,7 @@
 
 const S = {
   lembaga: {}, tahap: [], sumber: [], ringkasan: {}, rekapTahap: [], rekapKategori: [],
-  kategori: {}, pajak: [], tahun: null,
+  kategori: {}, pajak: [], rekanan: [], tahun: null,
   view: "dashboard", trx: [], pagu: [], pohon: [],
   f: { bulan: "", tahap_id: "", q: "" },
   paguEdit: {}, paguTahap: null,
@@ -86,6 +86,7 @@ async function boot() {
     Object.assign(S, {
       lembaga: d.lembaga, tahap: d.tahap, sumber: d.sumber, ringkasan: d.ringkasan,
       rekapTahap: d.rekap_tahap, rekapKategori: d.rekap_kategori, pajak: d.pajak,
+      rekanan: d.rekanan || [],
       kategori: d.kategori, tahun: Number(d.lembaga.tahun) || new Date().getFullYear(),
     });
     if (!S.tahun) S.tahun = Number(d.lembaga.tahun) || new Date().getFullYear();
@@ -119,6 +120,8 @@ const JUDUL = {
   rekening: ["Kode Rekening", "Daftar kode dan nama rekening"],
   aset: ["Aset & Inventaris", "Buku aset yang dibeli dengan dana BOS"],
   laporan: ["Laporan & Cetak", "Semua format LPJ dan lampiran SPJ"],
+  pajak: ["Pajak & SSPD", "Rekapitulasi pajak, setor, dan bukti SSPD/NTPN"],
+  rekanan: ["Rekanan & Toko", "Master toko, penyedia, dan status PKP"],
   tahap: ["Tahap & Sumber Dana", "Atur tahap penyaluran dan sumber dana"],
   lembaga: ["Identitas Lembaga", "Data yang muncul di kop laporan"],
   data: ["Data & Cadangan", "Backup, ekspor, dan riwayat perubahan"],
@@ -147,15 +150,74 @@ async function render() {
   if (S.view === "rekening") return viewRekening();
   if (S.view === "aset") return viewAset();
   if (S.view === "laporan") return viewLaporan();
+  if (S.view === "pajak") return viewPajak();
+  if (S.view === "rekanan") return viewRekanan();
   if (S.view === "tahap") return viewTahap();
   if (S.view === "lembaga") return viewLembaga();
   if (S.view === "data") return viewData();
 }
 
 /* ------------------------------------------------------------- dashboard -- */
+function svgDoughnut(percent, color = "var(--hijau3)") {
+  const r = 18;
+  const c = 2 * Math.PI * r;
+  const offset = c - (Math.min(100, Math.max(0, percent)) / 100) * c;
+  return `
+    <svg width="44" height="44" viewBox="0 0 44 44" style="transform:rotate(-90deg)">
+      <circle cx="22" cy="22" r="${r}" fill="none" stroke="#e8ede9" stroke-width="5" />
+      <circle cx="22" cy="22" r="${r}" fill="none" stroke="${color}" stroke-width="5" 
+              stroke-dasharray="${c}" stroke-dashoffset="${offset}" stroke-linecap="round" />
+      <text x="22" y="22" font-size="10" font-weight="700" fill="var(--teks)" 
+            text-anchor="middle" dominant-baseline="middle" style="transform:rotate(90deg);transform-origin:22px 22px">
+        ${Math.round(percent)}%
+      </text>
+    </svg>`;
+}
+
+function grafikAliran(S) {
+  const bulanIni = new Date(S.tahun, new Date().getMonth(), 1);
+  const labels = [];
+  const data = [];
+  for (let i = 5; i >= 0; i--) {
+    const d = new Date(bulanIni.getFullYear(), bulanIni.getMonth() - i, 1);
+    const akhir = new Date(d.getFullYear(), d.getMonth() + 1, 0).toISOString().slice(0, 10);
+    const awal = new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10);
+    const trx = S.trx.filter((t) => t.tanggal >= awal && t.tanggal <= akhir);
+    const masuk = trx.reduce((a, t) => a + (t.masuk_kas + t.masuk_bank || 0), 0);
+    const keluar = trx.reduce((a, t) => a + (t.keluar_kas + t.keluar_bank || 0), 0);
+    labels.push(BULAN[d.getMonth()]);
+    data.push({ masuk, keluar });
+  }
+  const max = Math.max(1, ...data.map((d) => Math.max(d.masuk, d.keluar)));
+  const lebar = 420;
+  const tinggi = 170;
+  const step = lebar / data.length;
+  const bw = step * 0.3;
+  const sumbuY = tinggi - 20;
+
+  const bars = data.map((d, i) => {
+    const x = i * step + step / 2;
+    const m = (d.masuk / max) * (tinggi - 30);
+    const k = (d.keluar / max) * (tinggi - 30);
+    return `
+      <rect x="${x - bw - 2}" y="${sumbuY - m}" width="${bw}" height="${m}" fill="var(--hijau3)" rx="3">
+        <title>Masuk ${rp(d.masuk)}</title></rect>
+      <rect x="${x + 2}" y="${sumbuY - k}" width="${bw}" height="${k}" fill="var(--emas)" rx="3">
+        <title>Keluar ${rp(d.keluar)}</title></rect>
+      <text x="${x}" y="${tinggi - 4}" text-anchor="middle" font-size="11" fill="var(--redup)">${labels[i]}</text>`;
+  }).join("");
+
+  return `<svg viewBox="0 0 ${lebar} ${tinggi}" style="width:100%; height:auto">${bars}</svg>
+    <div class="info-kecil" style="display:flex;gap:16px;justify-content:center;margin-top:6px">
+      <span><span style="display:inline-block;width:10px;height:10px;background:var(--hijau3);border-radius:2px"></span> Dana Masuk</span>
+      <span><span style="display:inline-block;width:10px;height:10px;background:var(--emas);border-radius:2px"></span> Dana Keluar</span>
+    </div>`;
+}
+
 function viewDashboard() {
   const r = S.ringkasan;
-  const sisaPersen = r.total_pagu ? Math.max(0, r.sisa_pagu / r.total_pagu) : 0;
+  const realisasiPersen = r.total_pagu ? (r.total_realisasi / r.total_pagu) * 100 : 0;
+  const sisaPersen = r.total_pagu ? Math.max(0, r.sisa_pagu / r.total_pagu) * 100 : 0;
   const tanpaKuitansi = S.trx.filter((t) => t.ke === "Belanja" && !t.kuitansi);
   const tanpaFaktur = S.trx.filter((t) => t.ke === "Belanja" && !t.faktur);
   const tanpaFoto = S.trx.filter((t) => t.ke === "Belanja" && !t.foto);
@@ -163,15 +225,10 @@ function viewDashboard() {
   const sisaTahap = S.rekapTahap.filter((t) => t.sisa > 0.5);
 
   const kartu = [
-    ["Total Anggaran (Pagu)", rp(r.total_pagu), `${S.rekapTahap.length} tahap`, ""],
-    ["Realisasi Belanja", rp(r.total_realisasi), pct(r.persen) + " dari pagu", "emas"],
-    ["Sisa Anggaran", rp(r.sisa_pagu), pct(sisaPersen) + " belum terpakai", ""],
-    ["Dana Diterima", rp(r.dana_diterima), "dari pemerintah", "emas"],
-    ["Saldo Kas Tunai", rp(r.saldo_kas), "uang tunai di bendahara", ""],
-    ["Saldo Bank", rp(r.saldo_bank), "rekening bank lembaga", ""],
-    ["Pajak Dipotong", rp(r.pajak_dipotong), `disetor ${rp(r.pajak_disetor)}`, ""],
-    ["Pajak Terutang", rp(terutang), terutang > 0 ? "belum disetor" : "sudah disetor semua",
-      terutang > 0 ? "merah" : ""],
+    ["Realisasi Belanja", rp(r.total_realisasi), pct(realisasiPersen/100) + " dari pagu", "hijau", realisasiPersen],
+    ["Saldo Kas & Bank", rp(r.saldo_kas + r.saldo_bank), `Kas ${rp(r.saldo_kas)} · Bank ${rp(r.saldo_bank)}`, ""],
+    ["Sisa Anggaran", rp(r.sisa_pagu), pct(sisaPersen/100) + " belum terserap", "emas", sisaPersen],
+    ["Pajak Terutang", rp(terutang), terutang > 0 ? "belum disetor" : "semua lunas", terutang > 0 ? "merah" : ""],
   ];
 
   const tahapBar = S.rekapTahap.map((t) => {
@@ -225,11 +282,16 @@ function viewDashboard() {
 
   el("isi").innerHTML = `
     <div class="grid k4">
-      ${kartu.map(([l, v, s, k]) => `
+      ${kartu.map(([l, v, s, k, p]) => `
         <div class="stat ${k || ""}">
-          <div class="label">${l}</div>
-          <div class="nilai">${v}</div>
-          <div class="sub">${s}</div>
+          <div style="display:flex; justify-content:space-between; align-items:start">
+             <div>
+               <div class="label">${l}</div>
+               <div class="nilai" style="font-size:20px">${v}</div>
+               <div class="sub" style="font-size:11.5px">${s}</div>
+             </div>
+             ${p !== undefined ? svgDoughnut(p, k === 'hijau' ? 'var(--hijau3)' : k === 'merah' ? 'var(--merah)' : 'var(--emas)') : ''}
+          </div>
         </div>`).join("")}
     </div>
 
@@ -241,14 +303,8 @@ function viewDashboard() {
         <div class="badan">${tahapBar}</div>
       </div>
       <div class="kartu">
-        <div class="kepala"><h2>Perlu Perhatian</h2></div>
-        <div class="badan">
-          ${perhatian.length ? perhatian.map((p) => `<div class="peringatan warning">⚠ ${esc(p)}</div>`).join("")
-            : `<div class="peringatan info">✓ Semua kelengkapan SPJ terpantau lengkap.</div>`}
-          <div class="pemisah"></div>
-          <div class="info-kecil">Jumlah transaksi tahun ${S.tahun}: <b>${r.jumlah_transaksi}</b> baris.
-          Pajak dipotong ${rp(r.pajak_dipotong)}, disetor ${rp(r.pajak_disetor)}.</div>
-        </div>
+        <div class="kepala"><h2>Grafik Arus Kas 6 Bulan Terakhir</h2></div>
+        <div class="badan" style="text-align:center">${grafikAliran(S)}</div>
       </div>
     </div>
 
@@ -297,9 +353,13 @@ async function viewTransaksi() {
   const baris = data.map((t) => {
     const masukT = t.masuk_kas + t.masuk_bank;
     const keluarT = t.keluar_kas + t.keluar_bank;
-    const pajak = t.potongan_hitung > 0
-      ? `<span class="lencana kuning">${esc(t.jenis_pajak || "Pajak")} ${num(t.potongan_hitung)}</span>`
-      : (t.ke === "Pajak" ? `<span class="lencana biru">Setor pajak</span>` : "");
+    const pajak = [
+      t.ppn_hitung > 0 ? `<span class="lencana kuning">PPN ${num(t.ppn_hitung)}</span>` : "",
+      t.potongan_hitung > 0
+        ? `<span class="lencana kuning">${esc(t.jenis_pajak || "PPh")} ${num(t.potongan_hitung)}</span>`
+        : "",
+      t.ke === "Pajak" ? `<span class="lencana biru">Setor pajak</span>` : "",
+    ].filter(Boolean).join(" ");
     const aliran = `<span class="lencana abu">${esc(t.dari)} → ${esc(t.ke)}</span>`;
     return `<tr>
       <td class="k">${tgl(t.tanggal)}</td>
@@ -322,6 +382,28 @@ async function viewTransaksi() {
   el("isi").innerHTML = `
     <div class="kartu">
       <div class="kepala">
+        <h2>Ringkasan Transaksi</h2>
+      </div>
+      <div class="badan">
+        <div class="grid k3">
+          <div class="stat">
+            <div class="label">Total Masuk</div>
+            <div class="nilai" style="color:var(--hijau3)">${num(masuk)}</div>
+          </div>
+          <div class="stat">
+            <div class="label">Total Keluar</div>
+            <div class="nilai" style="color:var(--merah)">${num(keluar)}</div>
+          </div>
+          <div class="stat">
+            <div class="label">Saldo Akhir</div>
+            <div class="nilai">${num(masuk - keluar)}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="kartu" style="margin-top:18px">
+      <div class="kepala">
         <h2>Daftar Transaksi ${S.tahun}</h2>
         <div class="kanan">
           <button class="tbl putih kecil" onclick="gantiView('laporan')">Laporan</button>
@@ -341,7 +423,7 @@ async function viewTransaksi() {
           </select></div>
         <div class="cari"><label>Cari</label>
           <input type="text" id="f-cari" placeholder="Uraian, nomor bukti, penerima, rekening…" value="${esc(S.f.q)}"></div>
-        <div><button class="tbl putih kecil" onclick="bersihkanSaring()">Reset</button></div>
+        <div style="align-self:flex-end"><button class="tbl putih kecil" onclick="bersihkanSaring()" style="height:39px">Atur ulang</button></div>
       </div>
       <div class="badan tanpa">
         <div class="tabel-bungkus">
@@ -373,6 +455,176 @@ function bersihkanSaring() {
   S.f = { bulan: "", tahap_id: "", q: "" };
   viewTransaksi();
 }
+
+/* --------------------------------------------------------------- rekanan -- */
+async function viewRekanan() {
+  const data = await api("/rekanan");
+  S.rekanan = data;
+  const baris = data.map((r) => `<tr>
+    <td><b>${esc(r.nama)}</b>${r.pkp ? ' <span class="lencana hijau">PKP</span>' : ""}</td>
+    <td>${esc(r.nama_jenis || r.jenis)}</td>
+    <td>${esc(r.alamat || "-")}</td>
+    <td>${esc(r.telepon || "-")}</td>
+    <td class="k">${esc(r.npwp || "-")}</td>
+    <td class="n">${r.jumlah_transaksi || 0}</td>
+    <td class="c k">
+      <button class="tautan" onclick="formRekanan(${r.id})">Edit</button>
+      <button class="tautan hapus" onclick="hapusRekanan(${r.id})">Hapus</button>
+    </td>
+  </tr>`).join("");
+
+  el("isi").innerHTML = `
+    <div class="kartu">
+      <div class="kepala">
+        <h2>Rekanan & Toko</h2>
+        <div class="kanan">
+          <button class="tbl kecil" onclick="formRekanan()">+ Tambah Rekanan</button>
+        </div>
+      </div>
+      <div class="badan tanpa">
+        <div class="tabel-bungkus">
+          <table class="tabel">
+            <thead><tr><th>Nama</th><th>Jenis</th><th>Alamat</th><th>Telepon</th>
+              <th>NPWP</th><th class="n">Transaksi</th><th class="c">Aksi</th></tr></thead>
+            <tbody>${baris || `<tr><td colspan="7" class="kosong"><b>Belum ada rekanan</b>
+              Tambah toko/penyedia agar nama dan alamat tidak diketik berulang.</td></tr>`}</tbody>
+          </table>
+        </div>
+      </div>
+    </div>`;
+}
+
+function formRekanan(id) {
+  const r = id ? (S.rekanan || []).find((x) => x.id === id) || {} : {};
+  const isi = `
+    <div class="form-grid">
+      <label class="lapangan penuh"><span>Nama <i class="wajib">*</i></span>
+        <input type="text" id="r-nama" value="${esc(r.nama || "")}"
+          placeholder="Nama toko / penyedia"></label>
+      <label class="lapangan"><span>Jenis</span>
+        <select id="r-jenis">
+          ${[["toko", "Toko / Barang"], ["jasa", "Jasa"], ["orang", "Orang"]]
+            .map(([k, l]) => `<option value="${k}" ${(r.jenis || "toko") === k ? "selected" : ""}>${l}</option>`).join("")}
+        </select></label>
+      <label class="lapangan"><span>Telepon</span>
+        <input type="text" id="r-telepon" value="${esc(r.telepon || "")}"></label>
+      <label class="lapangan penuh"><span>Alamat</span>
+        <input type="text" id="r-alamat" value="${esc(r.alamat || "")}"></label>
+      <label class="lapangan"><span>NPWP</span>
+        <input type="text" id="r-npwp" value="${esc(r.npwp || "")}"></label>
+      <label class="cek-baris"><input type="checkbox" id="r-pkp" ${r.pkp ? "checked" : ""}>
+        Rekanan PKP (memungut PPN)</label>
+      <label class="lapangan penuh"><span>Catatan</span>
+        <input type="text" id="r-catatan" value="${esc(r.catatan || "")}"></label>
+    </div>`;
+  bukaModal(id ? "Ubah Rekanan" : "Tambah Rekanan", isi, {
+    teks: id ? "Simpan Perubahan" : "Simpan Rekanan",
+    simpan: async () => {
+      const d = {
+        id: id || null,
+        nama: el("r-nama").value.trim(),
+        jenis: el("r-jenis").value,
+        alamat: el("r-alamat").value.trim(),
+        telepon: el("r-telepon").value.trim(),
+        npwp: el("r-npwp").value.trim(),
+        pkp: el("r-pkp").checked ? 1 : 0,
+        catatan: el("r-catatan").value.trim(),
+      };
+      if (!d.nama) throw new Error("Nama rekanan wajib diisi.");
+      await api("/rekanan", {
+        method: id ? "PUT" : "POST",
+        body: JSON.stringify(d),
+      });
+      toast(id ? "Rekanan diperbarui." : "Rekanan ditambahkan.");
+    },
+  });
+}
+
+async function hapusRekanan(id) {
+  const r = (S.rekanan || []).find((x) => x.id === id);
+  if (!confirm(`Hapus rekanan “${r?.nama || "#" + id}”?`)) return;
+  try {
+    await api("/rekanan?id=" + id, { method: "DELETE" });
+    toast("Rekanan dihapus.");
+    await boot();
+    await render();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function viewPajak() {
+  const data = await api("/bootstrap");
+  S.pajak = data.pajak || [];
+  S.ringkasan = data.ringkasan || S.ringkasan;
+  const r = S.ringkasan;
+  const baris = (S.pajak || []).map((x) => `<tr>
+    <td><b>${esc(x.jenis)}</b></td>
+    <td>${esc(x.sifat)}</td>
+    <td class="n">${rp(x.dipungut)}</td>
+    <td class="n">${rp(x.dipotong)}</td>
+    <td class="n">${rp(x.disetor)}</td>
+    <td class="n"><b class="${x.terutang > 0 ? "merah" : ""}">${rp(x.terutang)}</b></td>
+    <td>${(x.sspd || []).map(s => `<span class="lencana biru">${esc(s)}</span>`).join(", ") || "-"}</td>
+    <td class="c">
+      ${x.terutang > 0 ? `<button class="tbl putih kecil" onclick="setorPajak('${esc(x.jenis)}', ${x.terutang})">+ Setor</button>` : '<span class="teks-sukses">Lunas</span>'}
+    </td>
+  </tr>`).join("");
+
+  el("isi").innerHTML = `
+    <div class="kumpulan-kartu">
+      <div class="kartu-kecil">
+        <div class="judul">PPN Dipungut</div>
+        <div class="nilai">${rp(r.pajak_dipungut)}</div>
+        <div class="ket">ditambahkan ke belanja</div>
+      </div>
+      <div class="kartu-kecil">
+        <div class="judul">PPh Dipotong</div>
+        <div class="nilai">${rp(r.pajak_dipotong)}</div>
+        <div class="ket">dari pembayaran rekanan</div>
+      </div>
+      <div class="kartu-kecil">
+        <div class="judul">Pajak Disetor</div>
+        <div class="nilai">${rp(r.pajak_disetor)}</div>
+        <div class="ket">ke kas negara</div>
+      </div>
+      <div class="kartu-kecil ${r.pajak_terutang > 0 ? "peringatan-kartu" : ""}">
+        <div class="judul">Pajak Terutang</div>
+        <div class="nilai">${rp(r.pajak_terutang)}</div>
+        <div class="ket">${r.pajak_terutang > 0 ? "belum disetor" : "semua lunas"}</div>
+      </div>
+    </div>
+
+    <div class="kartu" style="margin-top:20px">
+      <div class="kepala">
+        <h2>Rekapitulasi Kewajiban Pajak</h2>
+        <div class="kanan">
+          <button class="tbl kecil" onclick="formTransaksi()">+ Catat Transaksi / Setor Pajak</button>
+        </div>
+      </div>
+      <div class="badan tanpa">
+        <div class="tabel-bungkus">
+          <table class="tabel">
+            <thead><tr><th>Jenis Pajak</th><th>Sifat</th><th class="n">Dipungut</th>
+              <th class="n">Dipotong</th><th class="n">Disetor</th><th class="n">Terutang</th>
+              <th>No. SSPD / NTPN</th><th class="c">Aksi</th></tr></thead>
+            <tbody>${baris || `<tr><td colspan="8" class="kosong">Belum ada kewajiban pajak.</td></tr>`}</tbody>
+          </table>
+        </div>
+      </div>
+    </div>`;
+}
+
+function setorPajak(jenis, jumlah) {
+  formTransaksi();
+  setTimeout(() => {
+    gantiJenisTransaksi("pajak");
+    if (el("t-jenis-setor")) el("t-jenis-setor").value = jenis;
+    if (el("t-nilai")) el("t-nilai").value = jumlah;
+    if (el("t-uraian-setor")) el("t-uraian-setor").value = `Setor ${jenis} masa pajak`;
+    perbaruiRingkasan();
+  }, 100);
+}
+
+
 
 /* ------------------------------------------------------ form transaksi --- */
 function opsiRekening(terpilih, tahap, sumber) {
@@ -412,156 +664,339 @@ const TARIF_HONOR = {
   ppn: { persen: 11, nama: "PPN" },
 };
 
+/* ------------------------------------------------------ form transaksi --- */
+const JENIS_TRX = {
+  terima: { label: "Terima Dana", ikon: "↓", ket: "Dana masuk dari pemerintah" },
+  belanja: { label: "Belanja", ikon: "▤", ket: "Pembelian barang atau jasa" },
+  mutasi: { label: "Mutasi Kas/Bank", ikon: "⇄", ket: "Pindah dana kas ↔ bank" },
+  pajak: { label: "Setor Pajak", ikon: "▣", ket: "Setor pajak ke kas negara" },
+};
+
+let formJenis = "belanja";
+let formEditId = null;
+let formTab = "faktur";
+
+function jenisTransaksiDari(t) {
+  if ((t.dari || "") === "Pemerintah") return "terima";
+  if ((t.ke || "") === "Belanja") return "belanja";
+  if ((t.ke || "") === "Pajak") return "pajak";
+  return "mutasi";
+}
+
+function keDariJenis(jenis) {
+  if (jenis === "belanja") return "Belanja";
+  if (jenis === "pajak") return "Pajak";
+  if (jenis === "terima") {
+    const bayar = document.querySelector('input[name="t-bayar"]:checked')?.value;
+    return bayar === "Kas" ? "Kas" : "Bank";
+  }
+  return el("t-ke-mutasi")?.value || "Bank";
+}
+
+function cariRekanan(nama) {
+  const n = String(nama || "").trim().toLowerCase();
+  if (!n) return null;
+  return (S.rekanan || []).find((r) => String(r.nama || "").trim().toLowerCase() === n) || null;
+}
+
 async function formTransaksi(id) {
   if (!S.rekening) S.rekening = await api("/rekening");
-  let t = { tanggal: new Date().toISOString().slice(0, 10), dari: "Kas", ke: "Belanja",
-    nilai: 0, potongan: 0, arah_pajak: "", jenis_pajak: "", tahap_id: S.tahap[0]?.id || "",
-    sumber_id: S.sumber[0]?.id || "", kuitansi: 1, faktur_item: [], honor_penerima: [] };
+  if (!S.rekanan) S.rekanan = await api("/rekanan");
+  let t = {
+    tanggal: new Date().toISOString().slice(0, 10), dari: "Kas", ke: "Belanja",
+    nilai: 0, ppn: 0, potongan: 0, arah_pajak: "", jenis_pajak: "",
+    tahap_id: S.tahap[0]?.id || "", sumber_id: S.sumber[0]?.id || "",
+    kuitansi: 1, faktur: 0, honor: 0, foto: 0,
+    faktur_item: [], honor_penerima: [], surat_tugas_penerima: [], rekanan_id: null,
+  };
   if (id) t = await api("/transaksi/" + id);
   const baru = !id;
+  formEditId = id || null;
+  formJenis = jenisTransaksiDari(t);
+  formTab = "faktur";
+
+  const bayarAwal = formJenis === "terima"
+    ? (t.ke === "Kas" ? "Kas" : "Bank")
+    : (t.dari === "Bank" ? "Bank" : "Kas");
+  const mutasiDari = t.dari === "Bank" ? "Bank" : "Kas";
+  const mutasiKe = t.ke === "Kas" ? "Kas" : "Bank";
+  const daftarPph = ["PPh 21", "PPh 22", "PPh 23", "PPh 4(2)", "PPh 26"];
 
   const isi = `
-    <div class="form-grid">
-      <label class="lapangan"><span>Tanggal <i class="wajib">*</i></span>
-        <input type="date" id="t-tanggal" value="${esc(t.tanggal)}"></label>
-      <label class="lapangan"><span>Nomor Bukti</span>
-        <div class="dua"><input type="text" id="t-no" value="${esc(t.no_bukti || "")}" placeholder="otomatis">
-        <button type="button" class="tbl putih kecil" style="flex:0 0 auto" onclick="nomorOtomatis()">↻</button></div>
-        <div class="bantu">Otomatis: Belanja/Pajak = BPU, Bank = BBU, Kas = BKM.</div></label>
-
-      <label class="lapangan penuh"><span>Uraian <i class="wajib">*</i></span>
-        <input type="text" id="t-uraian" value="${esc(t.uraian || "")}"
-          placeholder="mis. Belanja ATK untuk kegiatan belajar"></label>
-      <label class="lapangan penuh"><span>Rincian Uraian</span>
-        <input type="text" id="t-rincian" value="${esc(t.rincian || "")}"
-          placeholder="mis. 2 rim kertas HVS, 1 box spidol"></label>
-
-      <label class="lapangan"><span>Dari <i class="wajib">*</i></span>
-        <select id="t-dari">
-          ${["Kas", "Bank", "Pemerintah"].map((x) => `<option ${t.dari === x ? "selected" : ""}>${x}</option>`).join("")}
-        </select></label>
-      <label class="lapangan"><span>Ke <i class="wajib">*</i></span>
-        <select id="t-ke">
-          ${["Belanja", "Pajak", "Kas", "Bank"].map((x) => `<option ${t.ke === x ? "selected" : ""}>${x}</option>`).join("")}
-        </select></label>
-
-      <label class="lapangan"><span>Nilai (bruto) <i class="wajib">*</i></span>
-        <input type="number" id="t-nilai" min="0" step="1" value="${Number(t.nilai) || ""}">
-        <div class="bantu" id="t-nilai-ket"></div></label>
-      <div id="kotak-potongan">
-        <label class="lapangan"><span>Potongan Pajak</span>
-          <input type="number" id="t-potongan" min="0" step="1" value="${Number(t.potongan) || ""}">
-          <div class="bantu">Isi bila bendahara memotong pajak dari pembayaran ini.</div></label>
-      </div>
-
-      <label class="lapangan"><span>Arah Pajak</span>
-        <select id="t-arah">
-          <option value="">— tidak ada pajak —</option>
-          ${["Potong", "Pungut", "Setor"].map((x) => `<option ${t.arah_pajak === x ? "selected" : ""}>${x}</option>`).join("")}
-        </select></label>
-      <label class="lapangan"><span>Jenis Pajak</span>
-        <input type="text" id="t-jenis" value="${esc(t.jenis_pajak || "")}"
-          placeholder="PPh 21 / PPh 22 / PPh 23 / PPN" list="daftar-pajak">
-        <datalist id="daftar-pajak">
-          <option>PPh 21</option><option>PPh 22</option><option>PPh 23</option>
-          <option>PPh 4(2)</option><option>PPN</option>
-        </datalist></label>
-      <label class="lapangan"><span>Nomor SSPD / Bukti Setor</span>
-        <input type="text" id="t-sspd" value="${esc(t.no_sspd || "")}"
-          placeholder="diisi saat menyetor pajak"></label>
-
-      <label class="lapangan"><span>Tahap</span>
-        <select id="t-tahap">
-          <option value="">—</option>
-          ${S.tahap.map((x) => `<option value="${x.id}" ${t.tahap_id == x.id ? "selected" : ""}>${esc(x.nama)}</option>`).join("")}
-        </select></label>
-      <label class="lapangan"><span>Sumber Dana</span>
-        <select id="t-sumber">
-          ${S.sumber.map((x) => `<option value="${x.id}" ${t.sumber_id == x.id ? "selected" : ""}>${esc(x.nama)}</option>`).join("")}
-        </select></label>
-
-      <label class="lapangan penuh" id="baris-rekening"><span>Kode Rekening <i class="wajib">*</i></span>
-        <select id="t-kode">${opsiRekening(t.kode, t.tahap_id, t.sumber_id)}</select>
-        <div class="bantu" id="t-pagu-ket">Pagu dan sisa akan tampil setelah rekening dipilih.</div></label>
-
-      <label class="lapangan"><span>Penerima</span>
-        <input type="text" id="t-penerima" value="${esc(t.penerima || "")}">
-        <div class="bantu">Nama orang yang menerima uang (untuk kuitansi &amp; daftar honor).</div></label>
-      <label class="lapangan"><span>Penyedia / Toko</span>
-        <input type="text" id="t-penyedia" value="${esc(t.penyedia || "")}"
-          placeholder="nama toko / rekanan"></label>
-      <label class="lapangan"><span>No. Faktur / Nota</span>
-        <input type="text" id="t-no-faktur" value="${esc(t.no_faktur || "")}"
-          placeholder="mis. 123/INV/2026"></label>
-      <label class="lapangan penuh"><span>Alamat Toko</span>
-        <input type="text" id="t-alamat-toko" value="${esc(t.toko_alamat || "")}"
-          placeholder="jalan, desa, kecamatan"></label>
-      <label class="lapangan"><span>Telepon Toko</span>
-        <input type="text" id="t-telp-toko" value="${esc(t.toko_telp || "")}"
-          placeholder="08xx / 0651xxxx"></label>
-
-      <label class="lapangan penuh"><span>Catatan</span>
-        <textarea id="t-catatan">${esc(t.catatan || "")}</textarea></label>
-
-      <div class="penuh">
-        <div id="t-validasi"></div>
-      </div>
-
-      <div class="penuh">
-        <div class="judul-bagian">Kelengkapan SPJ</div>
-        <div style="display:flex;gap:22px;flex-wrap:wrap">
-          ${[["t-kuitansi", "kuitansi", "Kuitansi"], ["t-faktur", "faktur", "Faktur / nota"],
-             ["t-honor", "honor", "Daftar honor"], ["t-foto", "foto", "Foto dokumentasi"]]
-            .map(([i, k, l]) => `<label class="cek-baris"><input type="checkbox" id="${i}"
-              ${t[k] ? "checked" : ""}> ${l}</label>`).join("")}
+    <div class="form-layout">
+      <div class="form-utama">
+        <div class="pilih-jenis" id="t-jenis-trx">
+          ${Object.entries(JENIS_TRX).map(([k, v]) => `
+            <button type="button" data-jenis="${k}" class="${formJenis === k ? "aktif" : ""}"
+              onclick="gantiJenisTransaksi('${k}')">
+              <span class="ikon">${v.ikon}</span>
+              <b>${v.label}</b>
+              <small>${v.ket}</small>
+            </button>`).join("")}
         </div>
-      </div>
 
-      <div class="penuh" id="kotak-faktur">
-        <div class="judul-bagian" style="display:flex;align-items:center;gap:10px">
-          Rincian Faktur / Nota
-          <button type="button" class="tbl putih kecil" style="margin-left:auto"
-            onclick="tambahItemFaktur()">+ Baris</button>
-        </div>
-        <div class="tabel-bungkus">
-          <table class="tabel compact" id="tabel-faktur">
-            <thead><tr><th>Nama Barang</th><th style="width:80px">Qty</th>
-              <th style="width:90px">Satuan</th><th style="width:130px">Harga</th>
-              <th style="width:130px" class="n">Jumlah</th><th style="width:40px"></th></tr></thead>
-            <tbody></tbody>
-            <tfoot><tr><td colspan="4">Jumlah faktur</td>
-              <td class="n" id="total-faktur">0</td><td></td></tr></tfoot>
-          </table>
-        </div>
-      </div>
+        <div class="form-grid">
+          <label class="lapangan"><span>Tanggal <i class="wajib">*</i></span>
+            <input type="date" id="t-tanggal" value="${esc(t.tanggal)}"></label>
+          <label class="lapangan"><span>Nomor Bukti</span>
+            <div class="dua"><input type="text" id="t-no" value="${esc(t.no_bukti || "")}" placeholder="otomatis">
+            <button type="button" class="tbl putih kecil" style="flex:0 0 auto" onclick="nomorOtomatis()">↻</button></div>
+            <div class="bantu">Otomatis: BPU / BBU / BKM.</div></label>
 
-      <div class="penuh" id="kotak-honor">
-        <div class="judul-bagian" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-          Daftar Penerima Honorarium
-          <label style="display:flex;align-items:center;gap:6px;font-weight:400;font-size:12px">
-            Potongan pajak
-            <select id="t-honor-pajak" style="padding:4px 8px">
-              <option value="">Tanpa potongan</option>
-              <option value="pph21">PPh 21 — 5%</option>
-              <option value="pph22">PPh 22 — 1,5%</option>
-              <option value="pph23">PPh 23 — 2%</option>
-              <option value="pph4">PPh 4(2) — 10%</option>
-              <option value="ppn">PPN — 11%</option>
-              <option value="manual">Manual (isi sendiri)</option>
-            </select>
+          <label class="lapangan penuh"><span>Uraian <i class="wajib">*</i></span>
+            <input type="text" id="t-uraian" value="${esc(t.uraian || "")}"
+              placeholder="mis. Belanja ATK untuk kegiatan belajar"></label>
+          <label class="lapangan penuh" data-jenis="belanja"><span>Rincian (opsional)</span>
+            <input type="text" id="t-rincian" value="${esc(t.rincian || "")}"
+              placeholder="mis. 5 rim kertas, 2 kotak spidol"></label>
+
+          <label class="lapangan" data-jenis="terima belanja"><span>Tahap</span>
+            <select id="t-tahap">
+              <option value="">—</option>
+              ${S.tahap.map((x) => `<option value="${x.id}" ${t.tahap_id == x.id ? "selected" : ""}>${esc(x.nama)}</option>`).join("")}
+            </select></label>
+          <label class="lapangan" data-jenis="terima belanja"><span>Sumber Dana</span>
+            <select id="t-sumber">
+              ${S.sumber.map((x) => `<option value="${x.id}" ${t.sumber_id == x.id ? "selected" : ""}>${esc(x.nama)}</option>`).join("")}
+            </select></label>
+
+          <label class="lapangan penuh" data-jenis="belanja" id="baris-rekening">
+            <span>Kode Rekening <i class="wajib">*</i></span>
+            <select id="t-kode">${opsiRekening(t.kode, t.tahap_id, t.sumber_id)}</select>
+            <div class="bantu" id="t-pagu-ket">Pagu dan sisa tampil setelah rekening dipilih.</div></label>
+
+          <div class="lapangan penuh" data-jenis="belanja">
+            <span class="label-lapangan">Rekanan / Toko <i class="wajib">*</i></span>
+            <div class="dua">
+              <input type="text" id="t-rekanan" list="daftar-rekanan"
+                value="${esc(t.penyedia || "")}" placeholder="Ketik nama toko, lalu pilih…" autocomplete="off">
+              <button type="button" class="tbl putih kecil" style="flex:0 0 auto"
+                onclick="toggleRekananBaru()">+ Baru</button>
+            </div>
+            <input type="hidden" id="t-rekanan-id" value="${t.rekanan_id || ""}">
+            <datalist id="daftar-rekanan">
+              ${(S.rekanan || []).map((r) => `<option value="${esc(r.nama)}">${esc(r.nama_jenis || r.jenis)}${r.pkp ? " · PKP" : ""}</option>`).join("")}
+            </datalist>
+            <div class="bantu" id="t-rekanan-info"></div>
+
+            <div id="panel-rekanan-baru" class="panel-baru sembunyi">
+              <div class="judul-bagian" style="margin-top:0">Tambah rekanan baru</div>
+              <div class="form-grid">
+                <label class="lapangan"><span>Nama <i class="wajib">*</i></span>
+                  <input type="text" id="r-nama" placeholder="Nama toko / penyedia"></label>
+                <label class="lapangan"><span>Jenis</span>
+                  <select id="r-jenis">
+                    <option value="toko">Toko / Barang</option>
+                    <option value="jasa">Jasa</option>
+                    <option value="orang">Orang</option>
+                  </select></label>
+                <label class="lapangan penuh"><span>Alamat</span>
+                  <input type="text" id="r-alamat" placeholder="Alamat lengkap"></label>
+                <label class="lapangan"><span>Telepon</span>
+                  <input type="text" id="r-telepon"></label>
+                <label class="lapangan"><span>NPWP</span>
+                  <input type="text" id="r-npwp"></label>
+                <label class="cek-baris penuh"><input type="checkbox" id="r-pkp">
+                  Rekanan PKP (memungut PPN)</label>
+              </div>
+              <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">
+                <button type="button" class="tbl putih kecil" onclick="toggleRekananBaru(false)">Batal</button>
+                <button type="button" class="tbl kecil" onclick="simpanRekananBaru()">Simpan Rekanan</button>
+              </div>
+            </div>
+          </div>
+
+          <label class="lapangan" data-jenis="belanja"><span>No. Faktur / Nota</span>
+            <input type="text" id="t-no-faktur" value="${esc(t.no_faktur || "")}"></label>
+          <label class="lapangan" data-jenis="belanja"><span>No. Surat Tugas</span>
+            <div class="dua">
+              <input type="text" id="t-no-st" value="${esc(t.no_surat_tugas || "")}" placeholder="Otomatis" readonly>
+              <label class="tbl putih kecil" style="display:flex;align-items:center;padding:0 8px">
+                <input type="checkbox" id="t-st-perlu" onchange="toggleST(this.checked)" ${t.no_surat_tugas ? "checked" : ""}> Perlu
+              </label>
+            </div>
           </label>
-          <button type="button" class="tbl putih kecil" style="margin-left:auto"
-            onclick="tambahHonor()">+ Baris</button>
+          <label class="lapangan" data-jenis="belanja"><span>Tgl. Surat Tugas</span>
+            <input type="date" id="t-tgl-st" value="${t.tgl_surat_tugas || ""}" onchange="updateST()"></label>
+
+          <div id="panel-st" class="lapangan penuh ${t.no_surat_tugas ? "" : "sembunyi"}" data-jenis="belanja">
+            <span class="label-lapangan">Daftar Penerima Surat Tugas</span>
+            <table class="tabel compact" id="tabel-st">
+              <thead><tr><th>Nama</th><th>NIP</th><th>Jabatan</th><th style="width:40px"></th></tr></thead>
+              <tbody></tbody>
+            </table>
+            <button type="button" class="tbl putih kecil" style="margin-top:8px" onclick="tambahST()">+ Baris Penerima</button>
+            <div style="margin-top:12px">
+              <label class="lapangan penuh"><span>Keperluan</span>
+                <input type="text" id="t-st-keperluan" value="${esc(t.st_keperluan || "")}" placeholder="Contoh: Mengikuti Bimtek"></label>
+              <div class="form-grid">
+                <label class="lapangan"><span>Tanggal Kegiatan</span>
+                  <input type="text" id="t-st-hari" value="${esc(t.st_hari || "")}" placeholder="Contoh: 01 Jan 2026 atau 01 - 03 Jan 2026"></label>
+                <label class="lapangan"><span>Tempat</span>
+                  <input type="text" id="t-st-tempat" value="${esc(t.st_tempat || "")}" placeholder="Contoh: Hotel ABC"></label>
+              </div>
+            </div>
+          </div>
+
+          <div id="panel-sk" class="lapangan penuh ${t.sk ? "" : "sembunyi"}" data-jenis="belanja">
+            <span class="label-lapangan">Data SK Panitia</span>
+            <div class="form-grid">
+              <label class="lapangan"><span>Nomor SK</span><input type="text" id="sk-nomor" value="${esc(t.sk_panitia?.[0]?.nomor || "")}"></label>
+              <label class="lapangan"><span>Tanggal SK</span><input type="date" id="sk-tanggal" value="${t.sk_panitia?.[0]?.tanggal || ""}"></label>
+              <label class="lapangan penuh"><span>Tentang</span><input type="text" id="sk-tentang" value="${esc(t.sk_panitia?.[0]?.tentang || "")}" placeholder="Misal: Panitia Pelaksanaan Ujian..."></label>
+            </div>
+            <div class="label-lapangan" style="margin-top:10px">Susunan Panitia</div>
+            <table class="tabel compact" id="tabel-sk">
+              <thead><tr><th>Nama</th><th>Jabatan dalam Panitia</th><th>Seksi/Ket</th><th style="width:40px"></th></tr></thead>
+              <tbody></tbody>
+            </table>
+            <button type="button" class="tbl putih kecil" style="margin-top:8px" onclick="tambahSK()">+ Baris Panitia</button>
+          </div>
+
+          <label class="lapangan" data-jenis="belanja"><span>Penerima (opsional)</span>
+            <input type="text" id="t-penerima" value="${esc(t.penerima || "")}"
+              placeholder="Nama penerima barang/jasa"></label>
+
+          <label class="lapangan"><span id="t-nilai-label">Nilai / DPP <i class="wajib">*</i></span>
+            <input type="number" id="t-nilai" min="0" step="1" value="${Number(t.nilai) || ""}">
+            <div class="bantu" id="t-nilai-ket"></div></label>
+
+          <div class="lapangan" data-jenis="terima belanja pajak">
+            <span class="label-lapangan" id="t-bayar-label">Cara bayar</span>
+            <div class="pil-grup" style="width:100%">
+              <label class="pilihan-bayar"><input type="radio" name="t-bayar" value="Kas"
+                ${bayarAwal === "Kas" ? "checked" : ""}> Tunai (Kas)</label>
+              <label class="pilihan-bayar"><input type="radio" name="t-bayar" value="Bank"
+                ${bayarAwal === "Bank" ? "checked" : ""}> Transfer (Bank)</label>
+            </div>
+            <div class="bantu" id="t-bayar-ket"></div>
+          </div>
+
+          <label class="lapangan" data-jenis="mutasi"><span>Dari</span>
+            <select id="t-dari-mutasi">
+              ${["Kas", "Bank"].map((x) => `<option ${mutasiDari === x ? "selected" : ""}>${x}</option>`).join("")}
+            </select></label>
+          <label class="lapangan" data-jenis="mutasi"><span>Ke</span>
+            <select id="t-ke-mutasi">
+              ${["Bank", "Kas"].map((x) => `<option ${mutasiKe === x ? "selected" : ""}>${x}</option>`).join("")}
+            </select></label>
+
+          <div class="penuh kotak-pajak" data-jenis="belanja" id="kotak-pajak">
+            <div class="judul-pajak">
+              Pajak
+              <span class="info-kecil">PPN ditambahkan ke harga; PPh dipotong dari pembayaran.</span>
+            </div>
+            <div class="form-grid">
+              <label class="lapangan"><span>PPN (11%)</span>
+                <input type="number" id="t-ppn" min="0" step="1" value="${Number(t.ppn) || ""}"></label>
+              <label class="lapangan"><span>PPh (dipotong)</span>
+                <input type="number" id="t-potongan" min="0" step="1" value="${Number(t.potongan) || ""}"></label>
+              <label class="lapangan"><span>Jenis PPh</span>
+                <input type="text" id="t-jenis" list="daftar-pph"
+                  value="${esc(t.jenis_pajak || "")}" placeholder="PPh 22 / PPh 21">
+                <datalist id="daftar-pph">
+                  ${daftarPph.map((x) => `<option>${x}</option>`).join("")}
+                </datalist></label>
+              <label class="lapangan"><span>Catatan pajak</span>
+                <input type="text" id="t-catatan-pajak" placeholder="mis. dipungut sesuai PMK"></label>
+            </div>
+            <div id="t-saran-pajak"></div>
+          </div>
+
+          <label class="lapangan" data-jenis="pajak"><span>Jenis Pajak <i class="wajib">*</i></span>
+            <input type="text" id="t-jenis-setor" list="daftar-pph"
+              value="${esc(t.jenis_pajak || "")}" placeholder="PPh 21 / PPN"></label>
+          <label class="lapangan" data-jenis="pajak"><span>No. SSPD / NTPN <i class="wajib">*</i></span>
+            <input type="text" id="t-sspd-setor" value="${esc(t.no_sspd || "")}"
+              placeholder="Nomor bukti setor"></label>
+          <label class="lapangan" data-jenis="pajak"><span>Masa Pajak</span>
+            <input type="month" id="t-masa" value="${esc((t.tanggal || "").slice(0, 7))}"></label>
+          <label class="lapangan" data-jenis="pajak"><span>Uraian setor</span>
+            <input type="text" id="t-uraian-setor" placeholder="mis. Setor PPh 22 masa November"></label>
+
+          <label class="lapangan penuh"><span>Catatan</span>
+            <input type="text" id="t-catatan" value="${esc(t.catatan || "")}"></label>
         </div>
-        <div class="tabel-bungkus">
-          <table class="tabel compact" id="tabel-honor">
-            <thead><tr><th>Nama</th><th>Jabatan</th>
-              <th style="width:70px">Volume</th><th style="width:80px">Satuan</th>
-              <th style="width:120px">Bruto</th>
-              <th style="width:120px">Potongan</th><th style="width:120px" class="n">Neto</th>
-              <th style="width:40px"></th></tr></thead>
-            <tbody></tbody>
-          </table>
+
+        <div class="tab-form" id="tab-form-transaksi">
+          <button type="button" class="aktif" data-tab="faktur" data-jenis="belanja"
+            onclick="gantiTabTransaksi('faktur')">Rincian Faktur</button>
+          <button type="button" data-tab="honor" data-jenis="belanja"
+            onclick="gantiTabTransaksi('honor')">Daftar Honor</button>
+          <button type="button" data-tab="validasi"
+            onclick="gantiTabTransaksi('validasi')">Pemeriksaan</button>
+        </div>
+
+        <div data-panel="faktur" id="kotak-faktur">
+          <div class="judul-bagian" style="display:flex;align-items:center;gap:10px;margin-top:0">
+            Rincian Faktur / Nota
+            <button type="button" class="tbl putih kecil" style="margin-left:auto"
+              onclick="tambahItemFaktur()">+ Baris</button>
+          </div>
+          <div class="tabel-bungkus area-tabel">
+            <table class="tabel compact" id="tabel-faktur">
+              <thead><tr><th>Nama Barang</th><th style="width:70px">Qty</th>
+                <th style="width:80px">Satuan</th><th style="width:110px">Harga</th>
+                <th style="width:70px" class="c">Aset</th>
+                <th style="width:110px" class="n">Jumlah</th><th style="width:40px"></th></tr></thead>
+              <tbody></tbody>
+              <tfoot><tr><td colspan="5" class="n">Total</td>
+                <td class="n" id="total-faktur">0</td><td></td></tr></tfoot>
+            </table>
+          </div>
+        </div>
+
+        <div data-panel="honor" id="kotak-honor" style="display:none">
+          <div class="judul-bagian" style="display:flex;align-items:center;gap:12px;margin-top:0;flex-wrap:wrap">
+            Daftar Penerima Honorarium
+            <label style="display:flex;align-items:center;gap:6px;font-weight:400;font-size:12px">
+              Potongan pajak
+              <select id="t-honor-pajak" style="padding:4px 8px">
+                <option value="">Tanpa potongan</option>
+                <option value="pph21">PPh 21 — 5%</option>
+                <option value="pph22">PPh 22 — 1,5%</option>
+                <option value="pph23">PPh 23 — 2%</option>
+                <option value="pph4">PPh 4(2) — 10%</option>
+                <option value="ppn">PPN — 11%</option>
+                <option value="manual">Manual</option>
+              </select>
+            </label>
+            <button type="button" class="tbl putih kecil" style="margin-left:auto"
+              onclick="tambahHonor()">+ Baris</button>
+          </div>
+          <div class="tabel-bungkus area-tabel">
+            <table class="tabel compact" id="tabel-honor">
+              <thead><tr><th>Nama</th><th>Jabatan</th>
+                <th style="width:60px">Vol</th><th style="width:70px">Satuan</th>
+                <th style="width:110px">Bruto</th><th style="width:110px">Potongan</th>
+                <th style="width:110px" class="n">Neto</th><th style="width:40px"></th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div data-panel="validasi" id="t-validasi" style="display:none;margin-top:14px"></div>
+      </div>
+
+      <div class="form-samping">
+        <div class="ringkasan-form">
+          <div class="item"><span id="r-dpp-label">DPP</span><span id="r-dpp">Rp 0</span></div>
+          <div class="item" data-jenis="belanja"><span>PPN</span><span id="r-ppn">Rp 0</span></div>
+          <div class="item" data-jenis="belanja"><span>PPh</span><span id="r-potong" style="color:var(--merah)">Rp 0</span></div>
+          <div class="item utama"><span id="r-keluar-label">Uang keluar</span><span id="r-keluar">Rp 0</span></div>
+          <div class="item" data-jenis="belanja"><span>Realisasi belanja</span><span id="r-real">Rp 0</span></div>
+          <div class="item" data-jenis="belanja"><span>Faktur</span><span id="r-faktur">Rp 0</span></div>
+          <div class="item" data-jenis="belanja"><span>Honor neto</span><span id="r-honor">Rp 0</span></div>
+          <div class="pagu-info" id="r-pagu">Pilih rekening, tahap, dan sumber dana.</div>
+        </div>
+        <div data-jenis="belanja">
+          <div class="judul-bagian" style="margin-top:0">Kelengkapan SPJ</div>
+          <div style="display:grid;gap:8px;font-size:13px">
+            ${[["t-kuitansi", "kuitansi", "Kuitansi"], ["t-faktur-c", "faktur", "Faktur / nota"],
+               ["t-st-c", "surat_tugas", "Surat Tugas"], ["t-sk-c", "sk", "SK Panitia"], ["t-honor-c", "honor", "Daftar honor"], ["t-foto", "foto", "Foto dokumentasi"]]
+              .map(([i, k, l]) => `<label class="cek-baris"><input type="checkbox" id="${i}"
+                ${t[k] ? "checked" : ""}> ${l}</label>`).join("")}
+          </div>
         </div>
       </div>
     </div>`;
@@ -573,6 +1008,11 @@ async function formTransaksi(id) {
       if (!d.uraian.trim()) throw new Error("Uraian wajib diisi.");
       if (!(d.nilai > 0)) throw new Error("Nilai harus lebih besar dari 0.");
       if (d.ke === "Belanja" && !d.kode) throw new Error("Pilih kode rekening untuk belanja.");
+      if (d.ke === "Belanja" && !d.rekanan_id) {
+        throw new Error("Pilih rekanan dari daftar, atau klik “+ Baru” untuk menambah toko.");
+      }
+      if (d.ke === "Pajak" && !d.jenis_pajak) throw new Error("Pilih jenis pajak yang disetor.");
+      if (d.ke === "Pajak" && !d.no_sspd) throw new Error("Nomor SSPD/NTPN wajib diisi.");
       await simpanTransaksi(d, id);
       toast(id ? "Transaksi diperbarui." : "Transaksi disimpan.");
     },
@@ -580,8 +1020,15 @@ async function formTransaksi(id) {
 
   // isi item faktur & honor
   (t.faktur_item || []).forEach((i) => tambahItemFaktur(i));
+  (t.surat_tugas_penerima || []).forEach((s) => tambahST(s));
+  (t.sk_panitia?.[0]?.anggota || []).forEach((a) => tambahSK(a));
   (t.honor_penerima || []).forEach((h) => tambahHonor(h));
   if (!t.faktur_item?.length) tambahItemFaktur();
+  if (!t.surat_tugas_penerima?.length && t.no_surat_tugas) {
+    if (t.penerima) tambahST({ nama: t.penerima });
+    else tambahST();
+  }
+  if (!t.sk_panitia?.[0]?.anggota?.length && t.sk) tambahSK();
   if (!t.honor_penerima?.length) tambahHonor();
 
   // pilihan potongan pajak honor: tebak dari jenis pajak yang tersimpan
@@ -598,53 +1045,391 @@ async function formTransaksi(id) {
   if (selPajakHonor.value && selPajakHonor.value !== "manual") hitungHonor();
   selPajakHonor.addEventListener("change", terapkanTarifHonor);
 
-  const perbarui = () => {
-    const ke = el("t-ke").value;
-    const dari = el("t-dari").value;
-    const arah = el("t-arah").value;
-    el("baris-rekening").style.display = ke === "Belanja" ? "" : "none";
-    el("t-potongan").disabled = !["Potong", "Pungut"].includes(arah);
-    el("kotak-faktur").style.display = el("t-faktur").checked ? "" : "none";
-    el("kotak-honor").style.display = el("t-honor").checked ? "" : "none";
-
-    const nilai = Number(el("t-nilai").value) || 0;
-    const pot = Number(el("t-potongan").value) || 0;
-    el("t-nilai-ket").textContent =
-      pot > 0 ? `Diterima bersih ${rp(nilai - pot)}; realisasi tetap ${rp(nilai)}.` : "";
-    if (ke === "Pajak" && !el("t-arah").dataset.disentuh) el("t-arah").value = "Setor";
-    if (dari === "Pemerintah" && !["Bank", "Kas"].includes(ke)) {
-      el("t-ke").value = "Bank";
-    }
-    perbaruiPagu();
-    jadwalkanValidasi();
-  };
-  ["t-ke", "t-dari", "t-arah", "t-kode", "t-tahap", "t-sumber", "t-nilai", "t-potongan",
-    "t-faktur", "t-honor", "t-uraian", "t-tanggal", "t-no", "t-jenis", "t-penerima", "t-sspd"]
-    .forEach((i) => {
-      const e = el(i);
-      if (!e) return;
-      e.addEventListener("input", () => {
-        if (i === "t-arah" || i === "t-jenis") e.dataset.disentuh = "1";
-        if (i === "t-arah" && !["Potong", "Pungut"].includes(e.value)) el("t-potongan").value = "";
-        if (i === "t-honor") hitungHonor();
-        perbarui();
-      });
-      e.addEventListener("change", () => {
-        if (i === "t-ke" && baru && !el("t-no").dataset.manual) nomorOtomatis();
-        perbarui();
-      });
+  // event dasar
+  ["t-tanggal", "t-no", "t-uraian", "t-rincian", "t-nilai", "t-ppn", "t-potongan",
+    "t-jenis", "t-jenis-setor", "t-sspd-setor", "t-masa", "t-uraian-setor",
+    "t-no-faktur", "t-penerima", "t-catatan", "t-catatan-pajak"].forEach((i) => {
+    const e = el(i);
+    if (!e) return;
+    e.addEventListener("input", () => {
+      if (i === "t-ppn" || i === "t-potongan") {
+        e.dataset.manual = "1";
+        delete e.dataset.auto;
+      }
+      if (i === "t-no") e.dataset.manual = "1";
+      perbaruiRingkasan();
+      jadwalkanValidasi();
     });
-  el("t-no").addEventListener("input", () => { el("t-no").dataset.manual = "1"; });
-  ["t-tahap", "t-sumber"].forEach((i) => el(i)?.addEventListener("change", perbaruiOpsiRekening));
+    e.addEventListener("change", () => {
+      if (i === "t-nilai") perbaruiSaranPajak();
+      perbaruiRingkasan();
+      jadwalkanValidasi();
+    });
+  });
+
+  document.querySelectorAll('input[name="t-bayar"]').forEach((r) =>
+    r.addEventListener("change", () => { perbaruiFormTransaksi(); jadwalkanValidasi(); }));
+  ["t-dari-mutasi", "t-ke-mutasi"].forEach((i) => el(i)?.addEventListener("change", () => {
+    if (!el("t-no")?.dataset.manual) nomorOtomatis();
+    perbaruiFormTransaksi();
+  }));
+  ["t-tahap", "t-sumber"].forEach((i) => el(i)?.addEventListener("change", () => {
+    perbaruiOpsiRekening();
+    perbaruiPagu();
+    perbaruiRingkasan();
+    jadwalkanValidasi();
+  }));
+  el("t-kode")?.addEventListener("change", () => {
+    perbaruiPagu();
+    perbaruiRingkasan();
+    jadwalkanValidasi();
+  });
+  el("t-rekanan")?.addEventListener("input", () => {
+    perbaruiRekanan();
+    jadwalkanValidasi();
+  });
+  el("t-rekanan")?.addEventListener("change", () => {
+    perbaruiRekanan();
+    perbaruiSaranPajak();
+    jadwalkanValidasi();
+  });
+  ["t-kuitansi", "t-faktur-c", "t-st-c", "t-sk-c", "t-honor-c", "t-foto"].forEach((i) =>
+    el(i)?.addEventListener("change", perbaruiRingkasan));
+  el("t-sk-c")?.addEventListener("change", (e) => toggleSK(e.target.checked));
+
   if (baru) nomorOtomatis();
-  perbarui();
+  perbaruiRekanan();
+  perbaruiFormTransaksi();
+  perbaruiSaranPajak();
+}
+
+function gantiJenisTransaksi(jenis) {
+  if (!JENIS_TRX[jenis]) return;
+  formJenis = jenis;
+  document.querySelectorAll("#t-jenis-trx button").forEach((b) =>
+    b.classList.toggle("aktif", b.dataset.jenis === jenis));
+  if (jenis !== "mutasi") {
+    const bayar = document.querySelector('input[name="t-bayar"]:checked');
+    if (bayar) bayar.checked = true;
+  }
+  if (!el("t-no")?.dataset.manual) nomorOtomatis();
+  perbaruiFormTransaksi();
+  perbaruiSaranPajak();
+  jadwalkanValidasi();
+}
+
+function perbaruiFormTransaksi() {
+  document.querySelectorAll("[data-jenis]").forEach((e) => {
+    const daftar = String(e.dataset.jenis || "").split(/\s+/);
+    e.style.display = daftar.includes(formJenis) ? "" : "none";
+  });
+  if (formJenis !== "belanja" && ["faktur", "honor"].includes(formTab)) formTab = "validasi";
+  gantiTabTransaksi(formTab);
+  const labelNilai = el("t-nilai-label");
+  if (labelNilai) {
+    labelNilai.innerHTML = formJenis === "belanja"
+      ? 'Nilai / DPP <i class="wajib">*</i>'
+      : 'Jumlah uang <i class="wajib">*</i>';
+  }
+  const labelBayar = el("t-bayar-label");
+  if (labelBayar) {
+    labelBayar.textContent = formJenis === "terima" ? "Masuk ke"
+      : formJenis === "pajak" ? "Dibayar dari" : "Cara bayar";
+  }
+  const ketBayar = el("t-bayar-ket");
+  if (ketBayar) {
+    ketBayar.textContent = formJenis === "terima"
+      ? "Pilih rekening yang menerima dana."
+      : formJenis === "belanja"
+        ? "Tunai mengurangi kas; transfer mengurangi saldo bank."
+        : formJenis === "pajak" ? "Sumber dana yang dipakai untuk menyetor." : "";
+  }
+  perbaruiRingkasan();
+  perbaruiPagu();
+  jadwalkanValidasi();
+}
+
+function perbaruiRingkasan() {
+  const nilai = Number(el("t-nilai")?.value) || 0;
+  const ppn = formJenis === "belanja" ? (Number(el("t-ppn")?.value) || 0) : 0;
+  const pot = formJenis === "belanja" ? (Number(el("t-potongan")?.value) || 0) : 0;
+  const total = nilai + ppn;
+  const keluar = formJenis === "belanja" ? Math.max(0, total - pot) : nilai;
+  const real = formJenis === "belanja" ? total : 0;
+  const set = (id, val) => { if (el(id)) el(id).textContent = rp(val); };
+  set("r-dpp", nilai);
+  set("r-ppn", ppn);
+  set("r-potong", pot);
+  set("r-keluar", keluar);
+  set("r-real", real);
+  if (el("r-dpp-label")) {
+    el("r-dpp-label").textContent = formJenis === "belanja" ? "DPP (sebelum PPN)" : "Jumlah";
+  }
+  if (el("r-keluar-label")) {
+    el("r-keluar-label").textContent = {
+      terima: "Dana masuk", belanja: "Uang keluar", mutasi: "Dipindahkan", pajak: "Disetor",
+    }[formJenis] || "Jumlah";
+  }
+  const ket = el("t-nilai-ket");
+  if (ket) {
+    ket.textContent = formJenis === "belanja"
+      ? `DPP ${rp(nilai)}${ppn ? ` + PPN ${rp(ppn)}` : ""}${pot ? ` − PPh ${rp(pot)}` : ""} = dibayar ${rp(keluar)}.`
+      : "";
+  }
+  let faktur = 0;
+  document.querySelectorAll("#tabel-faktur tbody tr").forEach((tr) => {
+    faktur += (Number(tr.querySelector(".fi-qty").value) || 0) *
+      (Number(tr.querySelector(".fi-harga").value) || 0);
+  });
+  let honor = 0;
+  document.querySelectorAll("#tabel-honor tbody tr").forEach((tr) => {
+    honor += (Number(tr.querySelector(".hp-bruto").value) || 0) -
+      (Number(tr.querySelector(".hp-potongan").value) || 0);
+  });
+  set("r-faktur", faktur);
+  set("r-honor", honor);
+}
+
+function perbaruiRekanan() {
+  const inp = el("t-rekanan");
+  if (!inp) return;
+  const r = cariRekanan(inp.value);
+  if (el("t-rekanan-id")) el("t-rekanan-id").value = r ? r.id : "";
+  const info = el("t-rekanan-info");
+  if (!info) return;
+  if (r) {
+    const bagian = [
+      r.nama_jenis || r.jenis,
+      r.alamat,
+      r.telepon ? `Tel. ${r.telepon}` : "",
+      r.npwp ? `NPWP ${r.npwp}` : "",
+      r.pkp ? "PKP" : "Non-PKP",
+    ].filter(Boolean);
+    info.innerHTML = `<span class="${r.pkp ? "teks-pkp" : ""}">${esc(bagian.join(" · "))}</span>`;
+  } else {
+    info.textContent = inp.value.trim()
+      ? "Rekanan baru. Klik “+ Baru” untuk menyimpan nama dan alamatnya."
+      : "Ketik nama toko, lalu pilih dari daftar.";
+  }
+}
+
+function toggleRekananBaru(tampil) {
+  const panel = el("panel-rekanan-baru");
+  if (!panel) return;
+  const buka = tampil === undefined ? panel.classList.contains("sembunyi") : Boolean(tampil);
+  panel.classList.toggle("sembunyi", !buka);
+  if (buka) {
+    if (el("r-nama")) el("r-nama").value = el("t-rekanan")?.value.trim() || "";
+    el("r-nama")?.focus();
+  }
+}
+
+async function simpanRekananBaru() {
+  const d = {
+    nama: el("r-nama")?.value.trim() || "",
+    jenis: el("r-jenis")?.value || "toko",
+    alamat: el("r-alamat")?.value.trim() || "",
+    telepon: el("r-telepon")?.value.trim() || "",
+    npwp: el("r-npwp")?.value.trim() || "",
+    pkp: el("r-pkp")?.checked ? 1 : 0,
+  };
+  if (!d.nama) { toast("Nama rekanan wajib diisi.", true); return; }
+  try {
+    const hasil = await api("/rekanan", { method: "POST", body: JSON.stringify(d) });
+    const r = hasil.rekanan;
+    if (!S.rekanan) S.rekanan = [];
+    if (!S.rekanan.some((x) => x.id === r.id)) S.rekanan.push(r);
+    if (el("t-rekanan")) el("t-rekanan").value = r.nama;
+    if (el("t-rekanan-id")) el("t-rekanan-id").value = r.id;
+    toggleRekananBaru(false);
+    perbaruiRekanan();
+    perbaruiSaranPajak();
+    jadwalkanValidasi();
+    toast(`Rekanan “${r.nama}” ditambahkan.`);
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+function perbaruiSaranPajak() {
+  if (formJenis !== "belanja") return;
+  const nilai = Number(el("t-nilai")?.value) || 0;
+  const ppnEl = el("t-ppn");
+  const potEl = el("t-potongan");
+  const box = el("t-saran-pajak");
+  if (!ppnEl || !potEl || !box) return;
+  const r = cariRekanan(el("t-rekanan")?.value);
+
+  // isi otomatis hanya bila kolom masih kosong dan belum disentuh pengguna
+  if (r && r.pkp && nilai > 0 && !ppnEl.value && !ppnEl.dataset.manual) {
+    ppnEl.value = Math.round(nilai * 0.11);
+    ppnEl.dataset.auto = "1";
+  }
+  if (r && r.jenis === "toko" && nilai > 2000000 && !potEl.value && !potEl.dataset.manual) {
+    potEl.value = Math.round(nilai * 0.015);
+    potEl.dataset.auto = "1";
+    const jEl = el("t-jenis");
+    if (jEl && !jEl.value.trim()) {
+      jEl.value = "PPh 22";
+      jEl.dataset.auto = "1";
+    }
+  }
+  if (nilai <= 2000000 && potEl.dataset.auto === "1") {
+    potEl.value = "";
+    delete potEl.dataset.auto;
+    const jEl = el("t-jenis");
+    if (jEl && jEl.dataset.auto === "1" && jEl.value === "PPh 22") {
+      jEl.value = "";
+      delete jEl.dataset.auto;
+    }
+  }
+  if (r && !r.pkp && ppnEl.dataset.auto === "1") {
+    ppnEl.value = "";
+    delete ppnEl.dataset.auto;
+  }
+
+  const ppn = Number(ppnEl.value) || 0;
+  const pot = Number(potEl.value) || 0;
+  const saran = [];
+  if (nilai > 2000000 && !pot) {
+    saran.push(`Nilai di atas Rp2 juta. Bila pembelian barang, PPh 22 1,5% = ${rp(Math.round(nilai * 0.015))}.`);
+  }
+  if (r && r.pkp && !ppn) {
+    saran.push(`Rekanan PKP: PPN 11% = ${rp(Math.round(nilai * 0.11))} belum diisi.`);
+  }
+  if (!r) {
+    saran.push("Pilih rekanan agar status PKP dan saran pajak dapat diperiksa.");
+  }
+  if (ppn && r && !r.pkp) {
+    saran.push("PPN diisi, tetapi rekanan belum ditandai PKP. Periksa faktur pajaknya.");
+  }
+  const tombol = `
+    <div class="aksi-pajak">
+      <button type="button" class="tbl putih kecil" onclick="terapkanPajak('ppn')">Hitung PPN 11%</button>
+      <button type="button" class="tbl putih kecil" onclick="terapkanPajak('pph')">Hitung PPh 22 1,5%</button>
+      <button type="button" class="tautan" onclick="kosongkanPajak()">Kosongkan</button>
+    </div>`;
+  box.innerHTML = saran.length
+    ? saran.map((s) => `<div class="peringatan warning">⚠ ${esc(s)}</div>`).join("") + tombol
+    : `<div class="peringatan info">✓ Pajak terisi. PPN ${rp(ppn)} ditambahkan; PPh ${rp(pot)} dipotong.</div>` + tombol;
+  perbaruiRingkasan();
+}
+
+function terapkanPajak(jenis) {
+  const nilai = Number(el("t-nilai")?.value) || 0;
+  if (jenis === "ppn") {
+    if (el("t-ppn")) {
+      el("t-ppn").value = Math.round(nilai * 0.11);
+      el("t-ppn").dataset.manual = "1";
+      delete el("t-ppn").dataset.auto;
+    }
+  } else {
+    if (el("t-potongan")) {
+      el("t-potongan").value = Math.round(nilai * 0.015);
+      el("t-potongan").dataset.manual = "1";
+      delete el("t-potongan").dataset.auto;
+    }
+    if (el("t-jenis") && !el("t-jenis").value.trim()) el("t-jenis").value = "PPh 22";
+  }
+  perbaruiSaranPajak();
+  jadwalkanValidasi();
+}
+
+function kosongkanPajak() {
+  ["t-ppn", "t-potongan"].forEach((i) => {
+    const e = el(i);
+    if (e) {
+      e.value = "";
+      e.dataset.manual = "1";
+      delete e.dataset.auto;
+    }
+  });
+  perbaruiSaranPajak();
+  jadwalkanValidasi();
 }
 
 function gantiTabTransaksi(nama) {
+  formTab = nama;
   document.querySelectorAll(".tab-form button").forEach(b => b.classList.toggle("aktif", b.dataset.tab === nama));
-  document.querySelectorAll("[data-panel]").forEach(p => p.style.display = p.dataset.panel === nama ? "" : "none");
+  document.querySelectorAll("[data-panel]").forEach((p) => {
+    const tampil = p.dataset.panel === nama
+      && (formJenis === "belanja" || p.dataset.panel === "validasi");
+    p.style.display = tampil ? "" : "none";
+  });
 }
-  const ke = el("t-ke")?.value || "Belanja";
+
+function keRomawi(n) {
+  const r = ["","I","II","III","IV","V","VI","VII","VIII","IX","X","XI","XII"];
+  return r[n] || "";
+}
+
+function toggleST(checked) {
+  const no = el("t-no-st");
+  const tgl = el("t-tgl-st");
+  const panel = el("panel-st");
+  if (checked) {
+    if (tgl && !tgl.value) tgl.value = el("t-tanggal")?.value || new Date().toISOString().slice(0,10);
+    panel.classList.remove("sembunyi");
+    updateST();
+    if (!el("tabel-st").querySelector("tbody tr")) tambahST();
+  } else {
+    if (no) no.value = "";
+    if (tgl) tgl.value = "";
+    panel.classList.add("sembunyi");
+  }
+}
+
+function toggleSK(checked) {
+  const panel = el("panel-sk");
+  if (checked) {
+    panel.classList.remove("sembunyi");
+    if (!el("tabel-sk").querySelector("tbody tr")) tambahSK();
+  } else {
+    panel.classList.add("sembunyi");
+  }
+}
+
+function tambahSK(x = {}) {
+  const tb = document.querySelector("#tabel-sk tbody");
+  if (!tb) return;
+  const tr = document.createElement("tr");
+  tr.innerHTML = `
+    <td><input type="text" class="sk-nama" value="${esc(x.nama || "")}"></td>
+    <td><input type="text" class="sk-jabatan" value="${esc(x.jabatan || "")}"></td>
+    <td><input type="text" class="sk-seksi" value="${esc(x.seksi || "")}"></td>
+    <td class="c"><button type="button" class="tautan hapus" onclick="this.closest('tr').remove()">✕</button></td>`;
+  tb.appendChild(tr);
+}
+
+function tambahST(x = {}) {
+  const tb = document.querySelector("#tabel-st tbody");
+  if (!tb) return;
+  const tr = document.createElement("tr");
+  tr.innerHTML = `
+    <td><input type="text" class="st-nama" value="${esc(x.nama || "")}" placeholder="Nama lengkap"></td>
+    <td><input type="text" class="st-nip" value="${esc(x.nip || "")}" placeholder="NIP"></td>
+    <td><input type="text" class="st-jabatan" value="${esc(x.jabatan || "")}" placeholder="Jabatan"></td>
+    <td class="c"><button type="button" class="tautan hapus" onclick="this.closest('tr').remove()">✕</button></td>`;
+  tb.appendChild(tr);
+}
+
+function updateST() {
+  const no = el("t-no-st");
+  const tglVal = el("t-tgl-st")?.value;
+  if (el("t-st-perlu")?.checked && tglVal) {
+    const d = new Date(tglVal);
+    const bln = keRomawi(d.getMonth() + 1);
+    const thn = d.getFullYear();
+    // Format: "Nomor/PIS-MSU/ST/Bulan/Tahun" - Nomor bisa diisi manual nanti atau placeholder
+    const current = no.value;
+    const parts = current.split("/");
+    const prefix = (parts.length > 1 && parts[0] !== "Otomatis") ? parts[0] : "___";
+    no.value = `${prefix}/PIS-MSU/ST/${bln}/${thn}`;
+    no.readOnly = false; // biar bisa ganti nomornya
+  }
+}
+function nomorOtomatis() {
+  const ke = keDariJenis(formJenis);
   api("/nomor?ke=" + encodeURIComponent(ke)).then((d) => {
     if (el("t-no")) el("t-no").value = d.no_bukti;
   }).catch(() => {});
@@ -663,7 +1448,7 @@ function perbaruiPagu() {
   if (!kotak) return;
   if (!kode || !tahap) { kotak.textContent = "Pagu dan sisa akan tampil setelah rekening dipilih."; return; }
   const pagu = nilaiPagu(kode, tahap, sumber);
-  const pakai = S.trx.filter((t) => t.ke === "Belanja" && t.kode === kode &&
+  const pakai = S.trx.filter((t) => t.id !== formEditId && t.ke === "Belanja" && t.kode === kode &&
     t.tahap_id == tahap && (!sumber || t.sumber_id == sumber)).reduce((a, t) => a + t.realisasi, 0);
   const sisa = pagu - pakai;
   kotak.innerHTML = `Pagu ${rp(pagu)} · terpakai ${rp(pakai)} ·
@@ -685,12 +1470,29 @@ function jadwalkanValidasi() {
 
 function ambilFormTransaksi() {
   const n = (id) => Number(el(id)?.value) || 0;
+  const v = (id) => (el(id)?.value || "").trim();
   const itemFaktur = [...document.querySelectorAll("#tabel-faktur tbody tr")].map((tr) => ({
     nama: tr.querySelector(".fi-nama").value.trim(),
     qty: Number(tr.querySelector(".fi-qty").value) || 0,
     satuan: tr.querySelector(".fi-satuan").value.trim(),
     harga: Number(tr.querySelector(".fi-harga").value) || 0,
+    is_aset: tr.querySelector(".fi-aset")?.checked ? 1 : 0,
   })).filter((x) => x.nama);
+  const suratTugas = [...document.querySelectorAll("#tabel-st tbody tr")].map((tr) => ({
+    nama: tr.querySelector(".st-nama").value.trim(),
+    nip: tr.querySelector(".st-nip").value.trim(),
+    jabatan: tr.querySelector(".st-jabatan").value.trim(),
+  })).filter((x) => x.nama);
+  const skPanitia = [{
+    nomor: v("sk-nomor"),
+    tanggal: v("sk-tanggal"),
+    tentang: v("sk-tentang"),
+    anggota: [...document.querySelectorAll("#tabel-sk tbody tr")].map((tr) => ({
+      nama: tr.querySelector(".sk-nama").value.trim(),
+      jabatan: tr.querySelector(".sk-jabatan").value.trim(),
+      seksi: tr.querySelector(".sk-seksi").value.trim(),
+    })).filter((x) => x.nama),
+  }];
   const honor = [...document.querySelectorAll("#tabel-honor tbody tr")].map((tr) => ({
     nama: tr.querySelector(".hp-nama").value.trim(),
     jabatan: tr.querySelector(".hp-jabatan").value.trim(),
@@ -699,33 +1501,61 @@ function ambilFormTransaksi() {
     bruto: Number(tr.querySelector(".hp-bruto").value) || 0,
     potongan: Number(tr.querySelector(".hp-potongan").value) || 0,
   })).filter((x) => x.nama);
+
+  const bayar = document.querySelector('input[name="t-bayar"]:checked')?.value || "Kas";
+  let dari = "Kas";
+  let ke = "Belanja";
+  if (formJenis === "terima") { dari = "Pemerintah"; ke = bayar; }
+  else if (formJenis === "belanja") { dari = bayar; ke = "Belanja"; }
+  else if (formJenis === "pajak") { dari = bayar; ke = "Pajak"; }
+  else { dari = v("t-dari-mutasi") || "Kas"; ke = v("t-ke-mutasi") || "Bank"; }
+
+  const belanja = formJenis === "belanja";
+  const ppn = belanja ? n("t-ppn") : 0;
+  const potongan = belanja ? n("t-potongan") : 0;
+  let uraian = v("t-uraian");
+  if (formJenis === "pajak" && !uraian) uraian = v("t-uraian-setor");
+  const catatan = [v("t-catatan"), belanja ? v("t-catatan-pajak") : ""]
+    .filter(Boolean).join(" — ");
+
   return {
-    tanggal: el("t-tanggal").value,
-    no_bukti: el("t-no").value.trim(),
-    uraian: el("t-uraian").value.trim(),
-    rincian: el("t-rincian").value.trim(),
-    dari: el("t-dari").value,
-    ke: el("t-ke").value,
+    tanggal: v("t-tanggal"),
+    no_bukti: v("t-no"),
+    uraian,
+    rincian: v("t-rincian"),
+    dari,
+    ke,
     nilai: n("t-nilai"),
-    potongan: n("t-potongan"),
-    jenis_pajak: el("t-jenis").value.trim(),
-    arah_pajak: el("t-arah").value,
-    no_sspd: el("t-sspd").value.trim(),
-    kode: el("t-kode").value,
-    tahap_id: el("t-tahap").value || null,
-    sumber_id: el("t-sumber").value || null,
-    penerima: el("t-penerima").value.trim(),
-    penyedia: el("t-penyedia").value.trim(),
-    toko_alamat: el("t-alamat-toko").value.trim(),
-    toko_telp: el("t-telp-toko").value.trim(),
-    no_faktur: el("t-no-faktur").value.trim(),
-    catatan: el("t-catatan").value.trim(),
-    kuitansi: el("t-kuitansi").checked ? 1 : 0,
-    faktur: el("t-faktur").checked ? 1 : 0,
-    honor: el("t-honor").checked ? 1 : 0,
-    foto: el("t-foto").checked ? 1 : 0,
-    faktur_item: itemFaktur,
-    honor_penerima: honor,
+    ppn,
+    potongan,
+    jenis_pajak: formJenis === "pajak" ? v("t-jenis-setor") : v("t-jenis"),
+    arah_pajak: potongan > 0 ? "Potong" : ppn > 0 ? "Pungut" : formJenis === "pajak" ? "Setor" : "",
+    no_sspd: formJenis === "pajak" ? v("t-sspd-setor") : "",
+    kode: belanja ? v("t-kode") : "",
+    tahap_id: ["terima", "belanja"].includes(formJenis) ? (v("t-tahap") || null) : null,
+    sumber_id: ["terima", "belanja"].includes(formJenis) ? (v("t-sumber") || null) : null,
+    penerima: v("t-penerima"),
+    penyedia: belanja ? v("t-rekanan") : "",
+    rekanan_id: belanja ? (v("t-rekanan-id") || null) : null,
+    toko_alamat: "",
+    toko_telp: "",
+    no_faktur: belanja ? v("t-no-faktur") : "",
+    no_surat_tugas: belanja ? v("t-no-st") : "",
+    tgl_surat_tugas: belanja ? v("t-tgl-st") : "",
+    st_keperluan: belanja ? v("t-st-keperluan") : "",
+    st_hari: belanja ? v("t-st-hari") : "",
+    st_tempat: belanja ? v("t-st-tempat") : "",
+    catatan,
+    kuitansi: belanja && el("t-kuitansi")?.checked ? 1 : 0,
+    faktur: belanja && el("t-faktur-c")?.checked ? 1 : 0,
+    surat_tugas: belanja && el("t-st-c")?.checked ? 1 : 0,
+    sk: belanja && el("t-sk-c")?.checked ? 1 : 0,
+    honor: belanja && el("t-honor-c")?.checked ? 1 : 0,
+    foto: belanja && el("t-foto")?.checked ? 1 : 0,
+    faktur_item: belanja ? itemFaktur : [],
+    surat_tugas_penerima: belanja ? suratTugas : [],
+    sk_panitia: belanja ? skPanitia : [],
+    honor_penerima: belanja ? honor : [],
   };
 }
 
@@ -738,6 +1568,8 @@ function tambahItemFaktur(x = {}) {
     <td><input type="number" class="fi-qty" min="0" step="1" value="${x.qty ?? 1}"></td>
     <td><input type="text" class="fi-satuan" value="${esc(x.satuan || "Pcs")}"></td>
     <td><input type="number" class="fi-harga" min="0" step="1" value="${x.harga ?? ""}"></td>
+    <td class="c"><label style="display:flex; align-items:center; justify-content:center; gap:4px">
+      <input type="checkbox" class="fi-aset" ${x.is_aset ? "checked" : ""}> Aset</label></td>
     <td class="n fi-total">0</td>
     <td class="c"><button type="button" class="tautan hapus" onclick="this.closest('tr').remove(); hitungFaktur()">✕</button></td>`;
   tb.appendChild(tr);
@@ -756,8 +1588,12 @@ function hitungFaktur() {
   const t = el("total-faktur");
   if (t) t.textContent = num(total);
   const nilaiEl = el("t-nilai");
-  if (t && nilaiEl && total > 0 && !Number(nilaiEl.value)) nilaiEl.value = total;
+  if (t && nilaiEl && total > 0 && !Number(nilaiEl.value)) {
+    nilaiEl.value = total;
+    if (typeof perbaruiSaranPajak === "function") perbaruiSaranPajak();
+  }
   perbaruiPagu();
+  if (typeof perbaruiRingkasan === "function") perbaruiRingkasan();
 }
 
 function tambahHonor(x = {}) {
@@ -791,28 +1627,21 @@ function hitungHonor() {
     totalPot += p;
     tr.querySelector(".hp-neto").textContent = num(b - p);
   });
-  if (tarif && el("t-honor")?.checked) {
-    if (el("t-potongan")) el("t-potongan").value = totalPot || "";
-    if (el("t-jenis") && !el("t-jenis").value.trim()) el("t-jenis").value = tarif.nama;
-    if (el("t-arah") && !["Potong", "Pungut"].includes(el("t-arah").value)) {
-      el("t-arah").value = "Potong";
-      el("t-arah").dataset.disentuh = "1";
+  if (tarif && totalPot > 0) {
+    if (el("t-potongan")) {
+      el("t-potongan").value = totalPot;
+      el("t-potongan").dataset.manual = "1";
+      delete el("t-potongan").dataset.auto;
     }
+    if (el("t-jenis") && !el("t-jenis").value.trim()) el("t-jenis").value = tarif.nama;
   }
-  const nilai = Number(el("t-nilai")?.value) || 0;
-  if (el("t-nilai-ket")) {
-    el("t-nilai-ket").textContent = totalPot > 0
-      ? `Diterima bersih ${rp(nilai - totalPot)}; realisasi tetap ${rp(nilai)}.` : "";
-  }
+  if (typeof perbaruiRingkasan === "function") perbaruiRingkasan();
 }
 
 function terapkanTarifHonor() {
   const kunci = el("t-honor-pajak")?.value || "";
   const tarif = TARIF_HONOR[kunci];
-  if (kunci && el("t-honor")) {
-    el("t-honor").checked = true;
-    if (el("kotak-honor")) el("kotak-honor").style.display = "";
-  }
+  if (kunci && el("t-honor-c")) el("t-honor-c").checked = true;
   if (!kunci) {
     document.querySelectorAll("#tabel-honor tbody tr").forEach((tr) => {
       tr.querySelector(".hp-potongan").value = "";
@@ -822,15 +1651,10 @@ function terapkanTarifHonor() {
     if (el("t-jenis") && namaTarif.includes(el("t-jenis").value.trim())) {
       el("t-jenis").value = "";
     }
-    if (el("t-arah") && el("t-arah").value === "Potong") el("t-arah").value = "";
   } else if (kunci !== "manual") {
     if (el("t-jenis")) {
       el("t-jenis").value = tarif.nama;
-      el("t-jenis").dataset.disentuh = "1";
-    }
-    if (el("t-arah")) {
-      el("t-arah").value = "Potong";
-      el("t-arah").dataset.disentuh = "1";
+      el("t-jenis").dataset.manual = "1";
     }
   }
   hitungHonor();
@@ -873,28 +1697,29 @@ async function viewAnggaran() {
   }).join("");
 
   const panelSisa = `
-    <div class="kartu" style="margin-bottom:16px">
-      <div class="kepala"><h2>Sisa Anggaran per Tahap</h2></div>
-      <div class="badan tanpa">
-        ${S.rekapTahap.some((t) => t.sisa > 0.5)
-          ? `<div class="peringatan warning" style="margin:12px 18px">⚠ Masih ada sisa anggaran yang belum terserap.</div>` : ""}
-        <div class="tabel-bungkus">
-          <table class="tabel">
-            <thead><tr><th>Tahap</th><th class="n">Anggaran</th><th class="n">Realisasi</th>
-              <th class="n">Sisa</th><th class="c">%</th><th style="width:130px"></th></tr></thead>
-            <tbody>${S.rekapTahap.map((t) => {
-              const urut = S.tahap.findIndex((x) => x.id === t.id);
-              const next = S.tahap[urut + 1];
-              return `<tr><td>${esc(t.nama)}</td>
-                <td class="n">${num(t.anggaran)}</td><td class="n">${num(t.realisasi)}</td>
-                <td class="n ${t.sisa < 0 ? "selisih" : ""}">${num(t.sisa)}</td>
-                <td class="c">${pct(t.persen)}</td>
-                <td class="c">${t.sisa > 0.5 && next
-                  ? `<button class="tautan" style="font-size:11px" onclick="lanjutkanSisa(${t.id}, ${next.id})">Lanjutkan →</button>` : ""}</td></tr>`;
-            }).join("")}</tbody>
-          </table>
-        </div>
-      </div>
+    <div class="kumpulan-kartu" style="margin-bottom:20px">
+      ${S.rekapTahap.map((t) => {
+        const urut = S.tahap.findIndex((x) => x.id === t.id);
+        const next = S.tahap[urut + 1];
+        const persen = Math.min(100, (t.persen || 0) * 100);
+        return `
+          <div class="kartu-kecil">
+            <div class="judul" style="display:flex; justify-content:space-between; align-items:center">
+              <span>${esc(t.nama)}</span>
+              <span class="lencana ${t.sisa > 0.5 ? 'kuning' : 'hijau'}">${pct(t.persen)}</span>
+            </div>
+            <div class="nilai" style="font-size:18px; margin-top:8px">${rp(t.anggaran)}</div>
+            <div class="ket" style="margin-top:6px; display:flex; justify-content:space-between">
+              <span>Realisasi: <b>${rp(t.realisasi)}</b></span>
+              <span class="${t.sisa < 0 ? 'selisih' : ''}">Sisa: <b>${rp(t.sisa)}</b></span>
+            </div>
+            <div class="bar" style="margin-top:10px"><span style="width:${persen}%"></span></div>
+            ${t.sisa > 0.5 && next ? `
+              <div style="margin-top:12px; pt:8px; border-top:1px dashed var(--garis); text-align:right">
+                <button class="tautan" style="font-weight:600" onclick="lanjutkanSisa(${t.id}, ${next.id})">Lanjutkan Sisa →</button>
+              </div>` : ''}
+          </div>`;
+      }).join("")}
     </div>`;
 
   el("isi").innerHTML = panelSisa + `
@@ -905,8 +1730,8 @@ async function viewAnggaran() {
           <select id="pilih-tahap-anggaran" style="width:auto">
             ${S.tahap.map((t) => `<option value="${t.id}" ${t.id == S.paguTahap ? "selected" : ""}>${esc(t.nama)}</option>`).join("")}
           </select>
-          <button class="tbl putih kecil" onclick="salinPagu()">Salin dari tahap…</button>
-          <button class="tbl kecil" id="btn-simpan-pagu" disabled>Simpan Perubahan</button>
+          <button class="tbl putih" style="padding:9px 14px; font-size:13.5px; border-radius:8px" onclick="salinPagu()">Salin dari tahap…</button>
+          <button class="tbl" style="padding:9px 14px; font-size:13.5px; border-radius:8px" id="btn-simpan-pagu" disabled>Simpan Perubahan</button>
         </div>
       </div>
       <div class="badan">
@@ -1621,13 +2446,24 @@ async function hapusAset(id) {
 }
 
 /* --------------------------------------------------------------- laporan -- */
+function sinkronLapBulan() {
+  const b = Number(el("lap-bulan")?.value) || 1;
+  const t = S.tahun || new Date().getFullYear();
+  const akhir = new Date(t, b, 0).getDate();
+  if (el("lap-dari")) el("lap-dari").value = `${t}-${String(b).padStart(2, "0")}-01`;
+  if (el("lap-sampai")) el("lap-sampai").value = `${t}-${String(b).padStart(2, "0")}-${akhir}`;
+  if (el("lap-semester")) {
+    el("lap-semester").value = b <= 6 ? "I" : "II";
+  }
+}
+
 async function viewLaporan() {
   if (!S.trx.length) S.trx = await api("/transaksi?tahun=" + S.tahun);
   const bulanAda = S.trx.length ? Math.max(...S.trx.map((t) => +t.tanggal.slice(5, 7))) : new Date().getMonth() + 1;
   const bulan = S.lapBulan || bulanAda;
   S.lapBulan = bulan;
   const akhir = new Date(S.tahun, bulan, 0).getDate();
-  const trxOpsi = [...S.trx].reverse().map((t) =>
+  const trxOpsi = [...S.trx].map((t) =>
     `<option value="${t.id}">${tgl(t.tanggal)} · ${esc(t.no_bukti)} · ${esc(t.ke)} · ${esc(t.uraian.slice(0, 38))} · ${rp(t.nilai)}</option>`).join("");
 
   const kartu = (judul, ket, tombol, ikon) => `
@@ -1656,15 +2492,15 @@ async function viewLaporan() {
       <div class="lap-hero-isi">
         <div class="lap-eyebrow">Laporan &amp; Cetak</div>
         <h1>Dokumen LPJ &amp; lampiran SPJ</h1>
-        <p>Semua format cetak tersedia di sini. Atur parameter sekali, lalu buka dokumen yang dibutuhkan.</p>
+        <p>Atur parameter sesuai dokumen yang ingin dicetak. Parameter yang tidak relevan bisa diabaikan.</p>
       </div>
       <div class="lap-hero-meta"><span>Tahun anggaran</span><strong>${S.tahun}</strong></div>
     </div>
 
     <div class="kartu lap-parameter">
       <div class="kepala">
-        <div><h2>Parameter laporan</h2>
-          <div class="ket">Berlaku untuk semua dokumen di bawah.</div></div>
+        <div><h2>Parameter Laporan</h2>
+          <div class="ket">Pilih parameter di sini, lalu klik tombol <b>Buka</b> pada laporan di bawah.</div></div>
         <div class="kanan"><button class="tbl kecil" onclick="eksporExcel()">Ekspor Excel</button></div>
       </div>
       <div class="badan">
@@ -1687,6 +2523,8 @@ async function viewLaporan() {
           <div><label>Sampai tanggal</label>
             <input type="date" id="lap-sampai" value="${S.tahun}-${String(bulan).padStart(2, "0")}-${akhir}"></div>
           <div style="flex:1;min-width:240px"><label>Transaksi (untuk kuitansi / faktur)</label>
+            <input type="text" id="lap-trx-cari" placeholder="Cari uraian atau nomor bukti..." 
+                   oninput="filterTrx(this.value)" style="margin-bottom:4px">
             <select id="lap-trx">${trxOpsi || `<option value="">belum ada transaksi</option>`}</select></div>
         </div>
         <div class="lap-panduan"><span class="lap-panduan-ikon">i</span><span>Laporan terbuka di tab baru.
@@ -1703,7 +2541,7 @@ async function viewLaporan() {
     <div class="hal-panel" data-panel="0">
     ${bagian("▦", "Buku Pembukuan", "Catatan kas, bank, pajak, dan rekapitulasi.", [
       kartu("Buku Kas Umum", "BKU bulanan dengan saldo awal, penerimaan, pengeluaran, dan posisi akhir.",
-        `<button class="tbl kecil" onclick="cetak('bku')">Buka BKU</button>`, "▤"),
+        `<button class="tbl kecil" onclick="cetak('bku')">Buka</button>`, "▤"),
       kartu("Buku Pembantu Kas Tunai", "Rincian arus uang tunai di bendahara.",
         `<button class="tbl kecil" onclick="cetak('bp-kas')">Buka</button>`, "▥"),
       kartu("Buku Pembantu Bank", "Rincian mutasi rekening bank lembaga.",
@@ -1725,6 +2563,10 @@ async function viewLaporan() {
         `<button class="tbl kecil" onclick="cetak('kuitansi',{id:el('lap-trx').value})">Cetak kuitansi</button>`, "▥"),
       kartu("Faktur / Nota Toko", "Rincian barang pada faktur untuk transaksi yang dipilih.",
         `<button class="tbl kecil" onclick="cetak('faktur',{id:el('lap-trx').value})">Cetak faktur</button>`, "▧"),
+      kartu("Surat Tugas", "Cetak surat tugas untuk transaksi yang dipilih.",
+        `<button class="tbl kecil" onclick="cetak('surat-tugas',{id:el('lap-trx').value})">Cetak ST</button>`, "▱"),
+      kartu("SK Panitia", "Cetak Surat Keputusan dan Susunan Panitia kegiatan.",
+        `<button class="tbl kecil" onclick="cetak('sk-panitia',{id:el('lap-trx').value})">Cetak SK</button>`, "▤"),
       kartu("Daftar Penerimaan Honor", "Rekap penerima honorarium beserta potongan PPh.",
         `<button class="tbl kecil" onclick="cetak('honor')">Cetak daftar honor</button>`, "≡"),
       kartu("Buku Aset / Inventaris", "Daftar barang inventaris yang dibeli dengan dana BOS.",
@@ -1775,6 +2617,16 @@ async function viewLaporan() {
   pilihLaporanTab(aktif);
 }
 
+function filterTrx(q) {
+  const sel = el("lap-trx");
+  if (!sel) return;
+  const term = String(q || "").toLowerCase().trim();
+  sel.innerHTML = [...S.trx]
+    .filter((t) => !term || [t.no_bukti, t.uraian, t.ke, t.tanggal].some((v) => String(v || "").toLowerCase().includes(term)))
+    .map((t) => `<option value="${t.id}">${tgl(t.tanggal)} · ${esc(t.no_bukti)} · ${esc(t.ke)} · ${esc(t.uraian.slice(0, 38))} · ${rp(t.nilai)}</option>`)
+    .join("") || `<option value="">tidak ditemukan</option>`;
+}
+
 function pilihLaporanTab(i) {
   S.laporanTab = Math.max(0, Math.min(2, Number(i) || 0));
   document.querySelectorAll(".hal-tab-btn").forEach((b, idx) => {
@@ -1810,7 +2662,16 @@ function cetak(jenis, tambahan = {}) {
   if (jenis === "kuitansi" && !tambahan.id && el("lap-trx")) tambahan.id = el("lap-trx").value;
   if (jenis === "faktur" && !tambahan.id && el("lap-trx")) tambahan.id = el("lap-trx").value;
   Object.entries(tambahan).forEach(([k, v]) => { if (v) p.set(k, v); });
-  window.open("/cetak/" + jenis + "?" + p.toString(), "_blank");
+  // Gunakan satu tab cetak yang sama; tutup tab lama sebelum membuka laporan lain.
+  if (S.jendelaCetak && !S.jendelaCetak.closed) {
+    S.jendelaCetak.close();
+  }
+  S.jendelaCetak = window.open(
+    "/cetak/" + jenis + "?" + p.toString(),
+    "bos_cetak",
+    "width=1100,height=800,resizable=yes,scrollbars=yes"
+  );
+  if (S.jendelaCetak) S.jendelaCetak.focus();
 }
 
 function eksporExcel() {
@@ -1945,70 +2806,111 @@ async function viewLembaga() {
         </div>
 
         <div class="hal-panel" data-panel="0">
-          <div class="form-grid" style="margin-top:16px">
-            ${f("nama", "Nama Lembaga", l.nama, "penuh")}
-            ${f("jenjang", "Jenjang (MI/MTs/MA/RA/PKPPS)", l.jenjang)}
-            ${f("npsn", "NPSN", l.npsn)}
-            ${f("nsm", "NSM", l.nsm)}
-            ${f("tahun", "Tahun Anggaran", l.tahun)}
-            ${f("tempat", "Kota / Kecamatan (tanda tangan)", l.tempat)}
-            ${f("alamat", "Alamat", l.alamat)}
-            ${f("desa", "Desa / Gampong", l.desa)}
-            ${f("kecamatan", "Kecamatan", l.kecamatan)}
-            ${f("kabupaten", "Kabupaten / Kota", l.kabupaten)}
-            ${f("provinsi", "Provinsi", l.provinsi)}
-            ${f("telepon", "Telepon", l.telepon)}
-            ${f("email", "Email", l.email)}
-            ${f("website", "Website / Blog", l.website)}
-            ${f("npwp", "NPWP", l.npwp)}
-            ${f("kepala", "Nama Kepala", l.kepala)}
-            ${f("nip_kepala", "NIP Kepala", l.nip_kepala)}
-            ${f("bendahara", "Nama Bendahara", l.bendahara)}
-            ${f("nip_bendahara", "NIP Bendahara", l.nip_bendahara)}
-            ${f("kop", "Jenis Lembaga (cadangan kop)", l.kop, "penuh")}
-          </div>
-          <div class="judul-bagian" style="margin-top:18px">Logo Kop Surat</div>
-          <div class="form-grid">
-            <label class="lapangan penuh"><span>Logo (PNG / JPG)</span>
-              <div class="dua">
-                <input type="file" id="l-logo-file" accept="image/png,image/jpeg,image/webp">
-                <button type="button" class="tbl putih kecil" style="flex:0 0 auto"
-                  onclick="hapusLogo()">Hapus logo</button>
+          <div class="grid k2" style="margin-top:16px; gap:20px">
+            <div class="kartu" style="padding:16px">
+              <div class="judul-bagian" style="margin-top:0">Profil Lembaga</div>
+              <div class="form-grid">
+                ${f("nama", "Nama Lembaga", l.nama, "penuh")}
+                ${f("npsn", "NPSN", l.npsn)}
+                ${f("nsm", "NSM", l.nsm)}
+                ${f("jenjang", "Jenjang", l.jenjang)}
+                ${f("tahun", "Tahun Anggaran", l.tahun)}
+                ${f("npwp", "NPWP Lembaga", l.npwp)}
               </div>
-              <div class="bantu">Logo disimpan sebagai cadangan; laporan saat ini
-                dicetak tanpa kop surat. Gambar otomatis diperkecil.</div>
-              <div id="l-logo-pratinjau">${l.logo
-                ? `<img src="${esc(l.logo)}" alt="Logo" style="max-height:70px;margin-top:8px">`
-                : ""}</div>
-              <input type="hidden" id="l-logo" value="${esc(l.logo || "")}">
-            </label>
+            </div>
+            <div class="kartu" style="padding:16px">
+              <div class="judul-bagian" style="margin-top:0">Alamat & Kontak</div>
+              <div class="form-grid">
+                ${f("alamat", "Alamat Jalan", l.alamat, "penuh")}
+                ${f("desa", "Desa / Kelurahan", l.desa)}
+                ${f("kecamatan", "Kecamatan", l.kecamatan)}
+                ${f("kabupaten", "Kabupaten / Kota", l.kabupaten)}
+                ${f("provinsi", "Provinsi", l.provinsi)}
+                ${f("telepon", "No. Telepon", l.telepon)}
+                ${f("email", "Alamat Email", l.email)}
+              </div>
+            </div>
+          </div>
+          
+          <div class="grid k2" style="margin-top:16px; gap:20px">
+            <div class="kartu" style="padding:16px">
+              <div class="judul-bagian" style="margin-top:0">Penandatangan Utama</div>
+              <div class="form-grid">
+                ${f("kepala", "Nama Kepala", l.kepala)}
+                ${f("nip_kepala", "NIP Kepala", l.nip_kepala)}
+                ${f("bendahara", "Nama Bendahara", l.bendahara)}
+                ${f("nip_bendahara", "NIP Bendahara", l.nip_bendahara)}
+                ${f("tempat", "Tempat Tanda Tangan", l.tempat, "penuh")}
+              </div>
+            </div>
+            <div class="kartu" style="padding:16px">
+              <div class="judul-bagian" style="margin-top:0">Logo Lembaga</div>
+              <div class="form-grid">
+                <label class="lapangan penuh"><span>Pilih File Logo (PNG/JPG)</span>
+                  <div class="dua">
+                    <input type="file" id="l-logo-file" accept="image/png,image/jpeg,image/webp">
+                    <button type="button" class="tbl putih kecil" onclick="hapusLogo()">Hapus</button>
+                  </div>
+                  <div id="l-logo-pratinjau" style="text-align:center; margin-top:12px; border:1px dashed var(--garis); padding:10px; border-radius:8px">
+                    ${l.logo ? `<img src="${esc(l.logo)}" style="max-height:80px">` : `<span class="redup">Belum ada logo</span>`}
+                  </div>
+                  <input type="hidden" id="l-logo" value="${esc(l.logo || "")}">
+                </label>
+              </div>
+            </div>
           </div>
         </div>
 
         <div class="hal-panel" data-panel="1">
-          <div class="form-grid" style="margin-top:16px">
-            ${f("bank", "Nama Bank", l.bank)}
-            ${f("no_rekening", "No. Rekening", l.no_rekening)}
-            ${f("nama_rekening", "Nama Rekening", l.nama_rekening)}
-            ${f("yayasan", "Nama Yayasan", l.yayasan)}
-            ${f("ketua_yayasan", "Ketua Yayasan", l.ketua_yayasan)}
-            ${f("ketua_komite", "Ketua Komite", l.ketua_komite)}
-            ${f("satker", "Kantor Kemenag (Satker)", l.satker)}
-            ${f("ppk", "Nama PPK", l.ppk)}
-            ${f("no_penerimaan", "No. Bukti Penerimaan Dana", l.no_penerimaan)}
-            ${f("no_sppb", "No. SPPB / Perjanjian Kerja Sama", l.no_sppb)}
-            ${f("no_surat_pengantar", "No. Surat Pengantar", l.no_surat_pengantar)}
+          <div class="grid k2" style="margin-top:16px; gap:20px">
+            <div class="kartu" style="padding:16px">
+              <div class="judul-bagian" style="margin-top:0">Data Yayasan & Komite</div>
+              <div class="form-grid">
+                ${f("yayasan", "Nama Yayasan", l.yayasan, "penuh")}
+                ${f("ketua_yayasan", "Nama Ketua Yayasan", l.ketua_yayasan)}
+                ${f("ketua_komite", "Nama Ketua Komite", l.ketua_komite)}
+              </div>
+            </div>
+            <div class="kartu" style="padding:16px">
+              <div class="judul-bagian" style="margin-top:0">Rekening Bank</div>
+              <div class="form-grid">
+                ${f("bank", "Nama Bank", l.bank)}
+                ${f("no_rekening", "Nomor Rekening", l.no_rekening)}
+                ${f("nama_rekening", "Atas Nama Rekening", l.nama_rekening, "penuh")}
+              </div>
+            </div>
+          </div>
+
+          <div class="kartu" style="margin-top:16px; padding:16px">
+            <div class="judul-bagian" style="margin-top:0">Administrasi Kemenag / Satker</div>
+            <div class="form-grid">
+              ${f("satker", "Nama Satker", l.satker)}
+              ${f("ppk", "Nama PPK", l.ppk)}
+              ${f("no_penerimaan", "No. Bukti Penerimaan", l.no_penerimaan)}
+              ${f("no_sppb", "No. Perjanjian / SPPB", l.no_sppb)}
+              ${f("no_surat_pengantar", "No. Surat Pengantar", l.no_surat_pengantar)}
+            </div>
           </div>
         </div>
 
         <div class="hal-panel" data-panel="2">
-          <div class="form-grid" style="margin-top:16px">
-            ${f("pengawas", "Nama Pengawas", l.pengawas)}
-            ${f("nip_pengawas", "NIP Pengawas", l.nip_pengawas)}
-            ${f("verifikator1", "Verifikator I", l.verifikator1)}
-            ${f("nip_verifikator1", "NIP Verifikator I", l.nip_verifikator1)}
-            ${f("verifikator2", "Verifikator II", l.verifikator2)}
-            ${f("nip_verifikator2", "NIP Verifikator II", l.nip_verifikator2)}
+          <div class="grid k2" style="margin-top:16px; gap:20px">
+            <div class="kartu" style="padding:16px">
+              <div class="judul-bagian" style="margin-top:0">Pengawas</div>
+              <div class="form-grid">
+                ${f("pengawas", "Nama Pengawas", l.pengawas)}
+                ${f("nip_pengawas", "NIP Pengawas", l.nip_pengawas)}
+              </div>
+            </div>
+            <div class="kartu" style="padding:16px">
+              <div class="judul-bagian" style="margin-top:0">Verifikator</div>
+              <div class="form-grid">
+                ${f("verifikator1", "Verifikator I", l.verifikator1)}
+                ${f("nip_verifikator1", "NIP Verifikator I", l.nip_verifikator1)}
+                ${f("verifikator2", "Verifikator II", l.verifikator2)}
+                ${f("nip_verifikator2", "NIP Verifikator II", l.nip_verifikator2)}
+              </div>
+            </div>
           </div>
         </div>
 
