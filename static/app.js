@@ -6,7 +6,7 @@ const S = {
   kategori: {}, pajak: [], rekanan: [], tahun: null, tahunTersedia: [],
   saldoAwal: null, tahunTerkunci: false,
   view: "dashboard", trx: [], pagu: [], pohon: [],
-  f: { bulan: "", tahap_id: "", q: "" },
+  f: { bulan: "", tahap_id: "", sumber_id: "", q: "" },
   paguEdit: {}, paguTahap: null,
 };
 
@@ -350,6 +350,7 @@ async function viewTransaksi() {
   const q = new URLSearchParams({ tahun: S.tahun });
   if (S.f.bulan) q.set("bulan", S.f.bulan);
   if (S.f.tahap_id) q.set("tahap_id", S.f.tahap_id);
+  if (S.f.sumber_id) q.set("sumber_id", S.f.sumber_id);
   if (S.f.q) q.set("q", S.f.q);
   const data = await api("/transaksi?" + q);
 
@@ -427,6 +428,11 @@ async function viewTransaksi() {
             <option value="">Semua tahap</option>
             ${S.tahap.map((t) => `<option value="${t.id}" ${String(S.f.tahap_id) === String(t.id) ? "selected" : ""}>${esc(t.nama)}</option>`).join("")}
           </select></div>
+        <div><label>Sumber Dana</label>
+          <select id="f-sumber">
+            <option value="">Semua sumber</option>
+            ${(S.sumber || []).map((s) => `<option value="${s.id}" ${String(S.f.sumber_id) === String(s.id) ? "selected" : ""}>${esc(s.nama)}</option>`).join("")}
+          </select></div>
         <div class="cari"><label>Cari</label>
           <input type="text" id="f-cari" placeholder="Uraian, nomor bukti, penerima, rekening…" value="${esc(S.f.q)}"></div>
         <div style="align-self:flex-end"><button class="tbl putih kecil" onclick="bersihkanSaring()" style="height:39px">Atur ulang</button></div>
@@ -450,6 +456,7 @@ async function viewTransaksi() {
   const ganti = (k, v) => { S.f[k] = v; viewTransaksi(); };
   el("f-bulan").onchange = (e) => ganti("bulan", e.target.value);
   el("f-tahap").onchange = (e) => ganti("tahap_id", e.target.value);
+  el("f-sumber").onchange = (e) => ganti("sumber_id", e.target.value);
   let tmr;
   el("f-cari").oninput = (e) => {
     clearTimeout(tmr);
@@ -458,7 +465,7 @@ async function viewTransaksi() {
 }
 
 function bersihkanSaring() {
-  S.f = { bulan: "", tahap_id: "", q: "" };
+  S.f = { bulan: "", tahap_id: "", sumber_id: "", q: "" };
   viewTransaksi();
 }
 
@@ -1096,11 +1103,13 @@ async function formTransaksi(id) {
       if (i === "t-no") e.dataset.manual = "1";
       perbaruiRingkasan();
       jadwalkanValidasi();
+      if (i === "t-nilai") perbaruiPeringatanNilai();
     });
     e.addEventListener("change", () => {
       if (i === "t-nilai") perbaruiSaranPajak();
       perbaruiRingkasan();
       jadwalkanValidasi();
+      if (i === "t-nilai") perbaruiPeringatanNilai();
     });
   });
 
@@ -1113,11 +1122,13 @@ async function formTransaksi(id) {
   ["t-tahap", "t-sumber"].forEach((i) => el(i)?.addEventListener("change", () => {
     perbaruiOpsiRekening();
     perbaruiPagu();
+    perbaruiPeringatanNilai();
     perbaruiRingkasan();
     jadwalkanValidasi();
   }));
   el("t-kode")?.addEventListener("change", () => {
     perbaruiPagu();
+    perbaruiPeringatanNilai();
     perbaruiRingkasan();
     jadwalkanValidasi();
   });
@@ -1490,6 +1501,30 @@ function perbaruiPagu() {
   const sisa = pagu - pakai;
   kotak.innerHTML = `Pagu ${rp(pagu)} · terpakai ${rp(pakai)} ·
     <b class="${sisa < 0 ? "selisih" : ""}">sisa ${rp(sisa)}</b>`;
+}
+
+function perbaruiPeringatanNilai() {
+  const kode = el("t-kode")?.value;
+  const tahap = el("t-tahap")?.value;
+  const sumber = el("t-sumber")?.value;
+  const nilai = Number(el("t-nilai")?.value) || 0;
+  const ket = el("t-nilai-ket");
+  const lbl = el("t-nilai-label");
+  if (!ket || !kode || !tahap) { ket.textContent = ""; lbl.classList.remove("peringatan"); return; }
+  const pagu = nilaiPagu(kode, tahap, sumber);
+  const pakai = S.trx.filter((t) => t.id !== formEditId && t.ke === "Belanja" && t.kode === kode &&
+    t.tahap_id == tahap && (!sumber || t.sumber_id == sumber)).reduce((a, t) => a + t.realisasi, 0);
+  const sisa = pagu - pakai - nilai;
+  if (sisa < 0) {
+    ket.innerHTML = `<span style="color:var(--merah);font-weight:700">⚠ Melebihi sisa pagu (kurang ${rp(-sisa)}).</span>`;
+    lbl.classList.add("peringatan");
+  } else if (sisa < Math.max(1, pagu * 0.2)) {
+    ket.innerHTML = `<span style="color:#b58900;font-weight:700">⚠ Hampir melebihi sisa pagu (sisa ${rp(sisa)}).</span>`;
+    lbl.classList.add("peringatan");
+  } else {
+    ket.innerHTML = `<span style="color:var(--hijau)">✓ Sisa pagu cukup (${rp(sisa)}).</span>`;
+    lbl.classList.remove("peringatan");
+  }
 }
 
 let tmrValidasi;
@@ -3194,6 +3229,17 @@ async function viewData() {
           </div>
         </div>
       </div>
+      <!-- Cek Kesehatan Data -->
+      <div class="kartu" style="margin-top:18px">
+        <div class="badan">
+          <div class="nama b" style="font-size:16px;margin-bottom:6px">Cek Kesehatan Data (Diagnostik)</div>
+          <div class="info-kecil">Memeriksa konsistensi database (lampiran yatim, transaksi belanja tanpa rekening, dll.)
+            sebelum laporan dicetak resmi.</div>
+          <div style="margin-top:14px">
+            <button class="tbl putih" onclick="jalankanDiagnostik()">Jalankan Cek Kesehatan</button>
+          </div>
+        </div>
+      </div>
     </div>
 
     <!-- Tab 2: Saldo & Tutup Tahun -->
@@ -3252,6 +3298,14 @@ async function buatBackup() {
     const d = await api("/backup", { method: "POST" });
     toast("Cadangan dibuat: " + (d.berkas || "-").split(/[\\/]/).pop());
     await viewData();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function jalankanDiagnostik() {
+  try {
+    const daftar = await api("/diagnostik");
+    const pesan = daftar.map(d => `[${d.jenis}] ${d.pesan}`).join("\n");
+    alert("Hasil Cek Kesehatan Data:\n\n" + pesan);
   } catch (e) { toast(e.message, true); }
 }
 

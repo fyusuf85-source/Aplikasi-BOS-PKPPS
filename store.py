@@ -639,6 +639,45 @@ def daftar_lampiran(con, transaksi_id: int) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+def cek_kesehatan_data(con) -> list[dict]:
+    """Menjalankan diagnostik untuk mendeteksi anomali data:
+    - Transaksi belanja dengan realisasi <= 0
+    - Lampiran yatim (transaksi_id tidak ada di tabel transaksi)
+    - Transaksi belanja tanpa kode rekening
+    """
+    masalah = []
+    try:
+        trx = daftar_transaksi(con, None)
+    except Exception:  # noqa: BLE001
+        trx = []
+    for t in trx:
+        if t.get("ke") != "Belanja":
+            continue
+        if float(t.get("realisasi") or 0) <= 0:
+            masalah.append({"jenis": "Peringatan",
+                            "pesan": f"Transaksi #{t['id']} ({t.get('tanggal')}) "
+                                     f"'{t.get('uraian')}' bernilai belanja <= 0."})
+        if not (t.get("kode") or "").strip():
+            masalah.append({"jenis": "Peringatan",
+                            "pesan": f"Transaksi belanja #{t['id']} ({t.get('tanggal')}) "
+                                     "tidak memiliki kode rekening."})
+
+    rows = con.execute("""
+        SELECT l.id, l.nama, l.transaksi_id FROM transaksi_lampiran l
+        LEFT JOIN transaksi t ON l.transaksi_id = t.id
+        WHERE t.id IS NULL
+    """).fetchall()
+    for r in rows:
+        masalah.append({"jenis": "Bahaya",
+                        "pesan": f"Lampiran #{r['id']} '{r['nama']}' merujuk transaksi "
+                                 f"#{r['transaksi_id']} yang sudah terhapus."})
+
+    if not masalah:
+        masalah.append({"jenis": "Info",
+                        "pesan": "Semua data bersih dan sehat! Tidak ditemukan anomali."})
+    return masalah
+
+
 def tutup_tahun(con, tahun: int) -> dict:
     tahun = int(tahun)
     if tahun_terkunci(con, tahun):

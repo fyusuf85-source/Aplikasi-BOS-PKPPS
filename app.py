@@ -122,6 +122,9 @@ def api_transaksi(con, q, body, tid=None, metode="GET"):
         tahap = _int(q, "tahap_id")
         if tahap:
             data = [t for t in data if t.get("tahap_id") == tahap]
+        sumber = _int(q, "sumber_id")
+        if sumber:
+            data = [t for t in data if t.get("sumber_id") == sumber]
         kode = _q(q, "kode")
         if kode:
             data = [t for t in data if (t.get("kode") or "").startswith(kode)]
@@ -635,6 +638,10 @@ def api_log(con, q, body):
     return [dict(r) for r in con.execute("SELECT * FROM log ORDER BY id DESC LIMIT 200")]
 
 
+def api_diagnostik(con, q, body):
+    return store.cek_kesehatan_data(con)
+
+
 def api_lampiran(con, q, body, metode="GET"):
     if metode == "GET":
         tid = _int(q, "transaksi_id")
@@ -876,6 +883,8 @@ class Handler(BaseHTTPRequestHandler):
             return api_aset(con, q, body, metode)
         if kepala == "lampiran":
             return api_lampiran(con, q, body, metode)
+        if kepala == "diagnostik":
+            return api_diagnostik(con, q, body)
         raise Api(f"Rute /api/{rute} tidak dikenal", 404)
 
 

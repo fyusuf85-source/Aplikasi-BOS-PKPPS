@@ -1,5 +1,7 @@
 # Pembukuan BOS PKPPS
 
+**Versi 1.0.0** — lihat [CHANGELOG.md](CHANGELOG.md) untuk riwayat perubahan.
+
 Aplikasi web **offline** untuk pembukuan dan LPJ dana BOS PKPPS: mencatat penerimaan,
 belanja, potongan/setor pajak, menyusun laporan, mencetak lampiran SPJ, dan mengekspor
 ke Excel.
