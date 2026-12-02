@@ -1,5 +1,5 @@
 import sys
-sys.path.insert(0, r"D:\bos-pkpps")
+sys.path.insert(0, r"D:\OneDrive\Documents\Default Project\bos-pkpps")
 import store
 
 def test_terbilang():

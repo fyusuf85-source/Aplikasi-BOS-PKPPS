@@ -3,7 +3,8 @@
 
 const S = {
   lembaga: {}, tahap: [], sumber: [], ringkasan: {}, rekapTahap: [], rekapKategori: [],
-  kategori: {}, pajak: [], rekanan: [], tahun: null,
+  kategori: {}, pajak: [], rekanan: [], tahun: null, tahunTersedia: [],
+  saldoAwal: null, tahunTerkunci: false,
   view: "dashboard", trx: [], pagu: [], pohon: [],
   f: { bulan: "", tahap_id: "", q: "" },
   paguEdit: {}, paguTahap: null,
@@ -81,19 +82,23 @@ async function simpanTransaksi(d, id) {
 /* ------------------------------------------------------------------ boot -- */
 async function boot() {
   try {
-    const tahun = S.tahun || "";
-    const d = await api("/bootstrap" + (tahun ? `?tahun=${tahun}` : ""));
+    const tahunDiminta = S.tahun || "";
+    const d = await api("/bootstrap" + (tahunDiminta ? `?tahun=${tahunDiminta}` : ""));
+    // Jangan menimpa tahun yang sedang dipilih dengan tahun lembaga.
+    const tahunAktif = Number(S.tahun) || Number(d.lembaga.tahun) || new Date().getFullYear();
     Object.assign(S, {
       lembaga: d.lembaga, tahap: d.tahap, sumber: d.sumber, ringkasan: d.ringkasan,
       rekapTahap: d.rekap_tahap, rekapKategori: d.rekap_kategori, pajak: d.pajak,
-      rekanan: d.rekanan || [],
-      kategori: d.kategori, tahun: Number(d.lembaga.tahun) || new Date().getFullYear(),
+      rekanan: d.rekanan || [], tahun: tahunAktif,
+      tahunTersedia: d.tahun_tersedia || d.tahun || [],
+      saldoAwal: d.saldo_awal || null,
+      tahunTerkunci: !!d.tahun_terkunci,
+      kategori: d.kategori,
     });
-    if (!S.tahun) S.tahun = Number(d.lembaga.tahun) || new Date().getFullYear();
     el("merek-nama").textContent = "Pembukuan BOS";
     el("merek-ket").textContent = `${S.lembaga.nama || "Lembaga"} · ${S.tahun}`;
     const pt = el("pilih-tahun");
-    const tahunAda = [...new Set([...(d.tahun || []), String(S.tahun)])].sort();
+    const tahunAda = [...new Set([...(S.tahunTersedia || []).map(String), String(S.tahun)])].sort();
     pt.innerHTML = tahunAda.map((t) => `<option value="${t}">${t}</option>`).join("");
     pt.value = String(S.tahun);
   } catch (e) {
@@ -219,14 +224,15 @@ function viewDashboard() {
   const realisasiPersen = r.total_pagu ? (r.total_realisasi / r.total_pagu) * 100 : 0;
   const sisaPersen = r.total_pagu ? Math.max(0, r.sisa_pagu / r.total_pagu) * 100 : 0;
   const tanpaKuitansi = S.trx.filter((t) => t.ke === "Belanja" && !t.kuitansi);
-  const tanpaFaktur = S.trx.filter((t) => t.ke === "Belanja" && !t.faktur);
+  const tanpaFaktur = S.trx.filter((t) => t.ke === "Belanja" && !t.honor && !t.faktur);
   const tanpaFoto = S.trx.filter((t) => t.ke === "Belanja" && !t.foto);
   const terutang = Number(r.pajak_terutang) || 0;
   const sisaTahap = S.rekapTahap.filter((t) => t.sisa > 0.5);
 
   const kartu = [
     ["Realisasi Belanja", rp(r.total_realisasi), pct(realisasiPersen/100) + " dari pagu", "hijau", realisasiPersen],
-    ["Saldo Kas & Bank", rp(r.saldo_kas + r.saldo_bank), `Kas ${rp(r.saldo_kas)} · Bank ${rp(r.saldo_bank)}`, ""],
+    ["Saldo Kas & Bank", rp(r.saldo_kas + r.saldo_bank),
+      `Awal ${rp(r.saldo_awal_total || 0)} · Kas ${rp(r.saldo_kas)} · Bank ${rp(r.saldo_bank)}`, ""],
     ["Sisa Anggaran", rp(r.sisa_pagu), pct(sisaPersen/100) + " belum terserap", "emas", sisaPersen],
     ["Pajak Terutang", rp(terutang), terutang > 0 ? "belum disetor" : "semua lunas", terutang > 0 ? "merah" : ""],
   ];
@@ -715,12 +721,25 @@ async function formTransaksi(id) {
   formJenis = jenisTransaksiDari(t);
   formTab = "faktur";
 
+  // Muat lampiran untuk transaksi yang diedit
+  if (id) {
+    try { await renderLampiran(id); } catch (e) { toast(e.message, true); }
+  } else {
+    renderLampiran(null);
+  }
+
   const bayarAwal = formJenis === "terima"
     ? (t.ke === "Kas" ? "Kas" : "Bank")
     : (t.dari === "Bank" ? "Bank" : "Kas");
   const mutasiDari = t.dari === "Bank" ? "Bank" : "Kas";
   const mutasiKe = t.ke === "Kas" ? "Kas" : "Bank";
   const daftarPph = ["PPh 21", "PPh 22", "PPh 23", "PPh 4(2)", "PPh 26"];
+  // Tahun dipilih bukan tahun berjalan: transaksi baru dimulai dari Januari
+  // tahun itu; bila tahunnya sama dengan tahun berjalan, tanggal dipakai hari ini.
+  const tahunTrx = Number(S.tahun) || new Date().getFullYear();
+  if (tahunTrx > new Date().getFullYear() && String(t.tanggal || "").slice(0, 4) !== String(tahunTrx)) {
+    t.tanggal = `${tahunTrx}-01-01`;
+  }
 
   const isi = `
     <div class="form-layout">
@@ -923,6 +942,8 @@ async function formTransaksi(id) {
             onclick="gantiTabTransaksi('faktur')">Rincian Faktur</button>
           <button type="button" data-tab="honor" data-jenis="belanja"
             onclick="gantiTabTransaksi('honor')">Daftar Honor</button>
+          <button type="button" data-tab="lampiran"
+            onclick="gantiTabTransaksi('lampiran')">Lampiran Bukti</button>
           <button type="button" data-tab="validasi"
             onclick="gantiTabTransaksi('validasi')">Pemeriksaan</button>
         </div>
@@ -976,6 +997,22 @@ async function formTransaksi(id) {
         </div>
 
         <div data-panel="validasi" id="t-validasi" style="display:none;margin-top:14px"></div>
+
+        <div data-panel="lampiran" id="kotak-lampiran" style="display:none">
+          <div class="judul-bagian" style="display:flex;align-items:center;gap:10px;margin-top:0">
+            Lampiran Bukti (Scan / Foto / PDF maks 10 MB)
+            <label class="tbl putih kecil" style="margin-left:auto;cursor:pointer;display:inline-flex;align-items:center;gap:4px">
+              + Unggah Berkas
+              <input type="file" id="input-lampiran-file" accept="image/png,image/jpeg,application/pdf" style="display:none" onchange="unggahLampiranBaru(this)">
+            </label>
+          </div>
+          <div class="tabel-bungkus area-tabel" style="margin-top:10px">
+            <table class="tabel compact" id="tabel-lampiran">
+              <thead><tr><th>Nama Berkas</th><th style="width:90px">Jenis</th><th style="width:90px" class="n">Ukuran</th><th style="width:140px" class="c">Aksi</th></tr></thead>
+              <tbody><tr><td colspan="4" class="kosong">Belum ada lampiran. Simpan transaksi terlebih dahulu atau unggah berkas.</td></tr></tbody>
+            </table>
+          </div>
+        </div>
       </div>
 
       <div class="form-samping">
@@ -1353,7 +1390,7 @@ function gantiTabTransaksi(nama) {
   document.querySelectorAll(".tab-form button").forEach(b => b.classList.toggle("aktif", b.dataset.tab === nama));
   document.querySelectorAll("[data-panel]").forEach((p) => {
     const tampil = p.dataset.panel === nama
-      && (formJenis === "belanja" || p.dataset.panel === "validasi");
+      && (formJenis === "belanja" || p.dataset.panel === "validasi" || p.dataset.panel === "lampiran");
     p.style.display = tampil ? "" : "none";
   });
 }
@@ -1468,6 +1505,59 @@ function jadwalkanValidasi() {
   }, 400);
 }
 
+async function unggahLampiranBaru(input) {
+  if (!formEditId) { toast("Simpan transaksi terlebih dahulu sebelum menambah lampiran.", true); input.value = ""; return; }
+  const f = input.files && input.files[0];
+  if (!f) return;
+  if (f.size > 10 * 1024 * 1024) { toast("Ukuran berkas maksimal 10 MB.", true); input.value = ""; return; }
+  const reader = new FileReader();
+  reader.onload = async (e) => {
+    try {
+      const data = e.target.result;
+      await api("/lampiran", { method: "POST", body: JSON.stringify({
+        transaksi_id: formEditId, nama: f.name, tipe: f.type, ukuran: f.size, data: data
+      }) });
+      toast("Lampiran diunggah.");
+      await renderLampiran(formEditId);
+    } catch (err) { toast(err.message, true); }
+    input.value = "";
+  };
+  reader.readAsDataURL(f);
+}
+
+async function renderLampiran(tid) {
+  const tb = document.querySelector("#tabel-lampiran tbody");
+  if (!tb) return;
+  if (!tid) { tb.innerHTML = `<tr><td colspan="4" class="kosong">Simpan transaksi untuk menambah lampiran.</td></tr>`; return; }
+  const d = await api("/lampiran?transaksi_id=" + tid);
+  const lampiran = d.lampiran || [];
+  if (!lampiran.length) { tb.innerHTML = `<tr><td colspan="4" class="kosong">Belum ada lampiran.</td></tr>`; return; }
+  tb.innerHTML = lampiran.map(l => `
+    <tr>
+      <td>${esc(l.nama)}</td>
+      <td>${esc(l.tipe)}</td>
+      <td class="n">${(l.ukuran / 1024).toFixed(0)} KB</td>
+      <td class="c">
+        <button type="button" class="tautan" onclick="unduhLampiran('${l.data}', '${esc(l.nama)}')">Unduh</button>
+        <button type="button" class="tautan hapus" onclick="hapusLampiran(${l.id})">Hapus</button>
+      </td>
+    </tr>`).join("");
+}
+
+function unduhLampiran(data, nama) {
+  const a = document.createElement("a");
+  a.href = data;
+  a.download = nama;
+  a.click();
+}
+
+async function hapusLampiran(id) {
+  if (!confirm("Hapus lampiran ini?")) return;
+  await api("/lampiran?id=" + id, { method: "DELETE" });
+  toast("Lampiran dihapus.");
+  await renderLampiran(formEditId);
+}
+
 function ambilFormTransaksi() {
   const n = (id) => Number(el(id)?.value) || 0;
   const v = (id) => (el(id)?.value || "").trim();
@@ -1523,6 +1613,7 @@ function ambilFormTransaksi() {
     no_bukti: v("t-no"),
     uraian,
     rincian: v("t-rincian"),
+    masa_pajak: v("t-masa"),
     dari,
     ke,
     nilai: n("t-nilai"),
@@ -1531,6 +1622,7 @@ function ambilFormTransaksi() {
     jenis_pajak: formJenis === "pajak" ? v("t-jenis-setor") : v("t-jenis"),
     arah_pajak: potongan > 0 ? "Potong" : ppn > 0 ? "Pungut" : formJenis === "pajak" ? "Setor" : "",
     no_sspd: formJenis === "pajak" ? v("t-sspd-setor") : "",
+    masa_pajak: formJenis === "pajak" ? v("t-masa") : "",
     kode: belanja ? v("t-kode") : "",
     tahap_id: ["terima", "belanja"].includes(formJenis) ? (v("t-tahap") || null) : null,
     sumber_id: ["terima", "belanja"].includes(formJenis) ? (v("t-sumber") || null) : null,
@@ -3012,6 +3104,19 @@ function ukuranBerkas(n) {
   return (n / (1024 * 1024)).toFixed(1) + " MB";
 }
 
+// --- fungsi tukar tab Data & Cadangan ---
+function pilihDataTab(nama) {
+  S.dataTab = nama;
+  document.querySelectorAll("[data-dtab]").forEach(b => {
+    const aktif = b.dataset.dtab === nama;
+    b.classList.toggle("aktif", aktif);
+    b.setAttribute("aria-selected", aktif ? "true" : "false");
+  });
+  document.querySelectorAll("[data-dpanel]").forEach(p => {
+    p.classList.toggle("aktif", p.dataset.dpanel === nama);
+  });
+}
+
 async function viewData() {
   let log = [];
   let cadangan = [];
@@ -3022,6 +3127,8 @@ async function viewData() {
     cadangan = b.daftar || [];
     folder = b.folder || folder;
   } catch (e) { toast(e.message, true); }
+
+  const tab = S.dataTab || "cadangan";
 
   const barisCadangan = cadangan.map((b) => {
     const jenis = b.keamanan ? "sebelum pulih" : (b.otomatis ? "otomatis" : "manual");
@@ -3039,41 +3146,105 @@ async function viewData() {
     <td><span class="lencana abu">${esc(x.aksi)}</span></td><td>${esc(x.detail || "")}</td></tr>`).join("");
 
   el("isi").innerHTML = `
-    <div class="kartu">
-      <div class="kepala"><h2>Cadangan (backup)</h2>
-        <div class="ket">${cadangan.length} berkas cadangan</div></div>
-      <div class="badan">
-        <div class="info-kecil">Cadangan <b>otomatis</b> dibuat sebelum setiap perubahan data
-          (paling sering satu kali per dua menit). Cadangan <b>manual</b> dibuat dengan tombol
-          di bawah. Folder: <code>${esc(folder)}</code>.</div>
-        <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
-          <button class="tbl" onclick="buatBackup()">Buat cadangan sekarang</button>
-          <button class="tbl putih" onclick="viewData()">Muat ulang daftar</button>
+    <div class="hal-tab" role="tablist">
+      <button type="button" class="hal-tab-btn ${tab === 'cadangan' ? 'aktif' : ''}" data-dtab="cadangan" onclick="pilihDataTab('cadangan')" aria-selected="${tab === 'cadangan'}">Cadangan &amp; Pindah</button>
+      <button type="button" class="hal-tab-btn ${tab === 'saldo' ? 'aktif' : ''}" data-dtab="saldo" onclick="pilihDataTab('saldo')" aria-selected="${tab === 'saldo'}">Saldo &amp; Tutup Tahun</button>
+      <button type="button" class="hal-tab-btn ${tab === 'ekspor' ? 'aktif' : ''}" data-dtab="ekspor" onclick="pilihDataTab('ekspor')" aria-selected="${tab === 'ekspor'}">Ekspor &amp; Log</button>
+    </div>
+
+    <!-- Tab 1: Cadangan & Pindah -->
+    <div id="tab-pane-cadangan" class="hal-panel ${tab === 'cadangan' ? 'aktif' : ''}" data-dpanel="cadangan" style="margin-top:12px">
+      <div class="kartu">
+        <div class="kepala"><h2>Cadangan (backup)</h2>
+          <div class="ket">${cadangan.length} berkas cadangan</div></div>
+        <div class="badan">
+          <div class="info-kecil">Cadangan <b>otomatis</b> dibuat sebelum setiap perubahan data
+            (paling sering satu kali per dua menit). Cadangan <b>manual</b> dibuat dengan tombol
+            di bawah. Folder: <code>${esc(folder)}</code>.</div>
+          <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+            <button class="tbl" onclick="buatBackup()">Buat cadangan sekarang</button>
+            <button class="tbl putih" onclick="viewData()">Muat ulang daftar</button>
+          </div>
+        </div>
+        <div class="badan tanpa"><div class="tabel-bungkus">
+          <table class="tabel compact">
+            <thead><tr><th style="width:160px">Waktu</th><th>Berkas</th>
+              <th style="width:90px" class="n">Ukuran</th><th style="width:110px"></th></tr></thead>
+            <tbody>${barisCadangan || `<tr><td colspan="4" class="kosong">Belum ada cadangan.</td></tr>`}</tbody>
+          </table>
+        </div></div>
+      </div>
+      <!-- Paket Pindah Komputer -->
+      <div class="kartu" style="margin-top:18px">
+        <div class="badan">
+          <div class="nama b" style="font-size:16px;margin-bottom:6px">Paket Pindah Komputer</div>
+          <div class="info-kecil">Seluruh data — termasuk lampiran bukti (scan/foto/PDF) — sudah tersimpan
+            di dalam satu berkas database <code>data/bos.db</code>. Buat paket di bawah, lalu salin folder aplikasi
+            ke komputer lain. Paket berisi cadangan database yang siap dipulihkan.</div>
+          <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
+            <button class="tbl" onclick="buatPaketPindah()">Buat Paket Pindah</button>
+            <button class="tbl putih" onclick="viewData()">Muat ulang daftar</button>
+          </div>
+          <div class="info-kecil" style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--garis)">
+            <b>Cara pindah komputer:</b><br>
+            1. Salin seluruh folder aplikasi ke komputer tujuan (USB, drive, dll.).<br>
+            2. Jalankan <code>runtime\python.exe app.py --no-buka</code> di komputer tujuan.<br>
+            3. Buka menu Data & Cadangan → pulihkan paket database yang baru saja dibuat.<br>
+            4. Semua transaksi, lampiran, dan saldo awal akan tersedia seperti semula.
+          </div>
         </div>
       </div>
-      <div class="badan tanpa"><div class="tabel-bungkus">
-        <table class="tabel compact">
-          <thead><tr><th style="width:160px">Waktu</th><th>Berkas</th>
-            <th style="width:90px" class="n">Ukuran</th><th style="width:110px"></th></tr></thead>
-          <tbody>${barisCadangan || `<tr><td colspan="4" class="kosong">Belum ada cadangan.</td></tr>`}</tbody>
-        </table>
-      </div></div>
     </div>
-    <div class="kartu" style="margin-top:18px"><div class="badan">
-      <div class="nama b" style="font-size:16px;margin-bottom:6px">Ekspor Excel</div>
-      <div class="info-kecil">Mengunduh satu berkas .xlsx berisi ringkasan, BKU, tiga buku
-        pembantu, realisasi per rekening, referensi rekening, transaksi, dan aset.</div>
-      <div style="margin-top:14px"><button class="tbl emas" onclick="eksporExcel()">Unduh Excel ${S.tahun}</button></div>
-    </div></div>
-    <div class="kartu" style="margin-top:18px">
-      <div class="kepala"><h2>Riwayat Perubahan</h2><div class="ket">200 aktivitas terakhir</div></div>
-      <div class="badan tanpa"><div class="tabel-bungkus">
-        <table class="tabel compact">
-          <thead><tr><th style="width:160px">Waktu</th><th style="width:110px">Aksi</th><th>Detail</th></tr></thead>
-          <tbody>${barisLog || `<tr><td colspan="3" class="kosong">Belum ada aktivitas.</td></tr>`}</tbody>
-        </table>
-      </div></div>
-    </div>`;
+
+    <!-- Tab 2: Saldo & Tutup Tahun -->
+    <div id="tab-pane-saldo" class="hal-panel ${tab === 'saldo' ? 'aktif' : ''}" data-dpanel="saldo" style="margin-top:12px">
+      <div class="kartu">
+        <div class="kepala"><h2>Saldo Awal &amp; Tutup Tahun</h2>
+          <div class="ket">${S.tahunTerkunci ? "Tahun ini sudah dikunci." : "Tahun ini belum dikunci."}</div></div>
+        <div class="badan">
+          <div class="info-kecil">Saldo awal tahun dipakai sebagai baris pertama BKU/BP dan jadi sumber dana
+            tahun berikutnya. Saldo akhir tahun otomatis dipakai sebagai saldo awal tahun depan.</div>
+          <div class="grid k3" style="margin-top:12px">
+            <label class="lapangan"><span>Saldo awal kas</span>
+              <input type="number" id="sa-kas" min="0" step="1" value="${Number(S.saldoAwal?.kas) || 0}"></label>
+            <label class="lapangan"><span>Saldo awal bank</span>
+              <input type="number" id="sa-bank" min="0" step="1" value="${Number(S.saldoAwal?.bank) || 0}"></label>
+            <label class="lapangan"><span>Catatan</span>
+              <input type="text" id="sa-catatan" value="${esc(S.saldoAwal?.catatan || "")}"></label>
+          </div>
+          <div class="info-kecil" style="margin-top:8px">
+            Saldo akhir ${S.tahun}: kas ${rp(S.ringkasan?.saldo_kas || 0)} · bank ${rp(S.ringkasan?.saldo_bank || 0)}
+            · total ${rp((Number(S.ringkasan?.saldo_kas) || 0) + (Number(S.ringkasan?.saldo_bank) || 0))}
+            ${(Number(S.ringkasan?.pajak_terutang) || 0) > 0 ? `· pajak terutang ${rp(S.ringkasan?.pajak_terutang)}` : ""}
+          </div>
+          <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+            <button class="tbl" onclick="simpanSaldoAwal()">Simpan saldo awal ${S.tahun}</button>
+            <button class="tbl emas" onclick="tutupTahun()">Tutup tahun ${S.tahun}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 3: Ekspor & Log -->
+    <div id="tab-pane-ekspor" class="hal-panel ${tab === 'ekspor' ? 'aktif' : ''}" data-dpanel="ekspor" style="margin-top:12px">
+      <div class="kartu">
+        <div class="kepala"><h2>Ekspor Excel</h2>
+          <div class="info-kecil">Mengunduh satu berkas .xlsx berisi ringkasan, BKU, tiga buku
+            pembantu, realisasi per rekening, referensi rekening, transaksi, dan aset.</div>
+          <div style="margin-top:14px"><button class="tbl emas" onclick="eksporExcel()">Unduh Excel ${S.tahun}</button></div>
+        </div>
+      </div>
+      <div class="kartu" style="margin-top:18px">
+        <div class="kepala"><h2>Riwayat Perubahan</h2><div class="ket">200 aktivitas terakhir</div></div>
+        <div class="badan tanpa"><div class="tabel-bungkus">
+          <table class="tabel compact">
+            <thead><tr><th style="width:160px">Waktu</th><th style="width:110px">Aksi</th><th>Detail</th></tr></thead>
+            <tbody>${barisLog || `<tr><td colspan="3" class="kosong">Belum ada aktivitas.</td></tr>`}</tbody>
+          </table>
+        </div></div>
+      </div>
+    </div>
+  `;
 }
 
 async function buatBackup() {
@@ -3081,6 +3252,57 @@ async function buatBackup() {
     const d = await api("/backup", { method: "POST" });
     toast("Cadangan dibuat: " + (d.berkas || "-").split(/[\\/]/).pop());
     await viewData();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function buatPaketPindah() {
+  try {
+    await api("/backup", { method: "POST" });
+    const d = await api("/backup");
+    const berkas = (d.daftar || []).find((x) => !x.otomatis && !x.keamanan);
+    if (!berkas) throw new Error("Tidak ada cadangan manual untuk dijadikan paket.");
+    toast("Paket pindah komputer siap: " + berkas.berkas + ". Salin folder aplikasi ke komputer lain.");
+    toast("Lalu buka menu Data & Cadangan → Pulihkan untuk memulai di komputer baru.");
+  } catch (e) { toast(e.message, true); }
+}
+
+async function simpanSaldoAwal() {
+  const kas = Number(el("sa-kas")?.value) || 0;
+  const bank = Number(el("sa-bank")?.value) || 0;
+  const catatan = el("sa-catatan")?.value || "";
+  const tahun = Number(S.tahun) || new Date().getFullYear();
+  try {
+    const d = await api("/saldo-awal", {
+      method: "POST",
+      body: JSON.stringify({ tahun, kas, bank, catatan }),
+    });
+    S.saldoAwal = d;
+    await boot();
+    await viewData();
+    toast("Saldo awal tahun " + tahun + " disimpan.");
+  } catch (e) { toast(e.message, true); }
+}
+
+async function tutupTahun() {
+  const tahun = Number(S.tahun) || new Date().getFullYear();
+  const r = S.ringkasan || {};
+  const yakin = confirm(
+    "Tutup tahun " + tahun + "?\n\n" +
+    "Saldo akhir akan dipakai sebagai saldo awal tahun " + (tahun + 1) + ".\n" +
+    "Saldo kas " + rp(r.saldo_kas || 0) + " · bank " + rp(r.saldo_bank || 0) + ".\n" +
+    "Transaksi tahun " + tahun + " akan dikunci dan laporan yang sudah dicetak tidak boleh diubah."
+  );
+  if (!yakin) return;
+  try {
+    const d = await api("/tutup-tahun", {
+      method: "POST",
+      body: JSON.stringify({ tahun }),
+    });
+    S.tahun = Number(d.tahun_berikut);
+    await boot();
+    await gantiView("data");
+    toast("Tahun " + tahun + " ditutup. Saldo awal " + d.tahun_berikut + ": kas " +
+          rp(d.kas) + ", bank " + rp(d.bank) + ".");
   } catch (e) { toast(e.message, true); }
 }
 
@@ -3155,7 +3377,14 @@ el("pilih-tahun").onchange = async (e) => {
   await boot();
   await gantiView(S.view);
 };
-el("btn-tambah").onclick = () => formTransaksi();
+  if (S.tahunTerkunci) {
+    el("btn-tambah").disabled = true;
+    el("btn-tambah").title = "Tahun ini sudah ditutup, tidak bisa tambah transaksi.";
+  } else {
+    el("btn-tambah").disabled = false;
+    el("btn-tambah").title = "Tambah transaksi baru";
+  }
+  el("btn-tambah").onclick = () => formTransaksi();
 
 const viewAwal = new URLSearchParams(location.search).get("view");
 boot().then(() => gantiView(JUDUL[viewAwal] ? viewAwal : "dashboard"));

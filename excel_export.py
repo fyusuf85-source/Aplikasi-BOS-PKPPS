@@ -132,7 +132,7 @@ def sheet_ringkasan(wb, con, tahun=None) -> None:
     ws.sheet_view.showGridLines = False
     lebar(ws, [4, 34, 10, 18, 18, 18, 18, 30])
     judul(ws, "REKAPITULASI DANA BOS", 1, 8, 16)
-    sub(ws, f"{lembaga.get('nama','')} — Tahun Anggaran {lembaga.get('tahun','')}", 2, 6)
+    sub(ws, f"{lembaga.get('nama','')} — Tahun Anggaran {tahun or lembaga.get('tahun','')}", 2, 6)
 
     identitas = [
         ("Nama Lembaga", lembaga.get("nama", "")),
@@ -142,7 +142,7 @@ def sheet_ringkasan(wb, con, tahun=None) -> None:
                                         lembaga.get("provinsi")] if x)),
         ("Kepala", lembaga.get("kepala", "")),
         ("Bendahara", lembaga.get("bendahara", "")),
-        ("Tahun Anggaran", lembaga.get("tahun", "")),
+        ("Tahun Anggaran", tahun or lembaga.get("tahun", "")),
     ]
     b = 4
     for label, nilai in identitas:
@@ -161,6 +161,7 @@ def sheet_ringkasan(wb, con, tahun=None) -> None:
         ("Total Realisasi Belanja", r["total_realisasi"]),
         ("Sisa Anggaran", r["sisa_pagu"]),
         ("Dana Diterima", r["dana_diterima"]),
+        ("Saldo Awal Tahun", r["saldo_awal_total"]),
         ("Saldo Kas Tunai", r["saldo_kas"]),
         ("Saldo Bank", r["saldo_bank"]),
         ("PPN Dipungut", r["pajak_dipungut"]),

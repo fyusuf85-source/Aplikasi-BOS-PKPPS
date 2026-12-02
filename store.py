@@ -21,7 +21,8 @@ BACKUP_DIR = os.path.join(DATA_DIR, "backup")
 # (otomatis), sebelum-pulih-… (pengaman), atau nama khusus lain berakhiran .db
 POLA_BACKUP = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\.db$")
 BATAS_BACKUP = {"bos": 40, "auto": 40, "sebelum-pulih": 10,
-                "sebelum-migrasi": 10, "sebelum-hapus": 20}
+                "sebelum-migrasi": 10, "sebelum-hapus": 20,
+                "sebelum-buka-kunci": 10, "pindah": 10}
 JEDA_BACKUP_OTOMATIS = 120  # detik; hindari puluhan salinan saat menyimpan beruntun
 
 
@@ -152,6 +153,7 @@ CREATE TABLE IF NOT EXISTS transaksi (
     jenis_pajak TEXT DEFAULT '',
     arah_pajak TEXT DEFAULT '',
     no_sspd TEXT DEFAULT '',
+    masa_pajak TEXT DEFAULT '',
     penerima TEXT DEFAULT '',
     penyedia TEXT DEFAULT '',
     rekanan_id INTEGER,
@@ -237,11 +239,32 @@ CREATE TABLE IF NOT EXISTS aset (
     ket TEXT DEFAULT ''
 );
 
+CREATE TABLE IF NOT EXISTS transaksi_lampiran (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    transaksi_id INTEGER NOT NULL REFERENCES transaksi(id) ON DELETE CASCADE,
+    nama TEXT DEFAULT '',
+    tipe TEXT DEFAULT '',
+    ukuran INTEGER DEFAULT 0,
+    data TEXT DEFAULT '',
+    dibuat TEXT DEFAULT ''
+);
+
 CREATE TABLE IF NOT EXISTS log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     waktu TEXT,
     aksi TEXT,
     detail TEXT
+);
+
+CREATE TABLE IF NOT EXISTS saldo_awal (
+    tahun INTEGER PRIMARY KEY,
+    kas REAL NOT NULL DEFAULT 0,
+    bank REAL NOT NULL DEFAULT 0,
+    catatan TEXT DEFAULT '',
+    terkunci INTEGER NOT NULL DEFAULT 0,
+    dikunci TEXT,
+    dibuat TEXT,
+    diubah TEXT
 );
 
 CREATE INDEX IF NOT EXISTS ix_trx_tgl ON transaksi (tanggal);
@@ -318,7 +341,8 @@ def init_db() -> None:
                             ("surat_tugas", "INTEGER DEFAULT 0"),
                             ("sk", "INTEGER DEFAULT 0"),
                             ("ppn", "REAL NOT NULL DEFAULT 0"),
-                            ("rekanan_id", "INTEGER")):
+                            ("rekanan_id", "INTEGER"),
+                            ("masa_pajak", "TEXT DEFAULT ''")):
         if kolom not in kolom_trx:
             con.execute(f"ALTER TABLE transaksi ADD COLUMN {kolom} {definisi}")
     # rekanan: isi awal dari nama penyedia yang sudah pernah dipakai
@@ -520,6 +544,181 @@ def simpan_lembaga(con, d: dict) -> None:
     con.commit()
 
 
+# ------------------------------------------------------------ saldo tahun ---
+def _tahun_dari(tanggal) -> int | None:
+    teks = str(tanggal or "")[:4]
+    return int(teks) if teks.isdigit() else None
+
+
+def ambil_saldo_awal(con, tahun: int) -> dict:
+    tahun = int(tahun)
+    row = con.execute("SELECT * FROM saldo_awal WHERE tahun=?", (tahun,)).fetchone()
+    if row:
+        d = dict(row)
+    else:
+        d = {"tahun": tahun, "kas": 0.0, "bank": 0.0, "catatan": "",
+             "terkunci": 0, "dikunci": None, "dibuat": None, "diubah": None}
+    d["kas"] = float(d.get("kas") or 0)
+    d["bank"] = float(d.get("bank") or 0)
+    d["total"] = d["kas"] + d["bank"]
+    d["terkunci"] = 1 if d.get("terkunci") else 0
+    d["ada"] = bool(row)
+    return d
+
+
+def daftar_saldo_awal(con) -> list[dict]:
+    return [ambil_saldo_awal(con, r["tahun"])
+            for r in con.execute("SELECT tahun FROM saldo_awal ORDER BY tahun")]
+
+
+def tahun_terkunci(con, tahun) -> bool:
+    if not tahun:
+        return False
+    row = con.execute("SELECT terkunci FROM saldo_awal WHERE tahun=?",
+                      (int(tahun),)).fetchone()
+    return bool(row and row["terkunci"])
+
+
+def pastikan_tahun_terbuka(con, tahun) -> None:
+    if tahun and tahun_terkunci(con, tahun):
+        raise ValueError(
+            f"Tahun {int(tahun)} sudah ditutup dan dikunci. "
+            "Buka kunci di menu Data & Cadangan bila data memang perlu diubah."
+        )
+
+
+def simpan_saldo_awal(con, tahun: int, d: dict) -> dict:
+    tahun = int(tahun)
+    if tahun_terkunci(con, tahun):
+        raise ValueError(f"Tahun {tahun} dikunci; saldo awal tidak boleh diubah.")
+    kas = max(0.0, float(d.get("kas") or 0))
+    bank = max(0.0, float(d.get("bank") or 0))
+    catatan = str(d.get("catatan") or "").strip()
+    now = sekarang()
+    row = con.execute("SELECT 1 FROM saldo_awal WHERE tahun=?", (tahun,)).fetchone()
+    if row:
+        con.execute(
+            "UPDATE saldo_awal SET kas=?, bank=?, catatan=?, diubah=? WHERE tahun=?",
+            (kas, bank, catatan, now, tahun),
+        )
+    else:
+        con.execute(
+            """INSERT INTO saldo_awal (tahun, kas, bank, catatan, terkunci, dibuat, diubah)
+               VALUES (?,?,?,?,0,?,?)""",
+            (tahun, kas, bank, catatan, now, now),
+        )
+    catat(con, "saldo-awal", f"Simpan saldo awal {tahun}: kas {kas}, bank {bank}")
+    con.commit()
+    return ambil_saldo_awal(con, tahun)
+
+
+def simpan_lampiran(con, transaksi_id: int, nama: str, tipe: str, ukuran: int, data: str) -> int:
+    """Simpan lampiran bukti (foto/PDF/skan) ke tabel transaksi_lampiran.
+    `data` berisi base64 string (dari FileReader). Ukuran diukur dari panjang data asli.
+    Kembalikan id baris lampiran yang disimpan.
+    """
+    now = sekarang()
+    cur = con.execute(
+        """INSERT INTO transaksi_lampiran (transaksi_id, nama, tipe, ukuran, data, dibuat)
+           VALUES (?,?,?,?,?,?)""",
+        (transaksi_id, nama, tipe, ukuran, data, now),
+    )
+    con.commit()
+    return int(cur.lastrowid)
+
+
+def hapus_lampiran(con, lampiran_id: int) -> None:
+    con.execute("DELETE FROM transaksi_lampiran WHERE id=?", (lampiran_id,))
+    con.commit()
+
+
+def daftar_lampiran(con, transaksi_id: int) -> list[dict]:
+    rows = con.execute(
+        "SELECT id, nama, tipe, ukuran, data, dibuat FROM transaksi_lampiran "
+        "WHERE transaksi_id=? ORDER BY id", (transaksi_id,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def tutup_tahun(con, tahun: int) -> dict:
+    tahun = int(tahun)
+    if tahun_terkunci(con, tahun):
+        raise ValueError(f"Tahun {tahun} sudah ditutup.")
+    berikut = tahun + 1
+    if tahun_terkunci(con, berikut):
+        raise ValueError(f"Tahun {berikut} sudah dikunci; saldo awalnya tidak bisa ditimpa.")
+    r = ringkasan(con, tahun)
+    kas = float(r["saldo_kas"])
+    bank = float(r["saldo_bank"])
+    pajak = float(r["pajak_terutang"])
+    now = sekarang()
+    row = con.execute("SELECT 1 FROM saldo_awal WHERE tahun=?", (tahun,)).fetchone()
+    if row:
+        con.execute(
+            "UPDATE saldo_awal SET terkunci=1, dikunci=?, diubah=? WHERE tahun=?",
+            (now, now, tahun),
+        )
+    else:
+        con.execute(
+            """INSERT INTO saldo_awal (tahun, kas, bank, catatan, terkunci, dikunci, dibuat, diubah)
+               VALUES (?,0,0,'',1,?,?,?)""",
+            (tahun, now, now, now),
+        )
+    row = con.execute("SELECT 1 FROM saldo_awal WHERE tahun=?", (berikut,)).fetchone()
+    if row:
+        con.execute(
+            "UPDATE saldo_awal SET kas=?, bank=?, diubah=? WHERE tahun=?",
+            (kas, bank, now, berikut),
+        )
+    else:
+        con.execute(
+            """INSERT INTO saldo_awal (tahun, kas, bank, catatan, terkunci, dibuat, diubah)
+               VALUES (?,?,?,'',0,?,?)""",
+            (berikut, kas, bank, now, now),
+        )
+    con.execute("UPDATE lembaga SET tahun=? WHERE id=1", (berikut,))
+    catat(con, "tutup-tahun",
+          f"Tutup {tahun}: kas {kas}, bank {bank} → saldo awal {berikut}; "
+          f"pajak terutang {pajak}")
+    con.commit()
+    return {"ok": True, "tahun": tahun, "tahun_berikut": berikut,
+            "kas": kas, "bank": bank, "total": kas + bank,
+            "pajak_terutang": pajak}
+
+
+def buka_tahun(con, tahun: int) -> dict:
+    tahun = int(tahun)
+    if not tahun_terkunci(con, tahun):
+        raise ValueError(f"Tahun {tahun} belum dikunci.")
+    aman = backup_db("sebelum-buka-kunci")
+    con.execute(
+        "UPDATE saldo_awal SET terkunci=0, dikunci=NULL, diubah=? WHERE tahun=?",
+        (sekarang(), tahun),
+    )
+    catat(con, "buka-kunci", f"Buka kunci tahun {tahun}")
+    con.commit()
+    return {"ok": True, "tahun": tahun, "cadangan": aman}
+
+
+def daftar_tahun(con) -> list[int]:
+    hasil: set[int] = set()
+    for row in con.execute(
+        "SELECT DISTINCT substr(tanggal,1,4) AS th FROM transaksi "
+        "WHERE length(tanggal) >= 4"
+    ):
+        if str(row["th"] or "").isdigit():
+            hasil.add(int(row["th"]))
+    for row in con.execute("SELECT DISTINCT tahun FROM pagu WHERE tahun IS NOT NULL"):
+        if row["tahun"]:
+            hasil.add(int(row["tahun"]))
+    for row in con.execute("SELECT tahun FROM saldo_awal"):
+        hasil.add(int(row["tahun"]))
+    lembaga = ambil_lembaga(con)
+    th_lembaga = int(lembaga.get("tahun") or date.today().year)
+    hasil.add(th_lembaga)
+    hasil.add(th_lembaga + 1)
+    return sorted(hasil)
+
+
 def daftar_tahap(con) -> list[dict]:
     return [dict(r) for r in con.execute("SELECT * FROM tahap ORDER BY urut, id")]
 
@@ -673,6 +872,7 @@ def simpan_pagu(con, baris: list[dict], tahun: int | None = None) -> None:
     """baris: [{kode, tahap_id, sumber_id, jumlah}] — replace untuk pasangan yang dikirim."""
     n = 0
     thn = int(tahun) if tahun else int(ambil_lembaga(con).get("tahun") or 2026)
+    pastikan_tahun_terbuka(con, thn)
     for b in baris:
         kode = str(b.get("kode", "")).strip()
         if not kode:
@@ -844,7 +1044,7 @@ def aliran(t: dict) -> dict:
 KOLOM_TRX = [
     "tanggal", "no_bukti", "uraian", "rincian", "kode", "tahap_id", "sumber_id",
     "dari", "ke", "nilai", "ppn", "potongan", "jenis_pajak", "arah_pajak",
-    "no_sspd", "penerima", "penyedia", "rekanan_id", "toko_alamat", "toko_telp",
+    "no_sspd", "masa_pajak", "penerima", "penyedia", "rekanan_id", "toko_alamat", "toko_telp",
     "no_faktur", "no_surat_tugas", "tgl_surat_tugas", "st_keperluan", "st_hari", "st_tempat", "catatan", "kuitansi", "faktur", "surat_tugas", "sk", "honor", "foto",
 ]
 
@@ -886,6 +1086,14 @@ def simpan_transaksi(con, d: dict, tid: int | None = None) -> int:
         data[k] = int(data[k]) if data.get(k) else None
     if not data.get("no_bukti"):
         data["no_bukti"] = nomor_bukti_berikut(con, data.get("ke") or "Belanja")
+
+    # Tahun yang sudah ditutup tidak boleh diubah lagi. Periksa tahun baru
+    # dan tahun lama (bila transaksi dipindah tanggalnya).
+    pastikan_tahun_terbuka(con, _tahun_dari(data["tanggal"]))
+    if tid:
+        lama = con.execute("SELECT tanggal FROM transaksi WHERE id=?", (tid,)).fetchone()
+        if lama:
+            pastikan_tahun_terbuka(con, _tahun_dari(lama["tanggal"]))
 
     if tid:
         data["diubah"] = sekarang()
@@ -941,6 +1149,15 @@ def _simpan_sk_panitia(con, tid: int, data: list[dict]) -> None:
 
 
 def _simpan_anak(con, tid: int, tabel: str, baris: list[dict]) -> None:
+    # Aset menyimpan metadata (lokasi, kondisi, keterangan) yang tidak ada
+    # di baris faktur. Simpan dulu agar metadata tidak hilang saat transaksi
+    # diedit; cocokkan berdasarkan nama, lalu urutan sebagai cadangan.
+    lama_aset = []
+    if tabel == "faktur_item":
+        lama_aset = [dict(a) for a in con.execute(
+            "SELECT * FROM aset WHERE transaksi_id=? ORDER BY id", (tid,))]
+    terpakai: set[int] = set()
+
     con.execute(f"DELETE FROM {tabel} WHERE transaksi_id=?", (tid,))
     if tabel == "faktur_item":
         con.execute("DELETE FROM aset WHERE transaksi_id=?", (tid,))
@@ -958,11 +1175,29 @@ def _simpan_anak(con, tid: int, tabel: str, baris: list[dict]) -> None:
             if is_aset:
                 # Ambil tanggal transaksi untuk aset
                 tgl = con.execute("SELECT tanggal FROM transaksi WHERE id=?", (tid,)).fetchone()[0]
+                lama = None
+                kunci = _normal_uraian(b.get("nama"))
+                for idx, a in enumerate(lama_aset):
+                    if idx not in terpakai and _normal_uraian(a["nama"]) == kunci:
+                        lama = a
+                        terpakai.add(idx)
+                        break
+                if lama is None:
+                    for idx, a in enumerate(lama_aset):
+                        if idx not in terpakai:
+                            lama = a
+                            terpakai.add(idx)
+                            break
+                lama = lama or {}
                 con.execute(
-                    """INSERT INTO aset (transaksi_id, tanggal, nama, jumlah, satuan, harga)
-                       VALUES (?,?,?,?,?,?)""",
-                    (tid, tgl, b.get("nama", ""), float(b.get("qty") or 0),
-                     b.get("satuan", ""), float(b.get("harga") or 0)),
+                    """INSERT INTO aset
+                       (transaksi_id, tanggal, kode, nama, jumlah, satuan, harga,
+                        lokasi, kondisi, ket)
+                       VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                    (tid, tgl, lama.get("kode") or "", b.get("nama", ""),
+                     float(b.get("qty") or 0), b.get("satuan", ""),
+                     float(b.get("harga") or 0), lama.get("lokasi") or "",
+                     lama.get("kondisi") or "Baik", lama.get("ket") or ""),
                 )
         elif tabel == "surat_tugas_penerima":
             con.execute(
@@ -982,6 +1217,13 @@ def _simpan_anak(con, tid: int, tabel: str, baris: list[dict]) -> None:
 
 
 def hapus_transaksi(con, tid: int) -> None:
+    row = con.execute("SELECT tanggal FROM transaksi WHERE id=?", (tid,)).fetchone()
+    if not row:
+        return
+    pastikan_tahun_terbuka(con, _tahun_dari(row["tanggal"]))
+    # aset tidak memakai foreign key, jadi harus dihapus sendiri agar tidak
+    # menjadi data yatim.
+    con.execute("DELETE FROM aset WHERE transaksi_id=?", (tid,))
     con.execute("DELETE FROM transaksi WHERE id=?", (tid,))
     catat(con, "transaksi", f"Hapus #{tid}")
     con.commit()
@@ -1029,6 +1271,9 @@ def cari_duplikat(con, d: dict, kecuali_id: int | None = None) -> list[dict]:
 
 # ------------------------------------------------------------- perhitungan ---
 def ringkasan(con, tahun: int | None = None) -> dict:
+    if not tahun:
+        tahun = int(ambil_lembaga(con).get("tahun") or date.today().year)
+    awal = ambil_saldo_awal(con, tahun)
     trx = daftar_transaksi(con, tahun)
     pagu_rows = daftar_pagu(con, tahun)
     total_pagu = sum(float(p["jumlah"] or 0) for p in pagu_rows)
@@ -1046,8 +1291,11 @@ def ringkasan(con, tahun: int | None = None) -> dict:
         "total_realisasi": total_real,
         "sisa_pagu": total_pagu - total_real,
         "persen": (total_real / total_pagu) if total_pagu else 0,
-        "saldo_kas": masuk_kas - keluar_kas,
-        "saldo_bank": masuk_bank - keluar_bank,
+        "saldo_awal_kas": awal["kas"],
+        "saldo_awal_bank": awal["bank"],
+        "saldo_awal_total": awal["total"],
+        "saldo_kas": awal["kas"] + masuk_kas - keluar_kas,
+        "saldo_bank": awal["bank"] + masuk_bank - keluar_bank,
         "dana_diterima": dana,
         "pajak_dipungut": ppn,
         "pajak_dipotong": potong,
@@ -1230,7 +1478,13 @@ def buku_bulanan(con, tahun: int, bulan: int, jenis: str = "umum") -> dict:
             return masuk, keluar
         return t["masuk_kas"] + t["masuk_bank"], t["keluar_kas"] + t["keluar_bank"]
 
-    saldo = 0.0
+    awal_tahun = ambil_saldo_awal(con, tahun)
+    saldo = {
+        "umum": awal_tahun["kas"] + awal_tahun["bank"],
+        "kas": awal_tahun["kas"],
+        "bank": awal_tahun["bank"],
+        "pajak": 0.0,
+    }.get(jenis, 0.0)
     for t in semua:
         if date.fromisoformat(t["tanggal"]) < awal and relevan(t, jenis):
             m, k = angka(t, jenis)
@@ -1250,6 +1504,7 @@ def buku_bulanan(con, tahun: int, bulan: int, jenis: str = "umum") -> dict:
             "kode": t["kode"], "kategori": t["kategori"], "tahap": t.get("nama_tahap", ""),
             "masuk": m, "keluar": k, "saldo": saldo,
             "jenis_pajak": t["jenis_pajak"], "arah_pajak": t["arah_pajak"],
+            "no_sspd": t.get("no_sspd", ""), "masa_pajak": t.get("masa_pajak", ""),
             "ppn": t["ppn_hitung"], "potongan": t["potongan_hitung"],
             "dari": t["dari"], "ke": t["ke"],
         })
@@ -1264,9 +1519,16 @@ def buku_bulanan(con, tahun: int, bulan: int, jenis: str = "umum") -> dict:
 
 
 def saldo_posisi(con, sampai: str) -> dict:
-    """Saldo kas & bank per tanggal tertentu (inklusif)."""
-    kas = bank = 0.0
-    for t in daftar_transaksi(con):
+    """Saldo kas & bank per tanggal tertentu (inklusif).
+
+    Saldo awal tahun ikut dihitung, sedangkan transaksi tahun lain tidak,
+    supaya saldo 2027 tidak menghitung dua kali sisa dana 2026.
+    """
+    tahun = _tahun_dari(sampai)
+    awal = ambil_saldo_awal(con, tahun) if tahun else {"kas": 0.0, "bank": 0.0}
+    kas = float(awal["kas"])
+    bank = float(awal["bank"])
+    for t in daftar_transaksi(con, tahun):
         if t["tanggal"] > sampai:
             continue
         kas += t["masuk_kas"] - t["keluar_kas"]
@@ -1285,6 +1547,9 @@ def cek_validasi(con, d: dict, tid: int | None = None) -> list[dict]:
     ke = d.get("ke") or ""
     dari = d.get("dari") or ""
     tanggal = (d.get("tanggal") or "")[:10]
+    # Honor bukan pembelian barang/jasa dari rekanan, jadi tidak wajib
+    # punya rekanan, faktur toko, atau PPN.
+    is_honor = bool(d.get("honor")) or bool(d.get("honor_penerima"))
 
     reks = {r["kode"]: r for r in daftar_rekening(con)}
     if ke == "Belanja":
@@ -1380,7 +1645,7 @@ def cek_validasi(con, d: dict, tid: int | None = None) -> list[dict]:
 
     # pajak
     if ke == "Belanja":
-        if total > 2_000_000:
+        if not is_honor and total > 2_000_000:
             saran_pph = round(nilai * 0.015)
             if potongan <= 0:
                 hasil.append({
@@ -1401,11 +1666,17 @@ def cek_validasi(con, d: dict, tid: int | None = None) -> list[dict]:
                         "pesan": ("Pilih rekanan agar status PKP dan kewajiban PPN "
                                   "dapat diperiksa."),
                     })
-        if ppn > 0 and rekanan and not rekanan.get("pkp"):
+        if not is_honor and ppn > 0 and rekanan and not rekanan.get("pkp"):
             hasil.append({
                 "level": "warning",
                 "pesan": ("PPN diisi, tetapi rekanan belum ditandai sebagai PKP. "
                           "Periksa kembali faktur pajaknya."),
+            })
+        if is_honor and total >= 2_000_000 and potongan <= 0:
+            hasil.append({
+                "level": "warning",
+                "pesan": ("Honor di atas Rp2 juta biasanya dipotong PPh 21. "
+                          "Periksa kembali bila memang tanpa potongan."),
             })
         if (ppn > 0 or potongan > 0) and not (d.get("jenis_pajak") or "").strip():
             hasil.append({"level": "warning",
@@ -1445,7 +1716,10 @@ def pajak_terutang(con, tahun: int | None = None) -> list[dict]:
             d = baris(jenis)
             d["disetor"] += t["nilai"]
             if t["no_sspd"]:
-                d["sspd"].append(t["no_sspd"])
+                label = t["no_sspd"]
+                if t.get("masa_pajak"):
+                    label += f" · {t['masa_pajak']}"
+                d["sspd"].append(label)
     for d in per_jenis.values():
         d["terutang"] = d["dipungut"] + d["dipotong"] - d["disetor"]
     return [per_jenis[k] for k in sorted(per_jenis)]

@@ -58,10 +58,12 @@ def _int(query, nama, default=None):
 
 # ----------------------------------------------------------------- rute API ---
 def api_bootstrap(con, q, body):
-    tahun = _int(q, "tahun") or int(store.ambil_lembaga(con).get("tahun") or 0) or None
+    lembaga = store.ambil_lembaga(con)
+    tahun = _int(q, "tahun") or int(lembaga.get("tahun") or 0) or None
+    tahun_saldo = tahun or int(lembaga.get("tahun") or 0) or None
     r = store.ringkasan(con, tahun)
     return {
-        "lembaga": store.ambil_lembaga(con),
+        "lembaga": lembaga,
         "tahap": store.daftar_tahap(con),
         "sumber": store.daftar_sumber(con),
         "ringkasan": r,
@@ -70,19 +72,39 @@ def api_bootstrap(con, q, body):
         "pajak": store.pajak_terutang(con, tahun),
         "rekanan": store.daftar_rekanan(con),
         "kategori": store.NAMA_KATEGORI,
+        "saldo_awal": store.ambil_saldo_awal(con, tahun_saldo) if tahun_saldo else None,
+        "tahun_terkunci": store.tahun_terkunci(con, tahun),
         "tahun": sorted({t["tanggal"][:4] for t in store.daftar_transaksi(con) if t["tanggal"]}),
+        "tahun_tersedia": store.daftar_tahun(con),
         "versi": "1.0",
     }
 
 
 def api_ringkasan(con, q, body):
     tahun = _int(q, "tahun")
+    if not tahun:
+        tahun = int(store.ambil_lembaga(con).get("tahun") or 0) or None
     return {
         "ringkasan": store.ringkasan(con, tahun),
         "rekap_tahap": store.rekap_per_tahap(con, tahun),
         "rekap_kategori": store.rekap_per_kategori(con, tahun, _int(q, "tahap_id")),
         "pajak": store.pajak_terutang(con, tahun),
+        "saldo_awal": store.ambil_saldo_awal(con, tahun) if tahun else None,
+        "tahun_terkunci": store.tahun_terkunci(con, tahun),
     }
+
+
+def _validasi_keras(con, body, tid=None):
+    """Tolak penyimpanan bila ada kesalahan fatal, bukan hanya peringatan.
+
+    Validasi di layar hanya saran; server tetap harus menolak data yang
+    melanggar aturan dasar supaya database tidak bisa diisi lewat jalan lain.
+    """
+    masalah = store.cek_validasi(con, body, tid)
+    fatal = [m["pesan"] for m in masalah if m.get("level") == "error"]
+    if fatal:
+        raise Api("Data belum lengkap: " + " ".join(fatal), 422,
+                  {"masalah": masalah})
 
 
 def api_transaksi(con, q, body, tid=None, metode="GET"):
@@ -124,6 +146,7 @@ def api_transaksi(con, q, body, tid=None, metode="GET"):
                     409,
                     {"duplikat": dup},
                 )
+        _validasi_keras(con, body)
         try:
             return {"id": store.simpan_transaksi(con, body)}
         except ValueError as e:
@@ -142,12 +165,18 @@ def api_transaksi(con, q, body, tid=None, metode="GET"):
                     409,
                     {"duplikat": dup},
                 )
+        _validasi_keras(con, body, int(tid))
         try:
             return {"id": store.simpan_transaksi(con, body, int(tid))}
         except ValueError as e:
             raise Api(str(e))
     if metode == "DELETE":
-        store.hapus_transaksi(con, int(tid))
+        if not tid:
+            raise Api("ID transaksi wajib ada")
+        try:
+            store.hapus_transaksi(con, int(tid))
+        except ValueError as e:
+            raise Api(str(e))
         return {"ok": True}
     raise Api("Metode tidak dikenal", 405)
 
@@ -230,7 +259,21 @@ def api_rekening(con, q, body, metode="GET"):
                     f"Rekening {kode} masih dipakai ({pakai} transaksi, {pagu} pagu). "
                     "Kirim paksa=1&konfirmasi=hapus untuk menghapus paksa beserta datanya."
                 )
+            tahun_terkunci = sorted({
+                int(r["th"]) for r in con.execute(
+                    "SELECT DISTINCT substr(tanggal,1,4) AS th FROM transaksi WHERE kode=?",
+                    (kode,))
+                if str(r["th"] or "").isdigit()
+                and store.tahun_terkunci(con, int(r["th"]))
+            })
+            if tahun_terkunci:
+                daftar = ", ".join(str(t) for t in tahun_terkunci)
+                raise Api(f"Rekening {kode} dipakai transaksi tahun terkunci "
+                          f"({daftar}). Buka kunci terlebih dahulu.")
             store.backup_db("sebelum-hapus")
+            con.execute(
+                "DELETE FROM aset WHERE transaksi_id IN "
+                "(SELECT id FROM transaksi WHERE kode=?)", (kode,))
             con.execute("DELETE FROM transaksi WHERE kode=?", (kode,))
             con.execute("DELETE FROM pagu WHERE kode=?", (kode,))
             con.execute("DELETE FROM rekening WHERE kode=?", (kode,))
@@ -287,10 +330,22 @@ def api_pagu(con, q, body, metode="GET"):
         baris = body.get("baris") if isinstance(body, dict) else body
         if not baris:
             raise Api("Tidak ada baris pagu")
-        store.simpan_pagu(con, baris, _int(q, "tahun"))
+        try:
+            store.simpan_pagu(con, baris, _int(q, "tahun"))
+        except ValueError as e:
+            raise Api(str(e))
         return {"ok": True, "jumlah": len(baris)}
     if metode == "DELETE":
         pid = _int(q, "id")
+        try:
+            if pid:
+                row = con.execute("SELECT tahun FROM pagu WHERE id=?", (pid,)).fetchone()
+                if row:
+                    store.pastikan_tahun_terbuka(con, int(row["tahun"] or 2026))
+            else:
+                store.pastikan_tahun_terbuka(con, _int(q, "tahun") or 2026)
+        except ValueError as e:
+            raise Api(str(e))
         if pid:
             con.execute("DELETE FROM pagu WHERE id=?", (pid,))
         else:
@@ -306,8 +361,14 @@ def api_salin_pagu(con, q, body):
     """Salin seluruh pagu dari satu tahap ke tahap lain."""
     dari = int(body.get("dari") or 0)
     ke = int(body.get("ke") or 0)
+    tahun = int(body.get("tahun") or 0) or int(
+        store.ambil_lembaga(con).get("tahun") or 2026)
     if not dari or not ke or dari == ke:
         raise Api("Tahap asal dan tujuan harus berbeda")
+    try:
+        store.pastikan_tahun_terbuka(con, tahun)
+    except ValueError as e:
+        raise Api(str(e))
     n = con.execute(
         """INSERT INTO pagu (kode, tahap_id, sumber_id, jumlah, tahun)
            SELECT kode, ?, sumber_id, jumlah, ? FROM pagu WHERE tahap_id=? AND tahun=?
@@ -342,9 +403,14 @@ def api_lanjutkan_sisa(con, q, body):
     """Tambahkan sisa pagu tahap asal ke rekening tujuan yang dipilih pengguna."""
     dari = int(body.get("dari") or 0)
     ke = int(body.get("ke") or 0)
-    tahun = int(body.get("tahun") or 0) or None
+    tahun = int(body.get("tahun") or 0) or int(
+        store.ambil_lembaga(con).get("tahun") or 2026)
     if not dari or not ke or dari == ke:
         raise Api("Tahap asal dan tujuan harus berbeda")
+    try:
+        store.pastikan_tahun_terbuka(con, tahun)
+    except ValueError as e:
+        raise Api(str(e))
     tahap = {t["id"]: t["nama"] for t in store.daftar_tahap(con)}
     if dari not in tahap or ke not in tahap:
         raise Api("Tahap tidak ditemukan", 404)
@@ -513,8 +579,53 @@ def api_buku(con, q, body):
     return store.buku_bulanan(con, tahun, bulan, jenis)
 
 
+def api_saldo_awal(con, q, body, metode="GET"):
+    tahun = (_int(q, "tahun") or int((body or {}).get("tahun") or 0)
+             or int(store.ambil_lembaga(con).get("tahun") or 0))
+    if not tahun:
+        raise Api("Tahun wajib diisi")
+    if metode == "GET":
+        d = store.ambil_saldo_awal(con, tahun)
+        r = store.ringkasan(con, tahun)
+        return {**d,
+                "saldo_akhir_kas": r["saldo_kas"],
+                "saldo_akhir_bank": r["saldo_bank"],
+                "saldo_akhir_total": r["saldo_kas"] + r["saldo_bank"],
+                "pajak_terutang": r["pajak_terutang"],
+                "jumlah_transaksi": r["jumlah_transaksi"]}
+    if metode == "POST":
+        try:
+            return store.simpan_saldo_awal(con, tahun, body or {})
+        except ValueError as e:
+            raise Api(str(e))
+    raise Api("Metode tidak dikenal", 405)
+
+
+def api_tutup_tahun(con, q, body):
+    tahun = int((body or {}).get("tahun") or 0)
+    if not tahun:
+        raise Api("Tahun wajib diisi")
+    try:
+        return store.tutup_tahun(con, tahun)
+    except ValueError as e:
+        raise Api(str(e))
+
+
+def api_buka_tahun(con, q, body):
+    tahun = int((body or {}).get("tahun") or 0)
+    if not tahun:
+        raise Api("Tahun wajib diisi")
+    if (body or {}).get("konfirmasi") != "buka":
+        raise Api("Kirim konfirmasi='buka' untuk membuka kunci tahun.")
+    try:
+        return store.buka_tahun(con, tahun)
+    except ValueError as e:
+        raise Api(str(e))
+
+
 def api_backup(con, q, body):
-    hasil = store.backup_db()
+    awalan = str((body or {}).get("awalan") or "bos")
+    hasil = store.backup_db(awalan)
     store.catat(con, "backup", hasil or "gagal")
     con.commit()
     return {"berkas": hasil}
@@ -522,6 +633,24 @@ def api_backup(con, q, body):
 
 def api_log(con, q, body):
     return [dict(r) for r in con.execute("SELECT * FROM log ORDER BY id DESC LIMIT 200")]
+
+
+def api_lampiran(con, q, body, metode="GET"):
+    if metode == "GET":
+        tid = _int(q, "transaksi_id")
+        if not tid:
+            raise Api("ID transaksi wajib")
+        return {"lampiran": store.daftar_lampiran(con, tid)}
+    if metode == "POST":
+        return {"id": store.simpan_lampiran(con, body["transaksi_id"], body["nama"],
+                                          body["tipe"], int(body["ukuran"]), body["data"])}
+    if metode == "DELETE":
+        lid = _int(q, "id")
+        if not lid:
+            raise Api("ID lampiran wajib")
+        store.hapus_lampiran(con, lid)
+        return {"ok": True}
+    raise Api("Metode tidak didukung", 405)
 
 
 def api_ekspor(con, q, body):
@@ -652,7 +781,7 @@ class Handler(BaseHTTPRequestHandler):
                 if metode == "POST":
                     con = store.koneksi()
                     try:
-                        hasil = api_backup(con, q, {})
+                        hasil = api_backup(con, q, self.baca_body())
                     finally:
                         con.close()
                     self.json(hasil)
@@ -701,6 +830,12 @@ class Handler(BaseHTTPRequestHandler):
 
         if kepala == "bootstrap" and metode == "GET":
             return api_bootstrap(con, q, body)
+        if kepala == "saldo-awal":
+            return api_saldo_awal(con, q, body, metode)
+        if kepala == "tutup-tahun" and metode == "POST":
+            return api_tutup_tahun(con, q, body)
+        if kepala == "buka-tahun" and metode == "POST":
+            return api_buka_tahun(con, q, body)
         if kepala == "ringkasan" and metode == "GET":
             return api_ringkasan(con, q, body)
         if kepala == "validasi" and metode == "POST":
@@ -739,6 +874,8 @@ class Handler(BaseHTTPRequestHandler):
             return api_lembaga(con, q, body, metode)
         if kepala == "aset":
             return api_aset(con, q, body, metode)
+        if kepala == "lampiran":
+            return api_lampiran(con, q, body, metode)
         raise Api(f"Rute /api/{rute} tidak dikenal", 404)
 
 

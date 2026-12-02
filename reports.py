@@ -414,7 +414,9 @@ def _bulan_default(con, tahun: int) -> int:
         return date.today().month
     baris = [t["tanggal"] for t in store.daftar_transaksi(con, tahun)]
     if not baris:
-        return date.today().month
+        # Tahun yang belum berjalan dimulai dari Januari, bukan bulan
+        # berjalan di komputer (mis. saat menyiapkan BKU 2027).
+        return 1 if tahun > date.today().year else date.today().month
     return max(int(t[5:7]) for t in baris)
 
 
@@ -590,6 +592,11 @@ def _ledger(con, lembaga, p, jenis: str) -> str:
                 uraian = f"({' + '.join(label)}) - {uraian}"
             if b.get("rincian"):
                 uraian += f" — {b['rincian']}"
+            if b.get("ke") == "Pajak" and b.get("masa_pajak"):
+                masa = str(b["masa_pajak"])
+                if len(masa) == 7 and masa[4] == "-":
+                    masa = f"{masa[5:7]}/{masa[:4]}"
+                uraian += f" — Masa {masa}"
             kol = {"ppn": 0.0, "pph21": 0.0, "pph22": 0.0, "pph23": 0.0, "pph4": 0.0}
             if b.get("ppn"):
                 kol["ppn"] += b["ppn"]
@@ -1288,7 +1295,8 @@ def lap_checklist(con, lembaga, p):
     if tahap_id:
         trx = [t for t in trx if t.get("tahap_id") == tahap_id]
     n_kuitansi = sum(1 for t in trx if t.get("kuitansi"))
-    n_faktur = sum(1 for t in trx if t.get("faktur"))
+    non_honor = [t for t in trx if not t.get("honor")]
+    n_faktur = sum(1 for t in non_honor if t.get("faktur"))
     n_foto = sum(1 for t in trx if t.get("foto"))
     n_honor = sum(1 for t in trx if t.get("honor") and t["ke"] == "Belanja")
     n_sspd = len([t for t in store.daftar_transaksi(con, tahun) if t["ke"] == "Pajak"])
@@ -1320,7 +1328,8 @@ def lap_checklist(con, lembaga, p):
           {baris(7, "Rekapitulasi Realisasi Anggaran", True, "Menu Laporan")}
           {baris(8, "Bukti pengeluaran / kuitansi", n_kuitansi > 0,
                  f"{n_kuitansi} dari {len(trx)} transaksi ditandai")}
-          {baris(9, "Faktur / nota toko", n_faktur > 0, f"{n_faktur} transaksi")}
+          {baris(9, "Faktur / nota toko", n_faktur > 0,
+                 f"{n_faktur} dari {len(non_honor)} transaksi non-honor")}
           {baris(10, "Daftar penerimaan honorarium", n_honor > 0, f"{n_honor} transaksi")}
           {baris(11, "Bukti setor pajak (SSPD)", sisa_pajak <= 0.5 and n_sspd > 0,
                  f"{n_sspd} setoran; terutang Rp {rp(sisa_pajak)}")}
@@ -1401,9 +1410,10 @@ def lap_rekap(con, lembaga, p):
         <th class="n" style="width:26mm">Sisa (Rp)</th><th style="width:16mm">%</th></tr></thead>
         <tbody>{''.join(detail)}</tbody></table>
 
-      <div class="info mt small">Ringkasan: dana diterima Rp {rp(r['dana_diterima'])} ·
-        realisasi Rp {rp(r['total_realisasi'])} · saldo kas Rp {rp(r['saldo_kas'])} ·
-        saldo bank Rp {rp(r['saldo_bank'])} · pajak terutang Rp {rp(r['pajak_terutang'])}.</div>
+      <div class="info mt small">Ringkasan: saldo awal Rp {rp(r['saldo_awal_total'])} ·
+        dana diterima Rp {rp(r['dana_diterima'])} · realisasi Rp {rp(r['total_realisasi'])} ·
+        saldo kas Rp {rp(r['saldo_kas'])} · saldo bank Rp {rp(r['saldo_bank'])} ·
+        pajak terutang Rp {rp(r['pajak_terutang'])}.</div>
       {ttd(lembaga, _tempat_ttd(lembaga), _tgl_laporan(lembaga, p))}
       {""}"""
     return bungkus("Rekapitulasi Realisasi Anggaran", isi, f"Tahun {tahun}")

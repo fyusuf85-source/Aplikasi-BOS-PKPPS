@@ -289,7 +289,8 @@ def jalankan(berkas: str, reset: bool = False) -> None:
         if aman:
             print(f"Cadangan pengaman: {aman}")
         for tabel in ("faktur_item", "honor_penerima", "aset", "transaksi",
-                      "pagu", "rekening", "tahap", "sumber", "log"):
+                      "pagu", "rekening", "tahap", "sumber", "log", "saldo_awal",
+                      "transaksi_lampiran"):
             con.execute(f"DELETE FROM {tabel}")
         con.execute("DELETE FROM sqlite_sequence")
         con.commit()
