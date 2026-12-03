@@ -246,8 +246,10 @@ function halamanAwal() {
   return "/?view=" + balik;
 }
 function tutupLaporan() {
-  // Selalu kembali ke halaman aplikasi asal (bukan menutup jendela).
-  window.location.replace(halamanAwal());
+  // Tutup jendela/tab direktori (bukan kembali ke halaman sebelumnya).
+  // Catatan: window.close() hanya bekerja untuk jendela yang dibuka via window.open().
+  // Untuk jendela standar, coba tutup dan jika gagal, kembali ke dashboard.
+  try { window.close(); } catch (e) { window.location.replace(halamanAwal()); }
 }
 document.addEventListener("keydown", function (e) {
   if (e.key === "Escape") tutupLaporan();

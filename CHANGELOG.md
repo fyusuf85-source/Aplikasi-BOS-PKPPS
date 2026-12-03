@@ -31,7 +31,7 @@ Semua perubahan signifikan pada aplikasi **BOS PKPPS** dicatat di file ini. Form
 - **Peringatan Pagu Real-Time** — Indikator visual saat nilai belanja melebihi sisa pagu.
 - **Search & Filter Transaksi** — Pencarian teks + filter bulan, tahap, dan sumber dana.
 - **Cetak Massal** — `kuitansi-massal` untuk pencetakan kuitansi sekaligus.
-- **Kembali ke Halaman Asal** — Setiap cetak PDF kembali ke halaman asal via `halamanAwal()`.
+- **Tutup Laporan (Direct Close)** — Tombol/kunci Esc langsung menutup tab/jendela cetak laporan. Jika `window.close()` gagal (browsers standar), akan dialihkan ke dashboard.
 
 ### Validasi & Kualitas
 - `py_compile` untuk semua file Python → lulus.
