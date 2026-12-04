@@ -258,13 +258,17 @@ def sheet_bku(wb, con, tahun, jenis: str, nama_sheet: str) -> None:
         b += 1
         for x in d["baris"]:
             no += 1
+            uraian = x["uraian"]
+            if jenis == "umum" and x.get("mutasi"):
+                nominal = f"{float(x['mutasi']):,.0f}".replace(",", ".")
+                uraian += f" — Mutasi {x.get('arah_mutasi', '')} Rp{nominal}"
             if jenis == "pajak":
-                isi_baris(ws, b, [no, x["tanggal"], x["no_bukti"], x["uraian"],
+                isi_baris(ws, b, [no, x["tanggal"], x["no_bukti"], uraian,
                                   x["jenis_pajak"], x.get("ppn", 0), x.get("potongan", 0),
                                   x["keluar"], x["saldo"]],
                           format_uang=(6, 7, 8, 9))
             else:
-                isi_baris(ws, b, [no, x["tanggal"], x["no_bukti"], x["uraian"], x["kode"],
+                isi_baris(ws, b, [no, x["tanggal"], x["no_bukti"], uraian, x["kode"],
                                   x["tahap"], x["masuk"], x["keluar"], x["saldo"]],
                           format_uang=(7, 8, 9))
             b += 1
