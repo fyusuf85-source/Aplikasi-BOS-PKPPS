@@ -1182,6 +1182,8 @@ function gantiJenisTransaksi(jenis) {
 
 function perbaruiFormTransaksi() {
   document.querySelectorAll("[data-jenis]").forEach((e) => {
+    // Kartu pemilih jenis transaksi selalu tampil; jangan ikut disembunyikan.
+    if (e.closest("#t-jenis-trx")) return;
     const daftar = String(e.dataset.jenis || "").split(/\s+/);
     e.style.display = daftar.includes(formJenis) ? "" : "none";
   });
