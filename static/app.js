@@ -2970,6 +2970,7 @@ async function viewLembaga() {
                 ${f("jenjang", "Jenjang", l.jenjang)}
                 ${f("tahun", "Tahun Anggaran", l.tahun)}
                 ${f("npwp", "NPWP Lembaga", l.npwp)}
+                ${f("kop", "Teks Kop Surat", l.kop, "penuh")}
               </div>
             </div>
             <div class="kartu" style="padding:16px">
@@ -2982,6 +2983,7 @@ async function viewLembaga() {
                 ${f("provinsi", "Provinsi", l.provinsi)}
                 ${f("telepon", "No. Telepon", l.telepon)}
                 ${f("email", "Alamat Email", l.email)}
+                ${f("website", "Website Lembaga", l.website)}
               </div>
             </div>
           </div>
@@ -3152,6 +3154,10 @@ async function simpanLembaga() {
   const d = {};
   kolom.forEach((k) => { d[k] = el("l-" + k).value.trim(); });
   d.tahun = Number(d.tahun) || new Date().getFullYear();
+  if (!d.nama) {
+    toast("Nama Lembaga wajib diisi.", true);
+    return;
+  }
   try {
     await api("/lembaga", { method: "PUT", body: JSON.stringify(d) });
     await boot(); toast("Identitas lembaga disimpan."); await viewLembaga();
