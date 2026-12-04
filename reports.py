@@ -1183,7 +1183,7 @@ def lap_honor(con, lembaga, p):
         data = [store.ambil_transaksi(con, t["id"]) for t in data]
         data = [t for t in data if t]
     if not data:
-        return bungkus("Daftar Penerimaan Honorarium",
+        return bungkus("Daftar Penerima",
                        "<p class='tengah'>Belum ada transaksi honorarium yang ditandai.</p>")
 
     bagian = []
@@ -1228,7 +1228,7 @@ def lap_honor(con, lembaga, p):
         </table>"""
         bagian.append(f"""<div class="honor-hal">
           {_identitas_laporan(lembaga, kanan=f"<div class='b'>TAHUN ANGGARAN {tahun}</div>")}
-          <h1>DAFTAR PENERIMAAN HONORARIUM</h1>
+          <h1>DAFTAR PENERIMA</h1>
           {info}
           <table class="kecil">
             <thead><tr><th style="width:9mm">No.</th><th>Nama</th>
@@ -1252,7 +1252,7 @@ def lap_honor(con, lembaga, p):
         </div>""")
 
     isi = "".join(bagian)
-    return bungkus("Daftar Penerimaan Honorarium", isi,
+    return bungkus("Daftar Penerima", isi,
                    f"{len(data)} transaksi · {total_orang} penerima")
 
 
