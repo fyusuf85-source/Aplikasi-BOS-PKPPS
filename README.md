@@ -371,7 +371,7 @@ PPK, tanpa mengubah berkas sumber:
 | Penutup bulanan “Pada hari ini …, Buku Kas Umum ditutup …” + rincian saldo bank/tunai | Sama, dihitung dari saldo posisi akhir bulan |
 | Judul “Buku Kas Pembantu Tunai/Bank” + saldo penutup masing-masing | Sama |
 | Buku Pajak berkolom PPN, PPh 21, PPh 22, PPh 23, PPh 4(2) | Sama |
-| Tanda terima honor: No., Nama/NIP, Jabatan, Volume, Satuan, @, Pajak, Jumlah, Jumlah Terima, Tanda Tangan | Daftar honor per transaksi memakai kolom ini, tanpa baris judul bantuan/periode |
+| Tanda terima honor: No., Nama/NIP, Jabatan, Volume, Satuan, @, Pajak, Jumlah, Jumlah Terima, Tanda Tangan | Daftar penerima per transaksi memakai kolom ini, tanpa baris judul bantuan/periode |
 | Kuitansi penerimaan memakai materai; LPJ tidak | Materai hanya di SPTB dan kuitansi penerimaan |
 
 Ide dari contoh yang belum dibuat (bisa ditambahkan bila diperlukan):

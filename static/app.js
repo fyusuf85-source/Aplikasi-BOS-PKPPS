@@ -798,49 +798,8 @@ async function formTransaksi(id) {
             <div class="bantu" id="t-pagu-ket">Pagu dan sisa tampil setelah rekening dipilih.</div></label>
         </div>
 
-        <div class="judul-bagian" data-jenis="belanja">Rekanan &amp; Dokumen Pendukung</div>
+        <div class="judul-bagian" data-jenis="belanja">Penerima &amp; Dokumen Pendukung</div>
         <div class="form-grid" data-jenis="belanja">
-          <div class="lapangan penuh">
-            <span class="label-lapangan">Rekanan / Toko (opsional)</span>
-            <div class="dua">
-              <input type="text" id="t-rekanan" list="daftar-rekanan"
-                value="${esc(t.penyedia || "")}" placeholder="Ketik nama toko, lalu pilih…" autocomplete="off">
-              <button type="button" class="tbl putih kecil" style="flex:0 0 auto"
-                onclick="toggleRekananBaru()">+ Baru</button>
-            </div>
-            <input type="hidden" id="t-rekanan-id" value="${t.rekanan_id || ""}">
-            <datalist id="daftar-rekanan">
-              ${(S.rekanan || []).map((r) => `<option value="${esc(r.nama)}">${esc(r.nama_jenis || r.jenis)}${r.pkp ? " · PKP" : ""}</option>`).join("")}
-            </datalist>
-            <div class="bantu" id="t-rekanan-info"></div>
-
-            <div id="panel-rekanan-baru" class="panel-baru sembunyi">
-              <div class="judul-bagian" style="margin-top:0">Tambah rekanan baru</div>
-              <div class="form-grid">
-                <label class="lapangan"><span>Nama <i class="wajib">*</i></span>
-                  <input type="text" id="r-nama" placeholder="Nama toko / penyedia"></label>
-                <label class="lapangan"><span>Jenis</span>
-                  <select id="r-jenis">
-                    <option value="toko">Toko / Barang</option>
-                    <option value="jasa">Jasa</option>
-                    <option value="orang">Orang</option>
-                  </select></label>
-                <label class="lapangan penuh"><span>Alamat</span>
-                  <input type="text" id="r-alamat" placeholder="Alamat lengkap"></label>
-                <label class="lapangan"><span>Telepon</span>
-                  <input type="text" id="r-telepon"></label>
-                <label class="lapangan"><span>NPWP</span>
-                  <input type="text" id="r-npwp"></label>
-                <label class="cek-baris penuh"><input type="checkbox" id="r-pkp">
-                  Rekanan PKP (memungut PPN)</label>
-              </div>
-              <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">
-                <button type="button" class="tbl putih kecil" onclick="toggleRekananBaru(false)">Batal</button>
-                <button type="button" class="tbl kecil" onclick="simpanRekananBaru()">Simpan Rekanan</button>
-              </div>
-            </div>
-          </div>
-
           <label class="lapangan penuh"><span>Penerima (opsional)</span>
             <input type="text" id="t-penerima" value="${esc(t.penerima || "")}"
               placeholder="Nama penerima barang/jasa"></label>
@@ -956,7 +915,7 @@ async function formTransaksi(id) {
           <button type="button" class="aktif" data-tab="faktur" data-jenis="belanja"
             onclick="gantiTabTransaksi('faktur')">Rincian Faktur</button>
           <button type="button" data-tab="honor" data-jenis="belanja"
-            onclick="gantiTabTransaksi('honor')">Daftar Honor</button>
+            onclick="gantiTabTransaksi('honor')">Daftar Penerima</button>
           <button type="button" data-tab="lampiran"
             onclick="gantiTabTransaksi('lampiran')">Lampiran Bukti</button>
           <button type="button" data-tab="validasi"
@@ -970,9 +929,49 @@ async function formTransaksi(id) {
               onclick="tambahItemFaktur()">+ Baris</button>
           </div>
           <div class="form-grid" style="margin-bottom:12px">
-            <label class="lapangan penuh"><span>No. Faktur / Nota</span>
+            <div class="lapangan">
+              <span class="label-lapangan">Rekanan / Toko (opsional)</span>
+              <div class="dua">
+                <input type="text" id="t-rekanan" list="daftar-rekanan"
+                  value="${esc(t.penyedia || "")}" placeholder="Ketik nama toko, lalu pilih…" autocomplete="off">
+                <button type="button" class="tbl putih kecil" style="flex:0 0 auto"
+                  onclick="toggleRekananBaru()">+ Baru</button>
+              </div>
+              <input type="hidden" id="t-rekanan-id" value="${t.rekanan_id || ""}">
+              <datalist id="daftar-rekanan">
+                ${(S.rekanan || []).map((r) => `<option value="${esc(r.nama)}">${esc(r.nama_jenis || r.jenis)}${r.pkp ? " · PKP" : ""}</option>`).join("")}
+              </datalist>
+              <div class="bantu" id="t-rekanan-info"></div>
+            </div>
+            <label class="lapangan"><span>No. Faktur / Nota</span>
               <input type="text" id="t-no-faktur" value="${esc(t.no_faktur || "")}">
               <div class="bantu">Nomor faktur/nota dari rekanan atau penyedia.</div></label>
+
+            <div id="panel-rekanan-baru" class="panel-baru sembunyi penuh">
+              <div class="judul-bagian" style="margin-top:0">Tambah rekanan baru</div>
+              <div class="form-grid">
+                <label class="lapangan"><span>Nama <i class="wajib">*</i></span>
+                  <input type="text" id="r-nama" placeholder="Nama toko / penyedia"></label>
+                <label class="lapangan"><span>Jenis</span>
+                  <select id="r-jenis">
+                    <option value="toko">Toko / Barang</option>
+                    <option value="jasa">Jasa</option>
+                    <option value="orang">Orang</option>
+                  </select></label>
+                <label class="lapangan penuh"><span>Alamat</span>
+                  <input type="text" id="r-alamat" placeholder="Alamat lengkap"></label>
+                <label class="lapangan"><span>Telepon</span>
+                  <input type="text" id="r-telepon"></label>
+                <label class="lapangan"><span>NPWP</span>
+                  <input type="text" id="r-npwp"></label>
+                <label class="cek-baris penuh"><input type="checkbox" id="r-pkp">
+                  Rekanan PKP (memungut PPN)</label>
+              </div>
+              <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">
+                <button type="button" class="tbl putih kecil" onclick="toggleRekananBaru(false)">Batal</button>
+                <button type="button" class="tbl kecil" onclick="simpanRekananBaru()">Simpan Rekanan</button>
+              </div>
+            </div>
           </div>
           <div class="tabel-bungkus area-tabel">
             <table class="tabel compact" id="tabel-faktur">
@@ -989,7 +988,7 @@ async function formTransaksi(id) {
 
         <div data-panel="honor" id="kotak-honor" style="display:none">
           <div class="judul-bagian" style="display:flex;align-items:center;gap:12px;margin-top:0;flex-wrap:wrap">
-            Daftar Penerima Honorarium
+            DAFTAR PENERIMA
             <label style="display:flex;align-items:center;gap:6px;font-weight:400;font-size:12px">
               Potongan pajak
               <select id="t-honor-pajak" style="padding:4px 8px">
@@ -1006,11 +1005,11 @@ async function formTransaksi(id) {
               onclick="tambahHonor()">+ Baris</button>
           </div>
           <div class="tabel-bungkus area-tabel">
-            <table class="tabel compact" id="tabel-honor">
+            <table class="tabel compact tabel-penerima" id="tabel-honor">
               <thead><tr><th>Nama</th><th>Jabatan</th>
-                <th style="width:60px">Vol</th><th style="width:70px">Satuan</th>
-                <th style="width:110px">Bruto</th><th style="width:110px">Potongan</th>
-                <th style="width:110px" class="n">Neto</th><th style="width:40px"></th></tr></thead>
+                <th style="width:55px">Vol</th><th style="width:70px">Satuan</th>
+                <th style="width:105px">Bruto</th><th style="width:105px">Potongan</th>
+                <th style="width:105px" class="n">Neto</th><th style="width:36px"></th></tr></thead>
               <tbody></tbody>
             </table>
           </div>
@@ -1050,7 +1049,7 @@ async function formTransaksi(id) {
           <div class="judul-bagian" style="margin-top:0">Kelengkapan SPJ</div>
           <div style="display:grid;gap:8px;font-size:13px">
             ${[["t-kuitansi", "kuitansi", "Kuitansi"], ["t-faktur-c", "faktur", "Faktur / nota"],
-               ["t-st-c", "surat_tugas", "Surat Tugas"], ["t-sk-c", "sk", "SK Panitia"], ["t-honor-c", "honor", "Daftar honor"], ["t-foto", "foto", "Foto dokumentasi"]]
+               ["t-st-c", "surat_tugas", "Surat Tugas"], ["t-sk-c", "sk", "SK Panitia"], ["t-honor-c", "honor", "Daftar Penerima"], ["t-foto", "foto", "Foto dokumentasi"]]
               .map(([i, k, l]) => `<label class="cek-baris"><input type="checkbox" id="${i}"
                 ${(k === "surat_tugas" ? stPerlu : t[k]) ? "checked" : ""}> ${l}</label>`).join("")}
           </div>
@@ -2708,8 +2707,8 @@ async function viewLaporan() {
         `<button class="tbl kecil" onclick="cetak('surat-tugas',{id:el('lap-trx').value})">Cetak ST</button>`, "▱"),
       kartu("SK Panitia", "Cetak Surat Keputusan dan Susunan Panitia kegiatan.",
         `<button class="tbl kecil" onclick="cetak('sk-panitia',{id:el('lap-trx').value})">Cetak SK</button>`, "▤"),
-      kartu("Daftar Penerimaan Honor", "Rekap penerima honorarium beserta potongan PPh.",
-        `<button class="tbl kecil" onclick="cetak('honor')">Cetak daftar honor</button>`, "≡"),
+      kartu("Daftar Penerima", "Rekap penerima honorarium beserta potongan PPh.",
+        `<button class="tbl kecil" onclick="cetak('honor')">Cetak daftar penerima</button>`, "≡"),
       kartu("Buku Aset / Inventaris", "Daftar barang inventaris yang dibeli dengan dana BOS.",
         `<button class="tbl kecil" onclick="cetak('aset')">Cetak buku aset</button>`, "▣"),
       kartu("Checklist Kelengkapan SPJ", "Daftar periksa berkas SPJ dengan status otomatis.",
