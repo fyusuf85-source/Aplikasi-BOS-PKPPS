@@ -263,12 +263,13 @@ input[readonly] { background: #f3f5f4; color: #4c5b54; }
 /* ----------------------------------------------------------- form dinamis -- */
 .form-layout {
   display: grid;
-  grid-template-columns: 1fr 340px;
+  grid-template-columns: minmax(0, 1fr) 340px;
   gap: 20px;
   align-items: start;
 }
+.form-utama { min-width: 0; }
 @media (max-width: 960px) {
-  .form-layout { grid-template-columns: 1fr; }
+  .form-layout { grid-template-columns: minmax(0, 1fr); }
   .form-samping { position: static; }
 }
 .form-samping {
