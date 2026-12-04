@@ -747,6 +747,8 @@ async function formTransaksi(id) {
   if (tahunTrx > new Date().getFullYear() && String(t.tanggal || "").slice(0, 4) !== String(tahunTrx)) {
     t.tanggal = `${tahunTrx}-01-01`;
   }
+  // Surat tugas dianggap perlu bila checkbox SPJ dicentang atau data lama sudah ada.
+  const stPerlu = Boolean(t.surat_tugas) || Boolean(t.no_surat_tugas);
 
   const isi = `
     <div class="form-layout">
@@ -761,6 +763,7 @@ async function formTransaksi(id) {
             </button>`).join("")}
         </div>
 
+        <div class="judul-bagian" style="margin-top:0">Informasi Transaksi</div>
         <div class="form-grid">
           <label class="lapangan"><span>Tanggal <i class="wajib">*</i></span>
             <input type="date" id="t-tanggal" value="${esc(t.tanggal)}"></label>
@@ -775,13 +778,16 @@ async function formTransaksi(id) {
           <label class="lapangan penuh" data-jenis="belanja"><span>Rincian (opsional)</span>
             <input type="text" id="t-rincian" value="${esc(t.rincian || "")}"
               placeholder="mis. 5 rim kertas, 2 kotak spidol"></label>
+        </div>
 
-          <label class="lapangan" data-jenis="terima belanja"><span>Tahap</span>
+        <div class="judul-bagian" data-jenis="terima belanja">Anggaran</div>
+        <div class="form-grid" data-jenis="terima belanja">
+          <label class="lapangan"><span>Tahap</span>
             <select id="t-tahap">
               <option value="">—</option>
               ${S.tahap.map((x) => `<option value="${x.id}" ${t.tahap_id == x.id ? "selected" : ""}>${esc(x.nama)}</option>`).join("")}
             </select></label>
-          <label class="lapangan" data-jenis="terima belanja"><span>Sumber Dana</span>
+          <label class="lapangan"><span>Sumber Dana</span>
             <select id="t-sumber">
               ${S.sumber.map((x) => `<option value="${x.id}" ${t.sumber_id == x.id ? "selected" : ""}>${esc(x.nama)}</option>`).join("")}
             </select></label>
@@ -790,8 +796,11 @@ async function formTransaksi(id) {
             <span>Kode Rekening <i class="wajib">*</i></span>
             <select id="t-kode">${opsiRekening(t.kode, t.tahap_id, t.sumber_id)}</select>
             <div class="bantu" id="t-pagu-ket">Pagu dan sisa tampil setelah rekening dipilih.</div></label>
+        </div>
 
-          <div class="lapangan penuh" data-jenis="belanja">
+        <div class="judul-bagian" data-jenis="belanja">Rekanan &amp; Dokumen Pendukung</div>
+        <div class="form-grid" data-jenis="belanja">
+          <div class="lapangan penuh">
             <span class="label-lapangan">Rekanan / Toko <i class="wajib">*</i></span>
             <div class="dua">
               <input type="text" id="t-rekanan" list="daftar-rekanan"
@@ -832,39 +841,37 @@ async function formTransaksi(id) {
             </div>
           </div>
 
-          <label class="lapangan" data-jenis="belanja"><span>No. Faktur / Nota</span>
-            <input type="text" id="t-no-faktur" value="${esc(t.no_faktur || "")}"></label>
-          <label class="lapangan" data-jenis="belanja"><span>No. Surat Tugas</span>
-            <div class="dua">
-              <input type="text" id="t-no-st" value="${esc(t.no_surat_tugas || "")}" placeholder="Otomatis" readonly>
-              <label class="tbl putih kecil" style="display:flex;align-items:center;padding:0 8px">
-                <input type="checkbox" id="t-st-perlu" onchange="toggleST(this.checked)" ${t.no_surat_tugas ? "checked" : ""}> Perlu
-              </label>
-            </div>
-          </label>
-          <label class="lapangan" data-jenis="belanja"><span>Tgl. Surat Tugas</span>
-            <input type="date" id="t-tgl-st" value="${t.tgl_surat_tugas || ""}" onchange="updateST()"></label>
+          <label class="lapangan penuh"><span>Penerima (opsional)</span>
+            <input type="text" id="t-penerima" value="${esc(t.penerima || "")}"
+              placeholder="Nama penerima barang/jasa"></label>
 
-          <div id="panel-st" class="lapangan penuh ${t.no_surat_tugas ? "" : "sembunyi"}" data-jenis="belanja">
-            <span class="label-lapangan">Daftar Penerima Surat Tugas</span>
-            <table class="tabel compact" id="tabel-st">
-              <thead><tr><th>Nama</th><th>NIP</th><th>Jabatan</th><th style="width:40px"></th></tr></thead>
-              <tbody></tbody>
-            </table>
-            <button type="button" class="tbl putih kecil" style="margin-top:8px" onclick="tambahST()">+ Baris Penerima</button>
+          <div id="panel-st" class="lapangan penuh ${stPerlu ? "" : "sembunyi"}">
+            <span class="label-lapangan">Dokumen Surat Tugas</span>
+            <div class="form-grid">
+              <label class="lapangan"><span>No. Surat Tugas</span>
+                <input type="text" id="t-no-st" value="${esc(t.no_surat_tugas || "")}" placeholder="Otomatis" readonly></label>
+              <label class="lapangan"><span>Tanggal Surat Tugas</span>
+                <input type="date" id="t-tgl-st" value="${t.tgl_surat_tugas || ""}" onchange="updateST()"></label>
+            </div>
             <div style="margin-top:12px">
+              <span class="label-lapangan">Daftar Penerima Surat Tugas</span>
+              <table class="tabel compact" id="tabel-st">
+                <thead><tr><th>Nama</th><th>NIP</th><th>Jabatan</th><th style="width:40px"></th></tr></thead>
+                <tbody></tbody>
+              </table>
+              <button type="button" class="tbl putih kecil" style="margin-top:8px" onclick="tambahST()">+ Baris Penerima</button>
+            </div>
+            <div class="form-grid" style="margin-top:12px">
               <label class="lapangan penuh"><span>Keperluan</span>
                 <input type="text" id="t-st-keperluan" value="${esc(t.st_keperluan || "")}" placeholder="Contoh: Mengikuti Bimtek"></label>
-              <div class="form-grid">
-                <label class="lapangan"><span>Tanggal Kegiatan</span>
-                  <input type="text" id="t-st-hari" value="${esc(t.st_hari || "")}" placeholder="Contoh: 01 Jan 2026 atau 01 - 03 Jan 2026"></label>
-                <label class="lapangan"><span>Tempat</span>
-                  <input type="text" id="t-st-tempat" value="${esc(t.st_tempat || "")}" placeholder="Contoh: Hotel ABC"></label>
-              </div>
+              <label class="lapangan"><span>Tanggal Kegiatan</span>
+                <input type="text" id="t-st-hari" value="${esc(t.st_hari || "")}" placeholder="Contoh: 01 Jan 2026 atau 01 - 03 Jan 2026"></label>
+              <label class="lapangan"><span>Tempat</span>
+                <input type="text" id="t-st-tempat" value="${esc(t.st_tempat || "")}" placeholder="Contoh: Hotel ABC"></label>
             </div>
           </div>
 
-          <div id="panel-sk" class="lapangan penuh ${t.sk ? "" : "sembunyi"}" data-jenis="belanja">
+          <div id="panel-sk" class="lapangan penuh ${t.sk ? "" : "sembunyi"}">
             <span class="label-lapangan">Data SK Panitia</span>
             <div class="form-grid">
               <label class="lapangan"><span>Nomor SK</span><input type="text" id="sk-nomor" value="${esc(t.sk_panitia?.[0]?.nomor || "")}"></label>
@@ -878,11 +885,10 @@ async function formTransaksi(id) {
             </table>
             <button type="button" class="tbl putih kecil" style="margin-top:8px" onclick="tambahSK()">+ Baris Panitia</button>
           </div>
+        </div>
 
-          <label class="lapangan" data-jenis="belanja"><span>Penerima (opsional)</span>
-            <input type="text" id="t-penerima" value="${esc(t.penerima || "")}"
-              placeholder="Nama penerima barang/jasa"></label>
-
+        <div class="judul-bagian">Nilai &amp; Pembayaran</div>
+        <div class="form-grid">
           <label class="lapangan"><span id="t-nilai-label">Nilai / DPP <i class="wajib">*</i></span>
             <input type="number" id="t-nilai" min="0" step="1" value="${Number(t.nilai) || ""}">
             <div class="bantu" id="t-nilai-ket"></div></label>
@@ -939,12 +945,14 @@ async function formTransaksi(id) {
             <input type="month" id="t-masa" value="${esc((t.tanggal || "").slice(0, 7))}"></label>
           <label class="lapangan" data-jenis="pajak"><span>Uraian setor</span>
             <input type="text" id="t-uraian-setor" placeholder="mis. Setor PPh 22 masa November"></label>
+        </div>
 
+        <div class="judul-bagian">Catatan</div>
+        <div class="form-grid">
           <label class="lapangan penuh"><span>Catatan</span>
             <input type="text" id="t-catatan" value="${esc(t.catatan || "")}"></label>
         </div>
-
-        <div class="tab-form" id="tab-form-transaksi">
+        <div class="tab-form" id="tab-form-transaksi" style="margin-top:18px">
           <button type="button" class="aktif" data-tab="faktur" data-jenis="belanja"
             onclick="gantiTabTransaksi('faktur')">Rincian Faktur</button>
           <button type="button" data-tab="honor" data-jenis="belanja"
@@ -960,6 +968,11 @@ async function formTransaksi(id) {
             Rincian Faktur / Nota
             <button type="button" class="tbl putih kecil" style="margin-left:auto"
               onclick="tambahItemFaktur()">+ Baris</button>
+          </div>
+          <div class="form-grid" style="margin-bottom:12px">
+            <label class="lapangan penuh"><span>No. Faktur / Nota</span>
+              <input type="text" id="t-no-faktur" value="${esc(t.no_faktur || "")}">
+              <div class="bantu">Nomor faktur/nota dari rekanan atau penyedia.</div></label>
           </div>
           <div class="tabel-bungkus area-tabel">
             <table class="tabel compact" id="tabel-faktur">
@@ -1039,7 +1052,7 @@ async function formTransaksi(id) {
             ${[["t-kuitansi", "kuitansi", "Kuitansi"], ["t-faktur-c", "faktur", "Faktur / nota"],
                ["t-st-c", "surat_tugas", "Surat Tugas"], ["t-sk-c", "sk", "SK Panitia"], ["t-honor-c", "honor", "Daftar honor"], ["t-foto", "foto", "Foto dokumentasi"]]
               .map(([i, k, l]) => `<label class="cek-baris"><input type="checkbox" id="${i}"
-                ${t[k] ? "checked" : ""}> ${l}</label>`).join("")}
+                ${(k === "surat_tugas" ? stPerlu : t[k]) ? "checked" : ""}> ${l}</label>`).join("")}
           </div>
         </div>
       </div>
@@ -1068,7 +1081,7 @@ async function formTransaksi(id) {
   (t.sk_panitia?.[0]?.anggota || []).forEach((a) => tambahSK(a));
   (t.honor_penerima || []).forEach((h) => tambahHonor(h));
   if (!t.faktur_item?.length) tambahItemFaktur();
-  if (!t.surat_tugas_penerima?.length && t.no_surat_tugas) {
+  if (stPerlu && !t.surat_tugas_penerima?.length) {
     if (t.penerima) tambahST({ nama: t.penerima });
     else tambahST();
   }
@@ -1141,8 +1154,13 @@ async function formTransaksi(id) {
     perbaruiSaranPajak();
     jadwalkanValidasi();
   });
-  ["t-kuitansi", "t-faktur-c", "t-st-c", "t-sk-c", "t-honor-c", "t-foto"].forEach((i) =>
+  ["t-kuitansi", "t-faktur-c", "t-sk-c", "t-honor-c", "t-foto"].forEach((i) =>
     el(i)?.addEventListener("change", perbaruiRingkasan));
+  el("t-st-c")?.addEventListener("change", (e) => {
+    toggleST(e.target.checked);
+    perbaruiRingkasan();
+    jadwalkanValidasi();
+  });
   el("t-sk-c")?.addEventListener("change", (e) => toggleSK(e.target.checked));
 
   if (baru) nomorOtomatis();
@@ -1412,17 +1430,15 @@ function keRomawi(n) {
 }
 
 function toggleST(checked) {
-  const no = el("t-no-st");
-  const tgl = el("t-tgl-st");
   const panel = el("panel-st");
+  if (!panel) return;
   if (checked) {
-    if (tgl && !tgl.value) tgl.value = el("t-tanggal")?.value || new Date().toISOString().slice(0,10);
     panel.classList.remove("sembunyi");
+    const tgl = el("t-tgl-st");
+    if (tgl && !tgl.value) tgl.value = el("t-tanggal")?.value || new Date().toISOString().slice(0,10);
     updateST();
-    if (!el("tabel-st").querySelector("tbody tr")) tambahST();
+    if (!el("tabel-st")?.querySelector("tbody tr")) tambahST();
   } else {
-    if (no) no.value = "";
-    if (tgl) tgl.value = "";
     panel.classList.add("sembunyi");
   }
 }
@@ -1464,7 +1480,7 @@ function tambahST(x = {}) {
 function updateST() {
   const no = el("t-no-st");
   const tglVal = el("t-tgl-st")?.value;
-  if (el("t-st-perlu")?.checked && tglVal) {
+  if (no && el("t-st-c")?.checked && tglVal) {
     const d = new Date(tglVal);
     const bln = keRomawi(d.getMonth() + 1);
     const thn = d.getFullYear();
@@ -1636,6 +1652,7 @@ function ambilFormTransaksi() {
   else { dari = v("t-dari-mutasi") || "Kas"; ke = v("t-ke-mutasi") || "Bank"; }
 
   const belanja = formJenis === "belanja";
+  const perluST = belanja && Boolean(el("t-st-c")?.checked);
   const ppn = belanja ? n("t-ppn") : 0;
   const potongan = belanja ? n("t-potongan") : 0;
   let uraian = v("t-uraian");
@@ -1667,20 +1684,20 @@ function ambilFormTransaksi() {
     toko_alamat: "",
     toko_telp: "",
     no_faktur: belanja ? v("t-no-faktur") : "",
-    no_surat_tugas: belanja ? v("t-no-st") : "",
-    tgl_surat_tugas: belanja ? v("t-tgl-st") : "",
-    st_keperluan: belanja ? v("t-st-keperluan") : "",
-    st_hari: belanja ? v("t-st-hari") : "",
-    st_tempat: belanja ? v("t-st-tempat") : "",
+    no_surat_tugas: perluST ? v("t-no-st") : "",
+    tgl_surat_tugas: perluST ? v("t-tgl-st") : "",
+    st_keperluan: perluST ? v("t-st-keperluan") : "",
+    st_hari: perluST ? v("t-st-hari") : "",
+    st_tempat: perluST ? v("t-st-tempat") : "",
     catatan,
     kuitansi: belanja && el("t-kuitansi")?.checked ? 1 : 0,
     faktur: belanja && el("t-faktur-c")?.checked ? 1 : 0,
-    surat_tugas: belanja && el("t-st-c")?.checked ? 1 : 0,
+    surat_tugas: perluST ? 1 : 0,
     sk: belanja && el("t-sk-c")?.checked ? 1 : 0,
     honor: belanja && el("t-honor-c")?.checked ? 1 : 0,
     foto: belanja && el("t-foto")?.checked ? 1 : 0,
     faktur_item: belanja ? itemFaktur : [],
-    surat_tugas_penerima: belanja ? suratTugas : [],
+    surat_tugas_penerima: perluST ? suratTugas : [],
     sk_panitia: belanja ? skPanitia : [],
     honor_penerima: belanja ? honor : [],
   };
