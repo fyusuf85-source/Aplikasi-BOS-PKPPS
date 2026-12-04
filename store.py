@@ -1080,6 +1080,18 @@ def aliran(t: dict) -> dict:
     }
 
 
+def mutasi_internal(t: dict) -> bool:
+    """True bila transaksi hanya memindahkan dana antara Kas dan Bank.
+
+    Mutasi seperti ini tidak boleh dihitung sebagai penerimaan atau
+    pengeluaran operasional pada laporan gabungan. Buku pembantu kas dan
+    bank tetap memakai aliran per akun dari :func:`aliran`.
+    """
+    dari = str(t.get("dari") or "").strip()
+    ke = str(t.get("ke") or "").strip()
+    return dari in ("Kas", "Bank") and ke in ("Kas", "Bank") and dari != ke
+
+
 KOLOM_TRX = [
     "tanggal", "no_bukti", "uraian", "rincian", "kode", "tahap_id", "sumber_id",
     "dari", "ke", "nilai", "ppn", "potongan", "jenis_pajak", "arah_pajak",
@@ -1515,6 +1527,10 @@ def buku_bulanan(con, tahun: int, bulan: int, jenis: str = "umum") -> dict:
             masuk = t["ppn_hitung"] + t["potongan_hitung"]
             keluar = t["nilai"] if t["ke"] == "Pajak" else 0
             return masuk, keluar
+        # Buku umum menggabungkan kas dan bank. Mutasi antar-keduanya
+        # bersifat netral: jangan digross-up sebagai pemasukan/pengeluaran.
+        if mutasi_internal(t):
+            return 0.0, 0.0
         return t["masuk_kas"] + t["masuk_bank"], t["keluar_kas"] + t["keluar_bank"]
 
     awal_tahun = ambil_saldo_awal(con, tahun)
@@ -1536,6 +1552,7 @@ def buku_bulanan(con, tahun: int, bulan: int, jenis: str = "umum") -> dict:
         if not (awal <= tg < akhir) or not relevan(t, jenis):
             continue
         m, k = angka(t, jenis)
+        mutasi = mutasi_internal(t)
         saldo += m - k
         baris.append({
             "id": t["id"], "tanggal": t["tanggal"], "no_bukti": t["no_bukti"],
@@ -1546,6 +1563,8 @@ def buku_bulanan(con, tahun: int, bulan: int, jenis: str = "umum") -> dict:
             "no_sspd": t.get("no_sspd", ""), "masa_pajak": t.get("masa_pajak", ""),
             "ppn": t["ppn_hitung"], "potongan": t["potongan_hitung"],
             "dari": t["dari"], "ke": t["ke"],
+            "mutasi": t["nilai"] if mutasi else 0.0,
+            "arah_mutasi": f'{t["dari"]} → {t["ke"]}' if mutasi else "",
         })
     return {
         "tahun": tahun, "bulan": bulan, "jenis": jenis,

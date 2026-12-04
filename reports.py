@@ -653,6 +653,10 @@ def _ledger(con, lembaga, p, jenis: str) -> str:
             uraian = b["uraian"]
             if b.get("rincian"):
                 uraian += f" — {b['rincian']}"
+            # Opsi A1: kolom resmi BKU tetap, nominal mutasi dipindahkan
+            # ke uraian agar tidak tampil sebagai pemasukan/pengeluaran.
+            if jenis == "umum" and b.get("mutasi"):
+                uraian += f" — Mutasi {b.get('arah_mutasi', '')} Rp{rp(b['mutasi'])}"
             baris.append(
                 f"<tr><td class='k'>{tgl_id(b['tanggal'])}</td>"
                 f"<td class='c'>{_esc(b.get('kategori') or '')}</td>"
@@ -1830,13 +1834,17 @@ def lap_daftar(con, lembaga, p):
     baris = []
     total_in = total_out = 0.0
     for n, t in enumerate(data, 1):
-        masuk = t["masuk_kas"] + t["masuk_bank"]
-        keluar = t["keluar_kas"] + t["keluar_bank"]
+        mutasi = store.mutasi_internal(t)
+        masuk = 0.0 if mutasi else t["masuk_kas"] + t["masuk_bank"]
+        keluar = 0.0 if mutasi else t["keluar_kas"] + t["keluar_bank"]
         total_in += masuk
         total_out += keluar
+        uraian = t["uraian"]
+        if mutasi:
+            uraian += f" — Mutasi {t['dari']} → {t['ke']} Rp{rp(t['nilai'])}"
         baris.append(
             f"<tr><td class='c'>{n}</td><td class='c k'>{tgl_id(t['tanggal'])}</td>"
-            f"<td class='k'>{_esc(t.get('no_bukti') or '')}</td><td>{_esc(t['uraian'])}</td>"
+            f"<td class='k'>{_esc(t.get('no_bukti') or '')}</td><td>{_esc(uraian)}</td>"
             f"<td class='c k'>{_esc(t.get('kode') or '')}</td>"
             f"<td class='n'>{rp(masuk) if masuk else ''}</td>"
             f"<td class='n'>{rp(keluar) if keluar else ''}</td></tr>"

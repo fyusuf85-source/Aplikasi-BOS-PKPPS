@@ -179,6 +179,13 @@ function svgDoughnut(percent, color = "var(--hijau3)") {
     </svg>`;
 }
 
+function mutasiInternal(t) {
+  const dari = String(t?.dari || "").trim();
+  const ke = String(t?.ke || "").trim();
+  return (dari === "Kas" || dari === "Bank") &&
+    (ke === "Kas" || ke === "Bank") && dari !== ke;
+}
+
 function grafikAliran(S) {
   const bulanIni = new Date(S.tahun, new Date().getMonth(), 1);
   const labels = [];
@@ -187,7 +194,7 @@ function grafikAliran(S) {
     const d = new Date(bulanIni.getFullYear(), bulanIni.getMonth() - i, 1);
     const akhir = new Date(d.getFullYear(), d.getMonth() + 1, 0).toISOString().slice(0, 10);
     const awal = new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10);
-    const trx = S.trx.filter((t) => t.tanggal >= awal && t.tanggal <= akhir);
+    const trx = S.trx.filter((t) => t.tanggal >= awal && t.tanggal <= akhir && !mutasiInternal(t));
     const masuk = trx.reduce((a, t) => a + (t.masuk_kas + t.masuk_bank || 0), 0);
     const keluar = trx.reduce((a, t) => a + (t.keluar_kas + t.keluar_bank || 0), 0);
     labels.push(BULAN[d.getMonth()]);
@@ -268,15 +275,19 @@ function viewDashboard() {
       <td style="width:110px"><div class="bar" style="margin:0"><span style="width:${Math.min(100, k.persen * 100)}%"></span></div></td>
     </tr>`).join("");
 
-  const terbaru = [...S.trx].slice(-8).reverse().map((t) => `
+  const terbaru = [...S.trx].slice(-8).reverse().map((t) => {
+    const mutasi = mutasiInternal(t);
+    const ket = mutasi ? `<div class="sub2">Mutasi ${esc(t.dari)} → ${esc(t.ke)}</div>` : "";
+    return `
     <tr>
       <td class="k">${tgl(t.tanggal)}</td>
       <td class="kode">${esc(t.no_bukti)}</td>
-      <td>${esc(t.uraian)}${t.kode ? `<div class="sub2">${esc(t.kode)} · ${esc(t.nama_rekening || "")}</div>` : ""}</td>
+      <td>${esc(t.uraian)}${t.kode ? `<div class="sub2">${esc(t.kode)} · ${esc(t.nama_rekening || "")}</div>` : ""}${ket}</td>
       <td class="k">${esc(t.nama_tahap || "")}</td>
-      <td class="n">${t.masuk_kas + t.masuk_bank ? num(t.masuk_kas + t.masuk_bank) : ""}</td>
-      <td class="n">${t.keluar_kas + t.keluar_bank ? num(t.keluar_kas + t.keluar_bank) : ""}</td>
-    </tr>`).join("");
+      <td class="n">${mutasi ? "—" : (t.masuk_kas + t.masuk_bank ? num(t.masuk_kas + t.masuk_bank) : "")}</td>
+      <td class="n">${mutasi ? "—" : (t.keluar_kas + t.keluar_bank ? num(t.keluar_kas + t.keluar_bank) : "")}</td>
+    </tr>`;
+  }).join("");
 
   const perhatian = [];
   if (tanpaKuitansi.length) perhatian.push(`${tanpaKuitansi.length} transaksi belanja belum ditandai punya kuitansi.`);
@@ -354,12 +365,13 @@ async function viewTransaksi() {
   if (S.f.q) q.set("q", S.f.q);
   const data = await api("/transaksi?" + q);
 
-  const masuk = data.reduce((a, t) => a + t.masuk_kas + t.masuk_bank, 0);
-  const keluar = data.reduce((a, t) => a + t.keluar_kas + t.keluar_bank, 0);
+  const masuk = data.reduce((a, t) => a + (mutasiInternal(t) ? 0 : t.masuk_kas + t.masuk_bank), 0);
+  const keluar = data.reduce((a, t) => a + (mutasiInternal(t) ? 0 : t.keluar_kas + t.keluar_bank), 0);
 
   const baris = data.map((t) => {
-    const masukT = t.masuk_kas + t.masuk_bank;
-    const keluarT = t.keluar_kas + t.keluar_bank;
+    const mutasi = mutasiInternal(t);
+    const masukT = mutasi ? 0 : t.masuk_kas + t.masuk_bank;
+    const keluarT = mutasi ? 0 : t.keluar_kas + t.keluar_bank;
     const pajak = [
       t.ppn_hitung > 0 ? `<span class="lencana kuning">PPN ${num(t.ppn_hitung)}</span>` : "",
       t.potongan_hitung > 0
@@ -367,7 +379,7 @@ async function viewTransaksi() {
         : "",
       t.ke === "Pajak" ? `<span class="lencana biru">Setor pajak</span>` : "",
     ].filter(Boolean).join(" ");
-    const aliran = `<span class="lencana abu">${esc(t.dari)} → ${esc(t.ke)}</span>`;
+    const aliran = `<span class="lencana abu">${mutasi ? "Mutasi " : ""}${esc(t.dari)} → ${esc(t.ke)}</span>`;
     return `<tr>
       <td class="k">${tgl(t.tanggal)}</td>
       <td class="kode">${esc(t.no_bukti || "-")}</td>
@@ -375,8 +387,8 @@ async function viewTransaksi() {
         <div class="sub2">${aliran} ${pajak}</div></td>
       <td class="k">${t.kode ? `<span class="kode">${esc(t.kode)}</span><div class="sub2">${esc(t.nama_rekening || "")}</div>` : ""}</td>
       <td class="k">${esc(t.nama_tahap || "")}</td>
-      <td class="n">${masukT ? num(masukT) : ""}</td>
-      <td class="n">${keluarT ? num(keluarT) : ""}</td>
+      <td class="n">${mutasi ? "—" : (masukT ? num(masukT) : "")}</td>
+      <td class="n">${mutasi ? "—" : (keluarT ? num(keluarT) : "")}</td>
       <td class="n">${num(t.nilai)}</td>
       <td class="c k">
         <button class="tautan" title="Kuitansi" onclick="cetak('kuitansi',{id:${t.id}})">Kuitansi</button>
