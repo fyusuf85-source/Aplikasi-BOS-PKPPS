@@ -801,7 +801,7 @@ async function formTransaksi(id) {
         <div class="judul-bagian" data-jenis="belanja">Rekanan &amp; Dokumen Pendukung</div>
         <div class="form-grid" data-jenis="belanja">
           <div class="lapangan penuh">
-            <span class="label-lapangan">Rekanan / Toko <i class="wajib">*</i></span>
+            <span class="label-lapangan">Rekanan / Toko (opsional)</span>
             <div class="dua">
               <input type="text" id="t-rekanan" list="daftar-rekanan"
                 value="${esc(t.penyedia || "")}" placeholder="Ketik nama toko, lalu pilih…" autocomplete="off">
@@ -1065,9 +1065,6 @@ async function formTransaksi(id) {
       if (!d.uraian.trim()) throw new Error("Uraian wajib diisi.");
       if (!(d.nilai > 0)) throw new Error("Nilai harus lebih besar dari 0.");
       if (d.ke === "Belanja" && !d.kode) throw new Error("Pilih kode rekening untuk belanja.");
-      if (d.ke === "Belanja" && !d.rekanan_id) {
-        throw new Error("Pilih rekanan dari daftar, atau klik “+ Baru” untuk menambah toko.");
-      }
       if (d.ke === "Pajak" && !d.jenis_pajak) throw new Error("Pilih jenis pajak yang disetor.");
       if (d.ke === "Pajak" && !d.no_sspd) throw new Error("Nomor SSPD/NTPN wajib diisi.");
       await simpanTransaksi(d, id);
@@ -1274,8 +1271,8 @@ function perbaruiRekanan() {
     info.innerHTML = `<span class="${r.pkp ? "teks-pkp" : ""}">${esc(bagian.join(" · "))}</span>`;
   } else {
     info.textContent = inp.value.trim()
-      ? "Rekanan baru. Klik “+ Baru” untuk menyimpan nama dan alamatnya."
-      : "Ketik nama toko, lalu pilih dari daftar.";
+      ? "Nama akan disimpan sebagai penyedia. Klik “+ Baru” untuk melengkapi alamat dan telepon."
+      : "Opsional: ketik nama toko, atau klik “+ Baru” untuk mendaftarkannya.";
   }
 }
 
