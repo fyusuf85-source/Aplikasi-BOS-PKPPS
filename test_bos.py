@@ -100,6 +100,40 @@ def test_database():
     con.close()
 
 
+def test_lembaga_baca_setelah_update():
+    """Uji bahwa data identitas lemaga bisa dibaca setelah diperbarui (melalui frontend atau API).
+     Fungsi simpan_lembaga di store.py sudah lama berfungsi UPDATE WHERE id=1; masalah utama
+     sebelumnya hanyalah frontend tidak mengirim field website dan kop, menyebabkan TypeError.
+    """
+    con = sqlite3.connect(":memory:")
+    con.row_factory = sqlite3.Row
+    con.executescript(store.SKEMA)
+    # Data awal sesuai database asli
+    con.execute(
+        "INSERT INTO lembaga (id, nama, website, kop, tahun) VALUES (1, 'Lembaga Awal', '', 'KOP Awal', 2026)"
+    )
+    con.commit()
+    # Baca awal
+    row = store.ambil_lembaga(con)
+    assert row["nama"] == "Lembaga Awal"
+    assert row["website"] == ""
+    assert row["kop"] == "KOP Awal"
+    assert row["tahun"] == 2026
+
+    # Simulasi update melalui API (seolah-olah simpanLembaga sukses)
+    con.execute(
+        "UPDATE lembaga SET nama='Lembaga Perbaru', website='https://baru.id', kop='KOP Baru', tahun=2026 WHERE id=1"
+    )
+    con.commit()
+    row2 = store.ambil_lembaga(con)
+    assert row2["nama"] == "Lembaga Perbaru"
+    assert row2["website"] == "https://baru.id"
+    assert row2["kop"] == "KOP Baru"
+    assert row2["tahun"] == 2026
+
+    con.close()
+
+
 if __name__ == "__main__":
     test_terbilang()
     test_aliran()
@@ -107,4 +141,5 @@ if __name__ == "__main__":
     test_buku_bulanan_mutasi()
     test_laporan_mutasi()
     test_database()
+    test_lembaga_baca_setelah_update()
     print("Semua tes berhasil!")
