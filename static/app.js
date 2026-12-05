@@ -598,6 +598,19 @@ async function viewPajak() {
     </td>
   </tr>`).join("");
 
+  const tarifPajak = data.tarif_pajak || {};
+  const barisTarif = Object.entries(tarifPajak).map(([jenis, persen]) => `
+    <tr>
+      <td><b>${esc(jenis)}</b></td>
+      <td class="n">
+        <input type="number" step="0.1" min="0" max="100" id="tarif-${CSS.escape(jenis)}" value="${persen}" style="width:90px; text-align:right; padding:4px 6px"> %
+      </td>
+      <td class="c">
+        <button class="tbl putih kecil" onclick="simpanTarifPajak('${esc(jenis)}')">Simpan</button>
+      </td>
+    </tr>
+  `).join("");
+
   el("isi").innerHTML = `
     <div class="kumpulan-kartu">
       <div class="kartu-kecil">
@@ -622,24 +635,59 @@ async function viewPajak() {
       </div>
     </div>
 
-    <div class="kartu" style="margin-top:20px">
-      <div class="kepala">
-        <h2>Rekapitulasi Kewajiban Pajak</h2>
-        <div class="kanan">
-          <button class="tbl kecil" onclick="formTransaksi()">+ Catat Transaksi / Setor Pajak</button>
+    <div class="grid" style="display:grid; grid-template-columns: 2fr 1fr; gap: 20px; margin-top:20px">
+      <div class="kartu">
+        <div class="kepala">
+          <h2>Rekapitulasi Kewajiban Pajak</h2>
+          <div class="kanan">
+            <button class="tbl kecil" onclick="formTransaksi()">+ Catat Transaksi / Setor Pajak</button>
+          </div>
+        </div>
+        <div class="badan tanpa">
+          <div class="tabel-bungkus">
+            <table class="tabel">
+              <thead><tr><th>Jenis Pajak</th><th>Sifat</th><th class="n">Dipungut</th>
+                <th class="n">Dipotong</th><th class="n">Disetor</th><th class="n">Terutang</th>
+                <th>No. SSPD / NTPN</th><th class="c">Aksi</th></tr></thead>
+              <tbody>${baris || `<tr><td colspan="8" class="kosong">Belum ada kewajiban pajak.</td></tr>`}</tbody>
+            </table>
+          </div>
         </div>
       </div>
-      <div class="badan tanpa">
-        <div class="tabel-bungkus">
-          <table class="tabel">
-            <thead><tr><th>Jenis Pajak</th><th>Sifat</th><th class="n">Dipungut</th>
-              <th class="n">Dipotong</th><th class="n">Disetor</th><th class="n">Terutang</th>
-              <th>No. SSPD / NTPN</th><th class="c">Aksi</th></tr></thead>
-            <tbody>${baris || `<tr><td colspan="8" class="kosong">Belum ada kewajiban pajak.</td></tr>`}</tbody>
-          </table>
+
+      <div class="kartu">
+        <div class="kepala">
+          <h2>Pengaturan Tarif Pajak</h2>
+          <div class="ket">Persentase PPh</div>
+        </div>
+        <div class="badan tanpa">
+          <div class="tabel-bungkus">
+            <table class="tabel compact">
+              <thead><tr><th>Jenis</th><th class="n" style="width:110px">Tarif</th><th class="c" style="width:80px"></th></tr></thead>
+              <tbody>${barisTarif || `<tr><td colspan="3" class="kosong">Belum ada tarif pajak.</td></tr>`}</tbody>
+            </table>
+          </div>
         </div>
       </div>
     </div>`;
+}
+
+async function simpanTarifPajak(jenis) {
+  const elInput = document.getElementById("tarif-" + jenis);
+  if (!elInput) return;
+  const tarif = parseFloat(elInput.value);
+  if (isNaN(tarif) || tarif < 0) {
+    toast("Tarif pajak tidak sah", true);
+    return;
+  }
+  try {
+    await api("/tarif-pajak", {
+      method: "POST",
+      body: JSON.stringify({ jenis, tarif })
+    });
+    toast("Tarif " + jenis + " disimpan: " + tarif + "%");
+    await viewPajak();
+  } catch (e) { toast(e.message, true); }
 }
 
 function setorPajak(jenis, jumlah) {
