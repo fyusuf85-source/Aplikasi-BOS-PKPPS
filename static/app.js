@@ -2749,6 +2749,14 @@ async function viewLaporan() {
                    oninput="filterTrx(this.value)" style="margin-bottom:4px">
             <select id="lap-trx">${trxOpsi || `<option value="">belum ada transaksi</option>`}</select></div>
         </div>
+        <div class="lap-filter" style="margin-bottom:10px">
+          <label class="lapangan"><span>Sumber Dana Laporan</span>
+            <select id="lap-sumber" style="padding:6px 10px">
+              <option value="">-- Semua Sumber Dana --</option>
+              ${(S.sumber || []).map(s => `<option value="${s.id}">${esc(s.nama)}</option>`).join("")}
+            </select>
+          </label>
+        </div>
         <div class="lap-panduan"><span class="lap-panduan-ikon">i</span><span>Laporan terbuka di tab baru.
           Gunakan tombol <b>Cetak / Simpan PDF</b>, lalu pilih “Simpan sebagai PDF” pada dialog cetak.</span></div>
       </div>
@@ -2898,6 +2906,7 @@ function cetak(jenis, tambahan = {}) {
     }
   }
   if (el("lap-tanggal")) p.set("tanggal", el("lap-tanggal").value);
+  if (el("lap-sumber") && el("lap-sumber").value) p.set("sumber_id", el("lap-sumber").value);
   if (el("lap-dari")) p.set("dari", el("lap-dari").value);
   if (el("lap-sampai")) p.set("sampai", el("lap-sampai").value);
   if (jenis === "kuitansi" && !tambahan.id && el("lap-trx")) tambahan.id = el("lap-trx").value;

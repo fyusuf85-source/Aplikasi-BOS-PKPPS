@@ -1299,16 +1299,22 @@ def nomor_bukti_berikut(con, ke: str) -> str:
     return f"{pre}{maks + 1:02d}"
 
 
-def daftar_transaksi(con, tahun: int | None = None) -> list[dict]:
+def daftar_transaksi(con, tahun: int | None = None, sumber_id: int | None = None) -> list[dict]:
     sql = """SELECT t.*, r.nama AS nama_rekening, tp.nama AS nama_tahap, s.nama AS nama_sumber
              FROM transaksi t
              LEFT JOIN rekening r ON r.kode = t.kode
              LEFT JOIN tahap tp ON tp.id = t.tahap_id
              LEFT JOIN sumber s ON s.id = t.sumber_id"""
     args: list = []
+    conditions = []
     if tahun:
-        sql += " WHERE substr(t.tanggal,1,4) = ?"
+        conditions.append("substr(t.tanggal,1,4) = ?")
         args.append(str(tahun))
+    if sumber_id is not None:
+        conditions.append("t.sumber_id = ?")
+        args.append(sumber_id)
+    if conditions:
+        sql += " WHERE " + " AND ".join(conditions)
     sql += " ORDER BY t.tanggal, t.id"
     hasil = []
     for r in con.execute(sql, args):
@@ -1868,14 +1874,14 @@ def rekap_per_kategori(con, tahun: int | None = None, tahap_id: int | None = Non
     return out
 
 
-def buku_bulanan(con, tahun: int, bulan: int, jenis: str = "umum") -> dict:
+def buku_bulanan(con, tahun: int, bulan: int, jenis: str = "umum", sumber_id: int | None = None) -> dict:
     """Buku Kas Umum / Pembantu Kas / Bank / Pajak untuk satu bulan.
 
     jenis: umum | kas | bank | pajak
     """
     awal = date(tahun, bulan, 1)
     akhir = date(tahun + (bulan == 12), (bulan % 12) + 1, 1)
-    semua = daftar_transaksi(con, tahun)
+    semua = daftar_transaksi(con, tahun, sumber_id=sumber_id)
 
     def relevan(t, jenis):
         if jenis == "umum":

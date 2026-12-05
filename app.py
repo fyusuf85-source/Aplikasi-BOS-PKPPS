@@ -663,7 +663,8 @@ def api_buku(con, q, body):
     tahun = _int(q, "tahun") or 2026
     bulan = _int(q, "bulan") or 1
     jenis = _q(q, "jenis") or "umum"
-    return store.buku_bulanan(con, tahun, bulan, jenis)
+    sumber_id = _int(q, "sumber_id")
+    return store.buku_bulanan(con, tahun, bulan, jenis, sumber_id=sumber_id)
 
 
 def api_saldo_awal(con, q, body, metode="GET"):
@@ -780,6 +781,7 @@ def halaman_cetak(con, jenis: str, q) -> str:
         "tahun": tahun,
         "bulan": _int(q, "bulan"),
         "tahap_id": _int(q, "tahap_id"),
+        "sumber_id": _int(q, "sumber_id"),
         "id": _int(q, "id"),
         "dari": _q(q, "dari"),
         "sampai": _q(q, "sampai"),

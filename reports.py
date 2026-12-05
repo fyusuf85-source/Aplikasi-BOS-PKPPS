@@ -523,19 +523,20 @@ def _penutupan(con, lembaga, jenis: str, tahun: int, bulan: int, d: dict) -> str
       <table>{rincian}</table></div>"""
 
 
-def _target_baris_buku(con, tahun: int, bulan: int) -> int:
+def _target_baris_buku(con, tahun: int, bulan: int, sumber_id: int | None = None) -> int:
     """Jumlah baris transaksi terbanyak antara BKU dan buku kas Tunai.
 
     Dipakai supaya kotak tabel kedua buku memiliki tinggi yang sama.
     """
-    return max(len(store.buku_bulanan(con, tahun, bulan, j)["baris"])
+    return max(len(store.buku_bulanan(con, tahun, bulan, j, sumber_id=sumber_id)["baris"])
                for j in ("umum", "kas"))
 
 
 def _ledger(con, lembaga, p, jenis: str) -> str:
     tahun = _tahun(lembaga, p)
     bulan = int(p.get("bulan") or _bulan_default(con, tahun))
-    d = store.buku_bulanan(con, tahun, bulan, jenis)
+    sumber_id = int(p.get("sumber_id")) if p.get("sumber_id") else None
+    d = store.buku_bulanan(con, tahun, bulan, jenis, sumber_id=sumber_id)
     judul = {
         "umum": "BUKU KAS UMUM",
         "kas": "BUKU KAS PEMBANTU TUNAI",
@@ -680,7 +681,7 @@ def _ledger(con, lembaga, p, jenis: str) -> str:
             baris.append(f"<tr><td colspan='{len(kepala)}' class='c small' "
                          "style='padding:14px'>Belum ada transaksi pada bulan ini.</td></tr>")
         if jenis in ("umum", "kas"):
-            kosong = max(0, _target_baris_buku(con, tahun, bulan) - len(d["baris"]))
+            kosong = max(0, _target_baris_buku(con, tahun, bulan, sumber_id=int(p.get("sumber_id")) if p.get("sumber_id") else None) - len(d["baris"]))
             for _ in range(kosong):
                 baris.append("<tr class='baris-kosong'>"
                              + "<td></td>" * len(kepala) + "</tr>")
