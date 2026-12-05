@@ -479,6 +479,61 @@ def test_tarif_pajak_dan_audit():
     con.close()
 
 
+def test_log_api():
+    con = store.koneksi()
+    store.init_db()
+    # Mock log entry
+    store.catat(con, "test", "test log")
+    con.commit()
+    
+    # Test api_log
+    import app as a
+    logs = a.api_log(con, {}, {})
+    assert len(logs) >= 1
+    assert logs[0]["aksi"] == "test"
+    con.close()
+
+
+def test_tax_pajak_26():
+    con = store.koneksi()
+    store.init_db()
+    
+    # PPh 26 default 20%
+    assert store.hitung_pph(100_000, "PPh 26", con) == 20_000
+    
+    # Change to 25%
+    store.set_tarif_pajak(con, "PPh 26", 25)
+    assert store.hitung_pph(100_000, "PPh 26", con) == 25_000
+    con.close()
+
+
+def test_rupiah_edge():
+    # Negative test
+    try:
+        store.rupiah(-100)
+    except ValueError:
+        pass
+    else:
+        assert False, "Should raise ValueError for negative"
+    
+    # Large number
+    assert store.rupiah(1_000_000_000_000) == 1_000_000_000_000
+
+
+def test_tax_pajak_api():
+    con = store.koneksi()
+    store.init_db()
+    import app as a
+    # Test GET
+    tarif = a.api_tarif_pajak(con, {}, {}, metode="GET")
+    assert "PPh 26" in tarif
+    
+    # Test POST
+    a.api_tarif_pajak(con, {}, {"jenis": "PPh 26", "tarif": 30}, metode="POST")
+    assert store.tarif_pajak(con, "PPh 26") == 30.0
+    con.close()
+
+
 def test_server_lokal_http():
     """Uji nyata handler HTTP pada port sementara, bukan database produksi."""
     import http.client
