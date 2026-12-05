@@ -220,6 +220,10 @@ td.k { white-space: nowrap; }
 .ttd3 td { border: 0; padding: 0 4px; text-align: center; vertical-align: bottom; }
 .ttd3 .garis { padding-top: 46px; font-weight: 700; text-decoration: underline; }
 
+/* Semua sel tabel (header & isi) rata tengah vertikal.
+   Perataan horizontal, lebar, padding, dan tinggi tidak diubah. */
+th, td { vertical-align: middle !important; }
+
 @media print {
   .alat { display: none; }
   body { background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
