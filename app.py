@@ -513,9 +513,10 @@ def api_lanjutkan_sisa(con, q, body):
         sid = int(a.get("sumber_id") or 0)
         if sid not in sumber_id:
             raise Api("Sumber dana tidak ditemukan")
-        jumlah = float(a.get("jumlah") or 0)
-        if jumlah < 0:
-            raise Api("Jumlah alokasi tidak boleh negatif")
+        try:
+            jumlah = store.rupiah(a.get("jumlah"))
+        except ValueError as e:
+            raise Api(str(e))
         bersih.append((kode, sid, jumlah))
     if len(dipakai) != len(rincian):
         raise Api("Semua baris sisa harus dialokasikan")

@@ -27,6 +27,24 @@ def test_terbilang():
     assert "seratus" in store.terbilang(100000)
 
 
+def test_rupiah():
+    assert store.rupiah(None) == 0
+    assert store.rupiah("") == 0
+    assert store.rupiah(0) == 0
+    assert store.rupiah(1000) == 1000
+    assert store.rupiah("1000.4") == 1000
+    assert store.rupiah(1000.5) == 1001
+    assert store.rupiah("1000.5") == 1001
+    assert store.rupiah(0.49) == 0
+    for nilai in (-1, "-0.1", float("nan"), float("inf"), "bukan angka"):
+        try:
+            store.rupiah(nilai)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"rupiah({nilai!r}) seharusnya ditolak")
+
+
 def test_aliran():
     t = {"nilai": 100000, "potongan": 5000, "arah_pajak": "Potong", "dari": "Bank", "ke": "Belanja"}
     res = store.aliran(t)
@@ -106,6 +124,124 @@ def test_laporan_mutasi():
     assert "33.810.000" not in jumlah
 
     con.close()
+
+
+def test_simpan_uang_dibulatkan():
+    con = _db_uji()
+    tid = store.simpan_transaksi(con, {
+        "tanggal": "2026-06-01", "uraian": "Uji pembulatan", "dari": "Kas",
+        "ke": "Belanja", "nilai": 1000.4, "ppn": 0.5, "potongan": 0.5,
+        "faktur_item": [{"nama": "Barang", "qty": 2, "harga": 1000.4}],
+        "honor_penerima": [{"nama": "Orang", "volume": 1.5,
+                            "bruto": 1000.5, "potongan": 0.4}],
+    })
+    trx = con.execute(
+        "SELECT nilai, ppn, potongan FROM transaksi WHERE id=?", (tid,)
+    ).fetchone()
+    assert (trx["nilai"], trx["ppn"], trx["potongan"]) == (1000, 1, 1)
+    item = con.execute(
+        "SELECT qty, harga FROM faktur_item WHERE transaksi_id=?", (tid,)
+    ).fetchone()
+    assert item["qty"] == 2 and item["harga"] == 1000
+    honor = con.execute(
+        "SELECT volume, bruto, potongan FROM honor_penerima WHERE transaksi_id=?",
+        (tid,),
+    ).fetchone()
+    assert honor["volume"] == 1.5
+    assert (honor["bruto"], honor["potongan"]) == (1001, 0)
+
+    tid2 = store.simpan_transaksi(con, {
+        "tanggal": "2026-06-02", "uraian": "Uji 1000,5", "dari": "Kas",
+        "ke": "Belanja", "nilai": 1000.5,
+    })
+    assert con.execute(
+        "SELECT nilai FROM transaksi WHERE id=?", (tid2,)
+    ).fetchone()[0] == 1001
+
+    try:
+        store.simpan_transaksi(con, {
+            "tanggal": "2026-06-03", "uraian": "Negatif", "dari": "Kas",
+            "ke": "Belanja", "nilai": -1,
+        })
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Nilai uang negatif seharusnya ditolak")
+    con.close()
+
+
+def test_pagu_dan_saldo_awal_dibulatkan():
+    con = _db_uji()
+    store.simpan_pagu(con, [
+        {"kode": "1.1.1", "tahap_id": 1, "sumber_id": 1, "jumlah": 1000.5},
+    ], 2026)
+    pagu = store.daftar_pagu(con, 2026)[0]
+    assert pagu["jumlah"] == 1001
+
+    saldo = store.simpan_saldo_awal(con, 2026, {"kas": "1000.5", "bank": 2000.4})
+    assert (saldo["kas"], saldo["bank"], saldo["total"]) == (1001, 2000, 3001)
+    assert store.ambil_saldo_awal(con, 2026)["bank"] == 2000
+    con.close()
+
+
+def test_migrasi_skema_2():
+    import shutil
+
+    tmp = tempfile.mkdtemp(prefix="bos-migrasi-")
+    lama = (store.DATA_DIR, store.DB_PATH, store.BACKUP_DIR)
+    store.DATA_DIR = tmp
+    store.DB_PATH = os.path.join(tmp, "bos.db")
+    store.BACKUP_DIR = os.path.join(tmp, "backup")
+    try:
+        os.makedirs(tmp, exist_ok=True)
+        con = store.koneksi()
+        con.executescript(store.SKEMA)
+        con.execute("INSERT INTO meta (k, v) VALUES ('versi', '1.0')")
+        con.execute(
+            "INSERT INTO transaksi (tanggal, uraian, dari, ke, nilai, ppn, potongan) "
+            "VALUES ('2026-01-01', 'Lama', 'Kas', 'Belanja', 1000.4, 0.5, 0.4)"
+        )
+        con.execute(
+            "INSERT INTO pagu (kode, tahap_id, sumber_id, tahun, jumlah) "
+            "VALUES ('1.1.1', 1, 1, 2026, 2000.5)"
+        )
+        con.execute(
+            "INSERT INTO faktur_item (transaksi_id, nama, qty, harga) "
+            "VALUES (1, 'Barang', 1.5, 3000.4)"
+        )
+        con.execute(
+            "INSERT INTO honor_penerima (transaksi_id, nama, volume, bruto, potongan) "
+            "VALUES (1, 'Orang', 2.5, 4000.5, 0.4)"
+        )
+        con.execute(
+            "INSERT INTO saldo_awal (tahun, kas, bank) VALUES (2026, 5000.4, 6000.5)"
+        )
+        con.commit()
+        con.close()
+
+        store.init_db()
+        con = store.koneksi()
+        for tabel, kolom in store.KOLOM_UANG:
+            pecahan = con.execute(
+                f"SELECT COUNT(*) FROM {tabel} "
+                f"WHERE {kolom} IS NOT NULL AND {kolom} <> CAST({kolom} AS INTEGER)"
+            ).fetchone()[0]
+            assert pecahan == 0, (tabel, kolom)
+        assert con.execute("SELECT v FROM meta WHERE k='skema'").fetchone()[0] == "2"
+        assert con.execute("SELECT nilai FROM transaksi").fetchone()[0] == 1000
+        assert con.execute("SELECT jumlah FROM pagu").fetchone()[0] == 2001
+        assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        con.close()
+
+        cadangan = [f for f in os.listdir(store.BACKUP_DIR)
+                    if f.startswith("sebelum-migrasi-")]
+        assert len(cadangan) == 1
+        store.init_db()  # idempotent: tidak membuat cadangan migrasi baru
+        assert len([f for f in os.listdir(store.BACKUP_DIR)
+                    if f.startswith("sebelum-migrasi-")]) == 1
+    finally:
+        store.DATA_DIR, store.DB_PATH, store.BACKUP_DIR = lama
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def test_skema_database_sementara():
@@ -386,10 +522,14 @@ def test_database_produksi_opsional():
 
 TESTS = [
     test_terbilang,
+    test_rupiah,
     test_aliran,
     test_mutasi_internal,
     test_buku_bulanan_mutasi,
     test_laporan_mutasi,
+    test_simpan_uang_dibulatkan,
+    test_pagu_dan_saldo_awal_dibulatkan,
+    test_migrasi_skema_2,
     test_skema_database_sementara,
     test_lembaga_baca_setelah_update,
     test_proteksi_request,
