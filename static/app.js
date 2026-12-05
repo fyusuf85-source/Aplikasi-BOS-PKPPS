@@ -3292,8 +3292,38 @@ async function viewData() {
     </tr>`;
   }).join("");
 
-  const barisLog = log.map((x) => `<tr><td class="k">${esc(x.waktu)}</td>
-    <td><span class="lencana abu">${esc(x.aksi)}</span></td><td>${esc(x.detail || "")}</td></tr>`).join("");
+  const barisLog = log.map((x) => {
+    const id = x.id || "";
+    const diffClass = (x.objek || x.sebelum || x.sesudah) ? " diff" : "";
+    const btnLihat = (x.objek || x.sebelum || x.sesudah)
+      ? `<td class="n"><button class="tbl putih kecil" onclick="lihatDetailLog(${id})">Lihat</button></td>`
+      : "";
+    return `<tr class="tabel compact${diffClass}"><td class="k">${esc(x.waktu)}</td>
+      <td><span class="lencana abu">${esc(x.aksi)}</span></td><td>${esc(x.detail || "")}</td>${btnLihat}</tr>`;
+  }).join("");
+
+  async function lihatDetailLog(id) {
+    try {
+      const d = await api("/log?id=" + id);
+      const sebelum = d.sebelum ? JSON.parse(d.sebelum) : null;
+      const sesudah = d.sesudah ? JSON.parse(d.sesudah) : null;
+      const kunci = new Set();
+      if (sebelum) Object.keys(sebelum).forEach(k => kunci.add(k));
+      if (sesudah) Object.keys(sesudah).forEach(k => kunci.add(k));
+      const baris = [...kunci].map(k => {
+        const s = sebelum && k in sebelum ? String(sebelum[k]) : "—";
+        const u = sesudah && k in sesudah ? String(sesudah[k]) : "—";
+        const sama = s === u;
+        return `<tr><td>${esc(k)}</td><td class="${sama ? 'sama' : 'beda'}">${esc(s)}</td><td class="${sama ? 'sama' : 'beda'}">${esc(u)}</td></tr>`;
+      }).join("");
+      const isi = `
+        <table class="tabel compact diff">
+          <thead><tr><th>Kunci</th><th style="width:220px">Sebelum</th><th style="width:220px">Sesudah</th></tr></thead>
+          <tbody>${baris || `<tr><td colspan="3" class="kosong">Tidak ada detail perubahan.</td></tr>`}</tbody>
+        </table>`;
+      bukaModal("Perubahan " + esc(d.aksi), isi, { lebar: true });
+    } catch (e) { toast(e.message, true); }
+  }
 
   el("isi").innerHTML = `
     <div class="hal-tab" role="tablist">

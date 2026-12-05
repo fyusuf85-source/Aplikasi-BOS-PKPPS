@@ -288,7 +288,10 @@ CREATE TABLE IF NOT EXISTS log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     waktu TEXT,
     aksi TEXT,
-    detail TEXT
+    detail TEXT,
+    objek TEXT,
+    sebelum TEXT,
+    sesudah TEXT
 );
 
 CREATE TABLE IF NOT EXISTS saldo_awal (
@@ -490,6 +493,10 @@ def init_db() -> None:
         con.execute("INSERT INTO sumber (nama, urut) VALUES ('BOS Pusat', 1)")
     if not con.execute("SELECT 1 FROM meta WHERE k='versi'").fetchone():
         con.execute("INSERT INTO meta (k, v) VALUES ('versi', '1.0')")
+    kolom_log = {r[1] for r in con.execute("PRAGMA table_info(log)")}
+    for kolom in ("objek", "sebelum", "sesudah"):
+        if kolom not in kolom_log:
+            con.execute(f"ALTER TABLE log ADD COLUMN {kolom} TEXT")
     con.commit()
     migrasi_skema_2(con)
     con.close()
@@ -645,8 +652,40 @@ def pulihkan_db(nama: str) -> dict:
 
 
 def catat(con, aksi: str, detail: str = "") -> None:
+    catat_detail(con, aksi, detail, objek="", sebelum=None, sesudah=None)
+
+
+def catat_detail(
+    con,
+    aksi: str,
+    detail: str = "",
+    *,
+    objek: str = "",
+    sebelum=None,
+    sesudah=None,
+) -> None:
+    """Catat aktivitas ke log, opsional dengan tangkapan sebelum/sesudah.
+
+    ``sebelum`` dan ``sesudah`` disimpan sebagai JSON agar bisa ditampilkan
+    lewat endpoint detail tanpa menampilkan nilai mentah di daftar log.
+    """
+    import json as _json
+
     con.execute(
-        "INSERT INTO log (waktu, aksi, detail) VALUES (?,?,?)", (sekarang(), aksi, detail)
+        """INSERT INTO log (waktu, aksi, detail, objek, sebelum, sesudah)
+           VALUES (?,?,?,?,?,?)""",
+        (
+            sekarang(),
+            aksi,
+            detail,
+            objek,
+            _json.dumps(sebelum, default=str, ensure_ascii=False)
+            if sebelum is not None
+            else None,
+            _json.dumps(sesudah, default=str, ensure_ascii=False)
+            if sesudah is not None
+            else None,
+        ),
     )
 
 
@@ -737,7 +776,15 @@ def simpan_saldo_awal(con, tahun: int, d: dict) -> dict:
                VALUES (?,?,?,?,0,?,?)""",
             (tahun, kas, bank, catatan, now, now),
         )
-    catat(con, "saldo-awal", f"Simpan saldo awal {tahun}: kas {kas}, bank {bank}")
+    sebelum = ambil_saldo_awal(con, tahun) if row else None
+    catat_detail(
+        con,
+        "saldo-awal",
+        f"Simpan saldo awal {tahun}: kas {kas}, bank {bank}",
+        objek=f"saldo-awal:{tahun}",
+        sebelum=sebelum,
+        sesudah={"tahun": tahun, "kas": kas, "bank": bank, "catatan": catatan},
+    )
     con.commit()
     return ambil_saldo_awal(con, tahun)
 
@@ -845,9 +892,16 @@ def tutup_tahun(con, tahun: int) -> dict:
             (berikut, kas, bank, now, now),
         )
     con.execute("UPDATE lembaga SET tahun=? WHERE id=1", (berikut,))
-    catat(con, "tutup-tahun",
-          f"Tutup {tahun}: kas {kas}, bank {bank} → saldo awal {berikut}; "
-          f"pajak terutang {pajak}")
+    catat_detail(
+        con,
+        "tutup-tahun",
+        f"Tutup {tahun}: kas {kas}, bank {bank} → saldo awal {berikut}; pajak terutang {pajak}",
+        objek=f"tahun:{tahun}",
+        sebelum={"tahun": tahun, "kas": kas, "bank": bank, "terkunci": 0,
+                 "pajak_terutang": pajak},
+        sesudah={"tahun": berikut, "kas": kas, "bank": bank, "terkunci": 1,
+                 "pajak_terutang": pajak},
+    )
     con.commit()
     return {"ok": True, "tahun": tahun, "tahun_berikut": berikut,
             "kas": kas, "bank": bank, "total": kas + bank,
@@ -863,7 +917,18 @@ def buka_tahun(con, tahun: int) -> dict:
         "UPDATE saldo_awal SET terkunci=0, dikunci=NULL, diubah=? WHERE tahun=?",
         (sekarang(), tahun),
     )
-    catat(con, "buka-kunci", f"Buka kunci tahun {tahun}")
+    sebelum = dict(
+        con.execute("SELECT tahun, kas, bank, terkunci FROM saldo_awal WHERE tahun=?",
+                    (tahun,)).fetchone()
+    )
+    catat_detail(
+        con,
+        "buka-kunci",
+        f"Buka kunci tahun {tahun}",
+        objek=f"tahun:{tahun}",
+        sebelum=sebelum,
+        sesudah={**sebelum, "terkunci": 0},
+    )
     con.commit()
     return {"ok": True, "tahun": tahun, "cadangan": aman}
 
@@ -1085,13 +1150,37 @@ def simpan_pagu(con, baris: list[dict], tahun: int | None = None) -> None:
         kode = str(b.get("kode", "")).strip()
         if not kode:
             continue
+        t_id = int(b["tahap_id"])
+        s_id = int(b["sumber_id"])
+        jumlah = rupiah(b.get("jumlah"))
+        kunci = f"pagu:{kode}:{t_id}:{s_id}:{thn}"
+        lama = con.execute(
+            "SELECT jumlah FROM pagu WHERE kode=? AND tahap_id=? AND sumber_id=? AND tahun=?",
+            (kode, t_id, s_id, thn),
+        ).fetchone()
+        sebelum = int(lama["jumlah"]) if lama else None
         con.execute(
             """INSERT INTO pagu (kode, tahap_id, sumber_id, jumlah, tahun) VALUES (?,?,?,?,?)
                ON CONFLICT (kode, tahap_id, sumber_id, tahun) DO UPDATE SET jumlah=excluded.jumlah""",
-            (kode, int(b["tahap_id"]), int(b["sumber_id"]), rupiah(b.get("jumlah")), thn),
+            (kode, t_id, s_id, jumlah, thn),
+        )
+        catat_detail(
+            con,
+            "pagu",
+            f"Simpan pagu {kode} {thn}: {jumlah}",
+            objek=kunci,
+            sebelum={"jumlah": sebelum} if sebelum is not None else None,
+            sesudah={"jumlah": jumlah},
         )
         n += 1
-    catat(con, "pagu", f"Simpan {n} baris pagu {thn}")
+    catat_detail(
+        con,
+        "pagu",
+        f"Simpan {n} baris pagu {thn}",
+        objek=f"pagu:{thn}",
+        sebelum=None,
+        sesudah={"jumlah_baris": n},
+    )
     con.commit()
 
 
@@ -1329,13 +1418,22 @@ def simpan_transaksi(con, d: dict, tid: int | None = None) -> int:
         if lama:
             pastikan_tahun_terbuka(con, _tahun_dari(lama["tanggal"]))
 
+    objek = f"transaksi:{tid}" if tid else None
     if tid:
+        sebelum = ambil_transaksi(con, tid)
         data["diubah"] = sekarang()
         con.execute(
             "UPDATE transaksi SET " + ", ".join(f"{k}=?" for k in data) + " WHERE id=?",
             list(data.values()) + [tid],
         )
-        catat(con, "transaksi", f"Ubah #{tid} {data['uraian']}")
+        catat_detail(
+            con,
+            "transaksi",
+            f"Ubah #{tid} {data['uraian']}",
+            objek=objek,
+            sebelum=sebelum,
+            sesudah=data,
+        )
     else:
         data["dibuat"] = sekarang()
         data["diubah"] = sekarang()
@@ -1345,7 +1443,15 @@ def simpan_transaksi(con, d: dict, tid: int | None = None) -> int:
             list(data.values()),
         )
         tid = int(cur.lastrowid)
-        catat(con, "transaksi", f"Tambah #{tid} {data['uraian']}")
+        objek = f"transaksi:{tid}"
+        catat_detail(
+            con,
+            "transaksi",
+            f"Tambah #{tid} {data['uraian']}",
+            objek=objek,
+            sebelum=None,
+            sesudah=data,
+        )
 
     _simpan_anak(con, tid, "faktur_item", d.get("faktur_item") or [])
     _simpan_anak(con, tid, "surat_tugas_penerima", d.get("surat_tugas_penerima") or [])
@@ -1457,9 +1563,17 @@ def hapus_transaksi(con, tid: int) -> None:
     pastikan_tahun_terbuka(con, _tahun_dari(row["tanggal"]))
     # aset tidak memakai foreign key, jadi harus dihapus sendiri agar tidak
     # menjadi data yatim.
+    sebelum = ambil_transaksi(con, tid)
     con.execute("DELETE FROM aset WHERE transaksi_id=?", (tid,))
     con.execute("DELETE FROM transaksi WHERE id=?", (tid,))
-    catat(con, "transaksi", f"Hapus #{tid}")
+    catat_detail(
+        con,
+        "transaksi",
+        f"Hapus #{tid} {sebelum.get('uraian') if sebelum else ''}",
+        objek=f"transaksi:{tid}",
+        sebelum=sebelum,
+        sesudah=None,
+    )
     con.commit()
 
 
