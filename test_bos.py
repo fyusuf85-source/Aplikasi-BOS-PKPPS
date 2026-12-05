@@ -462,6 +462,23 @@ def test_audit_trail():
     con.close()
 
 
+def test_tarif_pajak_dan_audit():
+    con = store.koneksi()
+    store.init_db()
+    # Test default tarif
+    tarif = store.tarif_pajak(con)
+    assert tarif["PPh 21"] == 5
+    assert tarif["PPh 26"] == 20
+
+    # Test set tarif & audit
+    store.set_tarif_pajak(con, "PPh 26", 22)
+    assert store.tarif_pajak(con, "PPh 26") == 22.0
+
+    # Test hitung_pph
+    assert store.hitung_pph(1_000_000, "PPh 26", con) == 220_000
+    con.close()
+
+
 def test_server_lokal_http():
     """Uji nyata handler HTTP pada port sementara, bukan database produksi."""
     import http.client

@@ -109,6 +109,7 @@ def api_bootstrap(con, q, body):
         "rekap_kategori": store.rekap_per_kategori(con, tahun),
         "pajak": store.pajak_terutang(con, tahun),
         "rekanan": store.daftar_rekanan(con),
+        "tarif_pajak": store.tarif_pajak(con),
         "kategori": store.NAMA_KATEGORI,
         "saldo_awal": store.ambil_saldo_awal(con, tahun_saldo) if tahun_saldo else None,
         "tahun_terkunci": store.tahun_terkunci(con, tahun),
@@ -727,6 +728,21 @@ def api_log(con, q, body):
     return [dict(r) for r in con.execute("SELECT * FROM log ORDER BY id DESC LIMIT 200")]
 
 
+def api_tarif_pajak(con, q, body, metode="GET"):
+    if metode == "POST":
+        jenis = (body.get("jenis") or "").strip()
+        tarif = body.get("tarif")
+        if not jenis:
+            raise Api("Jenis pajak harus diisi")
+        try:
+            tarif = float(tarif)
+        except (TypeError, ValueError):
+            raise Api("Tarif harus angka")
+        store.set_tarif_pajak(con, jenis, tarif)
+        return {"ok": True, "jenis": jenis, "tarif": tarif}
+    return store.tarif_pajak(con)
+
+
 def api_diagnostik(con, q, body):
     return store.cek_kesehatan_data(con)
 
@@ -1002,6 +1018,8 @@ class Handler(BaseHTTPRequestHandler):
             return api_buku(con, q, body)
         if kepala == "log" and metode == "GET":
             return api_log(con, q, body)
+        if kepala == "tarif-pajak":
+            return api_tarif_pajak(con, q, body, metode)
         if kepala == "salin-pagu" and metode == "POST":
             return api_salin_pagu(con, q, body)
         if kepala == "sisa":
