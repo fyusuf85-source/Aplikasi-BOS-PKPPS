@@ -415,11 +415,28 @@ def api_pagu(con, q, body, metode="GET"):
         except ValueError as e:
             raise Api(str(e))
         if pid:
+            baris_lama = con.execute(
+                "SELECT kode, tahap_id, sumber_id, jumlah, tahun FROM pagu WHERE id=?",
+                (pid,),
+            ).fetchall()
             con.execute("DELETE FROM pagu WHERE id=?", (pid,))
         else:
+            baris_lama = con.execute(
+                "SELECT kode, tahap_id, sumber_id, jumlah, tahun FROM pagu "
+                "WHERE tahap_id=? AND sumber_id=? AND tahun=?",
+                (_int(q, "tahap_id"), _int(q, "sumber_id"), _int(q, "tahun") or 2026),
+            ).fetchall()
             con.execute("DELETE FROM pagu WHERE tahap_id=? AND sumber_id=? AND tahun=?",
                         (_int(q, "tahap_id"), _int(q, "sumber_id"), _int(q, "tahun") or 2026))
-        store.catat(con, "pagu", "Hapus pagu")
+        for r in baris_lama:
+            store.catat_detail(
+                con,
+                "pagu",
+                f"Hapus pagu {r['kode']} {r['tahun']}",
+                objek=f"pagu:{r['kode']}:{r['tahap_id']}:{r['sumber_id']}:{r['tahun']}",
+                sebelum={"jumlah": r["jumlah"]},
+                sesudah=None,
+            )
         con.commit()
         return {"ok": True}
     raise Api("Metode tidak dikenal", 405)
@@ -701,6 +718,12 @@ def api_backup(con, q, body):
 
 
 def api_log(con, q, body):
+    tid = _int(q, "id")
+    if tid:
+        row = con.execute("SELECT * FROM log WHERE id=?", (tid,)).fetchone()
+        if not row:
+            raise Api("Log tidak ditemukan", 404)
+        return dict(row)
     return [dict(r) for r in con.execute("SELECT * FROM log ORDER BY id DESC LIMIT 200")]
 
 
