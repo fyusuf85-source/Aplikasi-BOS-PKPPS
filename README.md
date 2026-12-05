@@ -1,6 +1,6 @@
 # Pembukuan BOS PKPPS
 
-**Versi 1.0.0** — lihat [CHANGELOG.md](CHANGELOG.md) untuk riwayat perubahan.
+**Versi 1.1.0** — lihat [CHANGELOG.md](CHANGELOG.md) untuk riwayat perubahan.
 
 Aplikasi web **offline** untuk pembukuan dan LPJ dana BOS PKPPS: mencatat penerimaan,
 belanja, potongan/setor pajak, menyusun laporan, mencetak lampiran SPJ, dan mengekspor
@@ -282,6 +282,23 @@ Menu *Data & Cadangan* → **Buat cadangan sekarang** menyimpan `bos-YYYYmmdd-HH
 Aplikasi menyimpan 40 cadangan manual terakhir. Lakukan sebelum perubahan besar dan
 setiap akhir bulan.
 
+### Mengunduh cadangan ke luar aplikasi
+
+Cadangan di `data\backup\` masih berada di disk yang sama dengan database. Agar aman
+bila komputer atau folder aplikasi rusak, unduh salinannya ke lokasi lain:
+
+1. Buka menu **Data & Cadangan**.
+2. Klik **Unduh cadangan terbaru**, atau tombol **Unduh** pada baris cadangan tertentu.
+3. Simpan berkas `.db` ke flashdisk, folder OneDrive/Google Drive, atau folder lain.
+4. Ulangi minimal **sekali seminggu**. Aplikasi menampilkan peringatan bila cadangan
+   belum pernah diunduh atau sudah lebih dari 7 hari.
+
+Berkas hasil unduhan bisa dipulihkan lewat tombol **Pulihkan** setelah disalin kembali
+ke `data\backup\`, atau dengan mengganti `data\bos.db` saat aplikasi ditutup.
+
+**Paket Pindah Komputer** juga langsung mengunduh cadangan terbaru, sehingga berkas
+tersebut bisa dibawa ke komputer baru tanpa menyalin seluruh folder aplikasi.
+
 ### Pemulihan dari dalam aplikasi
 
 1. Buka menu **Data & Cadangan**.
@@ -323,10 +340,13 @@ berbeda tidak dianggap ganda.
 bos-pkpps\
   jalankan.bat        klik dua kali untuk membuka aplikasi
   hentikan.bat        menghentikan server yang sedang berjalan
+  jalankan-tes.bat    menjalankan tes regresi tanpa command line
   buat-runtime.ps1    membuat folder runtime (sekali, butuh Python)
   runtime\            Python portabel + openpyxl (tanpa pemasangan)
+  requirements.txt    dependensi Python (openpyxl)
   app.py              server lokal + API
   store.py            database, aturan hitung, validasi, terbilang
+  test_bos.py         tes regresi (database sementara, bukan data asli)
   migrate.py          impor dari file .xlsm
   reports.py          template laporan siap cetak
   excel_export.py     ekspor .xlsx
@@ -405,7 +425,13 @@ Ide dari contoh yang belum dibuat (bisa ditambahkan bila diperlukan):
 ## 11. Catatan keamanan
 
 - Aplikasi hanya mendengarkan di `127.0.0.1` (komputer sendiri), tanpa login.
-- Jangan mengubah `BOS_HOST`/port menjadi terbuka ke jaringan tanpa pengamanan.
+- Server menolak `Host` dan `Origin` asing, mewajibkan header `X-BOS-API` untuk semua
+  `/api/*`, mewajibkan `Content-Type: application/json` untuk POST/PUT/PATCH, dan
+  membatasi body request maksimal 25 MB.
+- Halaman statis dan laporan cetak memakai header keamanan dasar (`nosniff`,
+  `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`).
+- Aplikasi hanya membaca `BOS_PORT`; tidak ada `BOS_HOST`. Jangan mengubah port menjadi
+  terbuka ke jaringan tanpa pengamanan tambahan.
 - Karena hanya satu pengguna, hindari membuka aplikasi di dua jendela untuk mengedit
   data yang sama dalam waktu bersamaan.
 - Simpan cadangan di lokasi terpisah (flashdisk/OneDrive) agar aman bila komputer
@@ -415,6 +441,11 @@ Ide dari contoh yang belum dibuat (bisa ditambahkan bila diperlukan):
 
 ## 12. Riwayat perubahan (ringkas)
 
+- **2026-12-05** — Versi **1.1.0**: proteksi request lokal (Host/Origin/header API,
+  Content-Type, batas body 25 MB, header keamanan), unduh cadangan ke luar aplikasi
+  dengan pengingat 7 hari, paket pindah langsung mengunduh, dan impor rekening massal
+  ditolak bila menghilangkan kode yang masih dipakai transaksi/pagu. Tes regresi
+  diperluas dan tidak lagi memakai database produksi.
 - **2026-11-29** — Perbaikan keamanan dan ketahanan data: akses file statis kini
   dibatasi ke folder `static` (menolak path absolut seperti `/C:/…`), nama jenis
   laporan pada halaman cetak di-escape, cadangan dibuat dengan API backup SQLite
