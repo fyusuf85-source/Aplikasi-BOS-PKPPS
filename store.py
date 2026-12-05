@@ -502,6 +502,81 @@ def init_db() -> None:
     con.close()
 
 
+# ------------------------------------------------------------ tarif pajak ---
+TARIF_PAJAK_DEFAULT = {
+    "PPh 21": 5,
+    "PPh 22": 1.5,
+    "PPh 23": 2,
+    "PPh 4(2)": 10,
+    "PPh 26": 20,
+}
+
+
+def tarif_pajak(con, jenis: str | None = None) -> dict | float | None:
+    """Baca tarif pajak dari ``meta.tarif_pajak`` (JSON).
+
+    Jika ``meta.tarif_pajak`` belum ada, ditambahkan default. Hanya tarif
+    yang tersimpan di meta yang dikembalikan; jenis yang tidak ada di meta
+    tapi ada di default akan dikembalikan nilai default-nya.
+    """
+    import json as _json
+
+    row = con.execute("SELECT v FROM meta WHERE k='tarif_pajak'").fetchone()
+    if row:
+        try:
+            simpan = _json.loads(row["v"])
+        except Exception:
+            simpan = {}
+    else:
+        simpan = {}
+        con.execute(
+            "INSERT INTO meta (k, v) VALUES ('tarif_pajak', ?)",
+            (_json.dumps(TARIF_PAJAK_DEFAULT, ensure_ascii=False),),
+        )
+        con.commit()
+
+    # Gabungkan default + simpan (simpan prioritas lebih tinggi)
+    gabung = dict(TARIF_PAJAK_DEFAULT)
+    gabung.update(simpan)
+
+    if jenis is not None:
+        return gabung.get(jenis)
+    return gabung
+
+
+def set_tarif_pajak(con, jenis: str, tarif: float | int) -> None:
+    """Simpan per-update satu tarif pajak ke ``meta.tarif_pajak`` (JSON)."""
+    import json as _json
+
+    row = con.execute("SELECT v FROM meta WHERE k='tarif_pajak'").fetchone()
+    if row:
+        try:
+            simpan = _json.loads(row["v"])
+        except Exception:
+            simpan = {}
+    else:
+        simpan = {}
+    simpan[jenis] = float(tarif)
+    con.execute(
+        "UPDATE meta SET v=? WHERE k='tarif_pajak'",
+        (_json.dumps(simpan, ensure_ascii=False),),
+    )
+    con.commit()
+
+
+def hitung_pph(nilai: int, jenis: str, con) -> int:
+    """Hitung nominal PPh dari DPP (nilai) dan tarif aktif jenis PPh.
+
+    Hasil dibulatkan ke rupiah bulat (ROUND_HALF_UP) via :func:`rupiah`.
+    """
+    tar = tarif_pajak(con, jenis)
+    if tar is None:
+        return 0
+    return rupiah(nilai * (tar / 100.0))
+
+
+
+
 def backup_db(awalan: str = "bos") -> str | None:
     """Salin database ke folder cadangan.
 
@@ -1999,12 +2074,13 @@ def cek_validasi(con, d: dict, tid: int | None = None) -> list[dict]:
     # pajak
     if ke == "Belanja":
         if not is_honor and total > 2_000_000:
-            saran_pph = rupiah(nilai * 0.015)
+            tar_pph22 = tarif_pajak(con, "PPh 22") or 1.5
+            saran_pph = rupiah(nilai * (tar_pph22 / 100.0))
             if potongan <= 0:
                 hasil.append({
                     "level": "warning",
                     "pesan": (f"Nilai di atas Rp2 juta. Bila pembelian barang, "
-                              f"PPh 22 1,5% = {saran_pph:,.0f} perlu dipotong."),
+                              f"PPh 22 {tar_pph22}% = {saran_pph:,.0f} perlu dipotong."),
                 })
             if ppn <= 0:
                 if rekanan and rekanan.get("pkp"):
