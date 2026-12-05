@@ -4,6 +4,37 @@ Semua perubahan signifikan pada aplikasi **BOS PKPPS** dicatat di file ini. Form
 
 ---
 
+## [1.1.0] — 2026-12-05
+
+### Keamanan Lokal
+- **Host/Origin allowlist** — Server hanya menerima `127.0.0.1` dan `localhost` pada port aktif; domain asing (DNS rebinding) dan `Origin` asing ditolak.
+- **Header API** — Semua `/api/*` mewajibkan header `X-BOS-API: 1`; preflight `OPTIONS` ditolak.
+- **Content-Type** — POST/PUT/PATCH wajib `application/json`.
+- **Batas body** — Request lebih dari 25 MB ditolak dengan HTTP 413; `Transfer-Encoding` tidak didukung.
+- **Header keamanan** — `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, dan `Cross-Origin-Resource-Policy` pada setiap jawaban.
+
+### Cadangan
+- **Unduh cadangan** — Tombol **Unduh** per cadangan dan **Unduh cadangan terbaru**; berkas `.db` tersimpan ke folder unduhan browser.
+- **Paket Pindah** — Langsung membuat dan mengunduh cadangan terbaru.
+- **Pengingat** — Aplikasi menampilkan peringatan bila cadangan belum pernah diunduh atau sudah lebih dari 7 hari.
+- **Validasi nama berkas** — Path traversal (`../`, path absolut) ditolak saat mengunduh/memulihkan.
+
+### Impor Rekening
+- **Guard kode terpakai** — Impor massal ditolak (HTTP 409) bila ada kode yang masih dipakai transaksi/pagu dan tidak disertakan.
+- **Validasi daftar** — Kode ganda dan baris tanpa kode ditolak sebelum data diubah.
+
+### Pengujian & Dokumentasi
+- **14 tes regresi** — Tidak lagi memakai database produksi; mencakup keamanan request (termasuk handler HTTP nyata), impor rekening, backup/pulihkan, kunci tahun, dan skema.
+- **`jalankan-tes.bat`** — Menjalankan tes tanpa command line.
+- **`requirements.txt`** — Mencatat dependensi `openpyxl`.
+- Dokumentasi backup, keamanan, dan pemulihan diperbarui; penyebutan `BOS_HOST` yang tidak didukung dihapus.
+
+### Catatan
+- Tidak ada perubahan skema database, perhitungan pembukuan, atau format laporan.
+- PIN/login, uang integer/Decimal, rekonsiliasi bank, dan PDF langsung tetap direncanakan untuk tahap berikutnya.
+
+---
+
 ## [1.0.0] — 2026-12-02
 
 ### Fitur Inti

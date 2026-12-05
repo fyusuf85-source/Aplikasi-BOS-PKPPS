@@ -57,39 +57,44 @@ Aplikasi **BOS PKPPS** adalah aplikasi desktop offline berbasis web (jalan di br
 
 ### Langkah Update Aman:
 1. **Buat Cadangan**: Masuk ke menu **Data & Cadangan** → **Buat cadangan sekarang**.
-2. Salin folder `data/` ke lokasi aman (misal ke flash disk / folder backup lain) sebagai langkah ekstra.
+2. Klik **Unduh cadangan terbaru**, lalu simpan berkas `.db` ke flash disk / folder cloud.
 3. **Salin file baru** (dari paket update) ke dalam folder aplikasi yang sama.
    - Ganti/overwite semua file **kecuali** folder `data/`.
    - Jika tidak yakin, ganti semua file kecuali `data/bos.db`.
 4. Jalankan aplikasi seperti biasa (`jalankan.bat`).
 5. Cek menu **Data & Cadangan** → tab **Ekspor & Log** untuk memastikan data masih ada.
 
-**Catatan**: Perubahan struktur database (jika ada) akan ditangani secara otomatis oleh sistem migrasi (`migrate.py`) saat aplikasi dijalankan.
+**Catatan**: Perubahan struktur database (jika ada) ditangani otomatis oleh
+`store.init_db()` saat aplikasi dijalankan. `migrate.py` hanya dipakai untuk impor
+awal dari file Excel `.xlsm`, bukan untuk pembaruan biasa.
 
 ---
 
 ## 5) Pindah Komputer (Migrasi Perangkat Baru)
 
-### Metode A — Salin Folder Lengkap (Paling Aman)
+### Metode A — Paket Pindah (Paling Mudah)
 1. **Di komputer lama**:
-   - Buka menu **Data & Cadangan** → **Paket Pindah Komputer** → klik **Buat Paket Pindah** (untuk memastikan cadangan terbaru).
-   - Copy seluruh folder `bos-pkpps/` ke flash disk.
+   - Buka menu **Data & Cadangan** → **Paket Pindah Komputer** → klik **Buat Paket Pindah**.
+   - Aplikasi membuat cadangan terbaru lalu langsung mengunduhnya (berkas `.db`).
+   - Simpan berkas tersebut di flash disk.
 2. **Di komputer baru**:
-   - Paste folder `bos-pkpps/` ke lokasi yang diinginkan (misal `D:\Aplikasi\`).
-   - Pastikan `runtime/` ada.
+   - Pasang folder aplikasi `bos-pkpps/` (termasuk `runtime/`).
    - Jalankan `jalankan.bat`.
-   - Buka menu **Data & Cadangan** → pilih cadangan terbaru → klik **Pulihkan**.
+   - Salin berkas `.db` tadi ke `data/backup/`.
+   - Buka menu **Data & Cadangan** → pilih cadangan tersebut → klik **Pulihkan**.
 
-### Metode B — Restore dari Cadangan Manual
-1. Salin file `.db` dari folder `data/backup/` ke komputer baru.
-2. Di komputer baru, jalankan aplikasi dan gunakan menu **Pulihkan** di tab **Cadangan & Pindah**.
+### Metode B — Unduh Cadangan Manual
+1. Di komputer lama, buka **Data & Cadangan**, klik **Unduh** pada cadangan yang dipilih.
+2. Simpan berkas `.db` ke flash disk, lalu salin ke folder `data/backup/` di komputer baru.
+3. Jalankan aplikasi di komputer baru dan gunakan menu **Pulihkan** di tab **Cadangan & Pindah**.
 
 ---
 
 ## 6) Tips Keamanan Data (Wajib)
 
-- Setiap akhir hari kerja, lakukan **Buat cadangan sekarang**.
+- Setiap akhir hari kerja, lakukan **Buat cadangan sekarang** lalu **Unduh cadangan terbaru**.
 - Simpan cadangan penting ke folder lain (flash disk / Google Drive / OneDrive) secara berkala.
+  Aplikasi mengingatkan bila cadangan belum pernah diunduh atau sudah lebih dari 7 hari.
 - Jangan jalankan aplikasi dari jaringan terbagi (`NAS`/`network share`) tanpa backup.
 - Hapus file cadangan yang sudah sangat lama secara berkala (opsional) untuk hemat ruang.
 
@@ -98,7 +103,8 @@ Aplikasi **BOS PKPPS** adalah aplikasi desktop offline berbasis web (jalan di br
 ## 7) Troubleshooting
 
 - **Aplikasi tidak bisa dibuka**: Periksa apakah port `8765` dipakai aplikasi lain. Tutup aplikasi lain dan coba lagi.
-- **Data hilang**: Pulihkan dari file `.db` terakhir di `data/backup/`.
+- **Data hilang**: Pulihkan dari file `.db` terakhir di `data/backup/`, atau dari salinan
+  yang pernah diunduh ke flash disk/cloud.
 - **Berkas lampiran tidak muncul**: Pastikan file `bos.db` yang dibuka adalah file yang benar dan tidak rusak.
 - **Laporan cetak beda orientasi**: Cek browser (gunakan Chrome/Edge) dan aktifkan **Background graphics** pada pengaturan cetak.
 
