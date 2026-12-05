@@ -2501,7 +2501,9 @@ async function hapusRekening(kode) {
 function imporRekening() {
   bukaModal("Impor Massal Kode Rekening", `
     <p class="info-kecil">Tulis satu rekening per baris dengan format
-      <code>kode | nama</code>. Seluruh daftar lama akan <b>diganti</b>.</p>
+      <code>kode | nama</code>. Seluruh daftar lama akan <b>diganti</b>.
+      Kode yang masih dipakai transaksi atau pagu wajib disertakan; impor
+      ditolak bila ada kode terpakai yang hilang.</p>
     <textarea id="impor-teks" style="min-height:220px;font-family:Consolas,monospace"
       placeholder="1.1 | Pelaksanaan Kegiatan Try Out\n6.12 | Honorarium Bendahara"></textarea>`, {
     teks: "Impor & ganti",
@@ -2513,7 +2515,18 @@ function imporRekening() {
         });
       if (!baris.length) throw new Error("Tidak ada baris yang bisa dibaca.");
       if (!confirm(`Ganti seluruh daftar rekening dengan ${baris.length} baris?`)) return;
-      await api("/rekening", { method: "POST", body: JSON.stringify(baris) });
+      try {
+        await api("/rekening", { method: "POST", body: JSON.stringify(baris) });
+      } catch (e) {
+        const terpakai = e.data && e.data.masalah && e.data.masalah.terpakai;
+        if (e.status === 409 && terpakai && terpakai.length) {
+          alert("Impor dibatalkan. Kode berikut masih dipakai dan wajib disertakan:\n\n" +
+            terpakai.map((x) => `• ${x.kode} — ${x.transaksi} transaksi, ${x.pagu} pagu`).join("\n") +
+            "\n\nTambahkan kode tersebut ke daftar impor, lalu coba lagi.");
+          e.sudahDitampilkan = true;
+        }
+        throw e;
+      }
       S.rekening = null; toast(`${baris.length} rekening diimpor.`);
     },
   });
@@ -3533,7 +3546,7 @@ function bukaModal(judul, isi, opsi = {}) {
         await boot();
         await render();
       } catch (e) {
-        toast(e.message, true);
+        if (!e.sudahDitampilkan) toast(e.message, true);
         btn.disabled = false;
         btn.textContent = teks;
       }

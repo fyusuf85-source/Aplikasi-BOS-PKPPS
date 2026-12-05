@@ -22,6 +22,7 @@ Semua perubahan signifikan pada aplikasi **BOS PKPPS** dicatat di file ini. Form
 ### Impor Rekening
 - **Guard kode terpakai** — Impor massal ditolak (HTTP 409) bila ada kode yang masih dipakai transaksi/pagu dan tidak disertakan.
 - **Validasi daftar** — Kode ganda dan baris tanpa kode ditolak sebelum data diubah.
+- **Pesan jelas** — Dialog menampilkan daftar kode yang masih dipakai beserta jumlah transaksi/pagu, sehingga pengguna tahu kode mana yang harus ditambahkan.
 
 ### Pengujian & Dokumentasi
 - **14 tes regresi** — Tidak lagi memakai database produksi; mencakup keamanan request (termasuk handler HTTP nyata), impor rekening, backup/pulihkan, kunci tahun, dan skema.
