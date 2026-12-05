@@ -33,12 +33,50 @@ MIME = {
     ".ico": "image/x-icon",
 }
 
+# --- proteksi request lokal -------------------------------------------------
+# Server hanya untuk 127.0.0.1/localhost. Header Host diperiksa agar domain
+# asing (DNS rebinding) tidak bisa membaca API. Header X-BOS-API mewajibkan
+# preflight untuk request lintas situs sehingga form/fetch sederhana ditolak.
+API_HEADER = "X-BOS-API"
+API_HEADER_VALUE = "1"
+MAX_BODY = 25 * 1024 * 1024  # 25 MB; cukup untuk lampiran base64 maks. 10 MB
+ALLOWED_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
+ALLOWED_ORIGINS = {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"}
+
 
 class Api(Exception):
     def __init__(self, pesan: str, kode: int = 400, data: dict | None = None):
         self.pesan = pesan
         self.kode = kode
         self.data = data or {}
+
+
+def _host_diizinkan(host: str | None) -> bool:
+    return bool(host) and host.strip().lower() in ALLOWED_HOSTS
+
+
+def _origin_diizinkan(origin: str | None) -> bool:
+    """Origin kosong diperbolehkan (request same-origin lama), origin asing tidak."""
+    if not origin:
+        return True
+    return origin.strip().lower() in ALLOWED_ORIGINS
+
+
+def _api_header_valid(nilai: str | None) -> bool:
+    return (nilai or "").strip() == API_HEADER_VALUE
+
+
+def _cek_ukuran_body(n) -> int:
+    """Validasi Content-Length. Angka tidak sah atau terlalu besar ditolak."""
+    try:
+        panjang = int(n or 0)
+    except (TypeError, ValueError):
+        raise Api("Content-Length tidak sah", 400)
+    if panjang < 0:
+        raise Api("Content-Length tidak sah", 400)
+    if panjang > MAX_BODY:
+        raise Api("Permintaan terlalu besar", 413)
+    return panjang
 
 
 def _q(query: dict[str, list[str]], nama: str, default=None):
@@ -76,7 +114,7 @@ def api_bootstrap(con, q, body):
         "tahun_terkunci": store.tahun_terkunci(con, tahun),
         "tahun": sorted({t["tanggal"][:4] for t in store.daftar_transaksi(con) if t["tanggal"]}),
         "tahun_tersedia": store.daftar_tahun(con),
-        "versi": "1.0",
+        "versi": "1.1.0",
     }
 
 
@@ -229,6 +267,10 @@ def api_rekening(con, q, body, metode="GET"):
     if metode == "GET":
         return store.daftar_rekening(con)
     if metode == "POST":
+        if not isinstance(body, (dict, list)):
+            raise Api("Format data rekening tidak sah")
+        if isinstance(body, list) and not body:
+            raise Api("Daftar rekening kosong.")
         daftar = body if isinstance(body, list) else [body]
         if len(daftar) == 1 and not isinstance(body, list):
             b = daftar[0]
@@ -246,6 +288,29 @@ def api_rekening(con, q, body, metode="GET"):
             store.catat(con, "rekening", f"Simpan rekening {kode}")
             con.commit()
             return {"ok": True, "kode": kode}
+        if not all(isinstance(x, dict) for x in daftar):
+            raise Api("Format baris rekening tidak sah")
+        masalah = store.validasi_impor_rekening(con, daftar)
+        if masalah["duplikat"]:
+            raise Api(
+                "Kode rekening ganda: " + ", ".join(masalah["duplikat"]),
+                400, {"masalah": masalah},
+            )
+        if masalah["kosong"]:
+            raise Api(
+                f"Ada {masalah['kosong']} baris tanpa kode rekening.",
+                400, {"masalah": masalah},
+            )
+        if masalah["terpakai"]:
+            rinci = ", ".join(
+                f"{x['kode']} ({x['transaksi']} transaksi, {x['pagu']} pagu)"
+                for x in masalah["terpakai"]
+            )
+            raise Api(
+                "Impor dibatalkan. Kode berikut masih dipakai dan wajib "
+                "disertakan: " + rinci,
+                409, {"masalah": masalah},
+            )
         store.simpan_rekening(con, daftar)
         return {"ok": True, "jumlah": len(daftar)}
     if metode == "DELETE":
@@ -685,7 +750,7 @@ def halaman_cetak(con, jenis: str, q) -> str:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "BOSPKPPS/1.0"
+    server_version = "BOSPKPPS/1.1"
 
     def log_message(self, fmt, *args):  # ringkas di konsol
         if "/api/" in (args[0] if args else ""):
@@ -697,6 +762,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", tipe)
         self.send_header("Content-Length", str(len(isi)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         for k, v in (ekstra or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -708,13 +778,24 @@ class Handler(BaseHTTPRequestHandler):
         self.kirim(kode, isi, "application/json; charset=utf-8", ekstra)
 
     def baca_body(self):
-        n = int(self.headers.get("Content-Length") or 0)
+        if self.headers.get("Transfer-Encoding"):
+            self.close_connection = True
+            raise Api("Transfer-Encoding tidak didukung", 400)
+        try:
+            n = _cek_ukuran_body(self.headers.get("Content-Length"))
+        except Api:
+            # Jangan biarkan sisa body dibaca sebagai request berikutnya.
+            self.close_connection = True
+            raise
         if not n:
             return {}
         raw = self.rfile.read(n)
+        if len(raw) != n:
+            self.close_connection = True
+            raise Api("Body permintaan tidak lengkap", 400)
         try:
             return json.loads(raw.decode("utf-8"))
-        except json.JSONDecodeError:
+        except (UnicodeDecodeError, json.JSONDecodeError):
             raise Api("Format JSON tidak sah")
 
     def berkas_statis(self, path: str):
@@ -749,11 +830,28 @@ class Handler(BaseHTTPRequestHandler):
     def do_DELETE(self):
         self.proses("DELETE")
 
+    def do_OPTIONS(self):
+        # Aplikasi tidak memakai CORS. Preflight lintas situs selalu ditolak.
+        self.kirim(403, b"Preflight tidak diizinkan", "text/plain; charset=utf-8")
+
     def proses(self, metode: str):
         urai = urllib.parse.urlsplit(self.path)
         path = urllib.parse.unquote(urai.path)
         q = urllib.parse.parse_qs(urai.query)
         try:
+            if not _host_diizinkan(self.headers.get("Host")):
+                raise Api("Host tidak diizinkan", 403)
+
+            if path.startswith("/api/"):
+                if not _api_header_valid(self.headers.get(API_HEADER)):
+                    raise Api("Permintaan API tidak sah", 403)
+                if not _origin_diizinkan(self.headers.get("Origin")):
+                    raise Api("Origin tidak diizinkan", 403)
+                if metode in ("POST", "PUT", "PATCH"):
+                    tipe = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+                    if tipe != "application/json":
+                        raise Api("Content-Type harus application/json", 415)
+
             if path.startswith("/cetak/"):
                 jenis = path.split("/cetak/", 1)[1]
                 con = store.koneksi()
@@ -778,12 +876,37 @@ class Handler(BaseHTTPRequestHandler):
                            {"Content-Disposition": f'attachment; filename="{nama}"'})
                 return
 
+            if path == "/api/backup/unduh" and metode == "GET":
+                try:
+                    penuh = store.berkas_backup(_q(q, "nama"))
+                except ValueError as e:
+                    raise Api(str(e))
+                except FileNotFoundError as e:
+                    raise Api(str(e), 404)
+                with open(penuh, "rb") as f:
+                    isi = f.read()
+                con = store.koneksi()
+                try:
+                    store.catat(con, "backup-unduh", os.path.basename(penuh))
+                    con.commit()
+                finally:
+                    con.close()
+                nama = os.path.basename(penuh)
+                self.kirim(200, isi, "application/x-sqlite3",
+                           {"Content-Disposition": f'attachment; filename="{nama}"'})
+                return
+
             if path == "/api/backup":
                 if metode == "GET":
-                    self.json({
-                        "daftar": store.daftar_backup(),
-                        "folder": store.BACKUP_DIR,
-                    })
+                    con = store.koneksi()
+                    try:
+                        self.json({
+                            "daftar": store.daftar_backup(),
+                            "folder": store.BACKUP_DIR,
+                            "terakhir_unduh": store.terakhir_unduh_backup(con),
+                        })
+                    finally:
+                        con.close()
                     return
                 if metode == "POST":
                     con = store.koneksi()

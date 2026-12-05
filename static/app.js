@@ -28,8 +28,12 @@ const BULAN = ["", "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli
 
 async function api(jalur, opsi = {}) {
   const r = await fetch("/api" + jalur, {
-    headers: { "Content-Type": "application/json" },
     ...opsi,
+    headers: {
+      "Content-Type": "application/json",
+      "X-BOS-API": "1",
+      ...(opsi.headers || {}),
+    },
   });
   let d = null;
   try { d = await r.json(); } catch (e) { d = { error: "Jawaban server tidak sah" }; }
@@ -2850,9 +2854,39 @@ function cetak(jenis, tambahan = {}) {
   if (S.jendelaCetak) S.jendelaCetak.focus();
 }
 
-function eksporExcel() {
+function unduhBlob(blob, nama) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = nama;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+/* Unduh berkas dari API yang mewajibkan header X-BOS-API. */
+async function unduhBerkasApi(jalur, namaCadangan) {
+  const r = await fetch("/api" + jalur, { headers: { "X-BOS-API": "1" } });
+  if (!r.ok) {
+    let pesan = `Kesalahan ${r.status}`;
+    try {
+      const d = await r.json();
+      if (d.error) pesan = d.error;
+    } catch (e) { /* jawaban bukan JSON */ }
+    throw new Error(pesan);
+  }
+  const cd = r.headers.get("Content-Disposition") || "";
+  const cocok = /filename="([^"]+)"/.exec(cd);
+  unduhBlob(await r.blob(), cocok ? cocok[1] : (namaCadangan || "unduhan"));
+}
+
+async function eksporExcel() {
   toast("Menyiapkan berkas Excel…");
-  window.location = "/api/ekspor?tahun=" + S.tahun;
+  try {
+    await unduhBerkasApi("/ekspor?tahun=" + encodeURIComponent(S.tahun));
+    toast("Berkas Excel diunduh.");
+  } catch (e) { toast(e.message, true); }
 }
 
 /* ---------------------------------------------------------- tahap/sumber -- */
@@ -3211,14 +3245,25 @@ async function viewData() {
   let log = [];
   let cadangan = [];
   let folder = "data/backup";
+  let terakhirUnduh = null;
   try {
     const [l, b] = await Promise.all([api("/log"), api("/backup")]);
     log = l;
     cadangan = b.daftar || [];
     folder = b.folder || folder;
+    terakhirUnduh = b.terakhir_unduh || null;
   } catch (e) { toast(e.message, true); }
 
   const tab = S.dataTab || "cadangan";
+
+  let unduhPerlu = !terakhirUnduh;
+  if (terakhirUnduh) {
+    const t = new Date(String(terakhirUnduh).replace(" ", "T")).getTime();
+    unduhPerlu = !Number.isFinite(t) || (Date.now() - t) > 7 * 86400000;
+  }
+  const infoUnduh = terakhirUnduh
+    ? `Cadangan terakhir diunduh keluar aplikasi: <b>${esc(terakhirUnduh)}</b>.`
+    : "Cadangan belum pernah diunduh keluar aplikasi.";
 
   const barisCadangan = cadangan.map((b) => {
     const jenis = b.keamanan ? "sebelum pulih" : (b.otomatis ? "otomatis" : "manual");
@@ -3228,6 +3273,8 @@ async function viewData() {
       <td><span class="lencana ${warna}">${jenis}</span> ${esc(b.berkas)}</td>
       <td class="n">${ukuranBerkas(b.ukuran)}</td>
       <td class="n"><button class="tbl putih kecil"
+        onclick="unduhBackup('${esc(b.berkas)}')">Unduh</button>
+        <button class="tbl putih kecil"
         onclick="pulihkanBackup('${esc(b.berkas)}')">Pulihkan</button></td>
     </tr>`;
   }).join("");
@@ -3250,15 +3297,20 @@ async function viewData() {
             <div class="ket">${cadangan.length} berkas cadangan</div></div>
           <div class="badan">
             <div class="info-kecil">Cadangan <b>otomatis</b> dibuat setiap ada perubahan. Folder: <code>${esc(folder)}</code>.</div>
+            <div class="info-kecil" style="margin-top:10px;padding:10px;border-radius:8px;background:${unduhPerlu ? '#fff4e5' : '#f7faf8'}">
+              ${infoUnduh}
+              ${unduhPerlu ? "<br><b>Segera unduh cadangan ke flashdisk, OneDrive, atau folder lain.</b>" : ""}
+            </div>
             <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
               <button class="tbl" onclick="buatBackup()">Buat cadangan sekarang</button>
+              <button class="tbl emas" onclick="unduhBackupTerbaru()">Unduh cadangan terbaru</button>
               <button class="tbl putih" onclick="viewData()">Muat ulang daftar</button>
             </div>
           </div>
           <div class="badan tanpa"><div class="tabel-bungkus">
             <table class="tabel compact">
               <thead><tr><th style="width:160px">Waktu</th><th>Berkas</th>
-                <th style="width:90px" class="n">Ukuran</th><th style="width:110px"></th></tr></thead>
+                <th style="width:90px" class="n">Ukuran</th><th style="width:180px"></th></tr></thead>
               <tbody>${barisCadangan || `<tr><td colspan="4" class="kosong">Belum ada cadangan.</td></tr>`}</tbody>
             </table>
           </div></div>
@@ -3268,7 +3320,7 @@ async function viewData() {
           <div class="kartu">
             <div class="badan">
               <div class="nama b" style="font-size:16px;margin-bottom:6px">Paket Pindah Komputer</div>
-              <div class="info-kecil">Data tersimpan di <code>data/bos.db</code>. Buat paket untuk dipindah ke komputer baru.</div>
+              <div class="info-kecil">Buat cadangan terbaru lalu unduh sebagai paket untuk dipindah ke komputer baru.</div>
               <div style="margin-top:14px">
                 <button class="tbl" onclick="buatPaketPindah()">Buat Paket Pindah</button>
               </div>
@@ -3361,6 +3413,23 @@ async function buatBackup() {
   } catch (e) { toast(e.message, true); }
 }
 
+async function unduhBackup(nama) {
+  try {
+    await unduhBerkasApi("/backup/unduh?nama=" + encodeURIComponent(nama), nama);
+    toast("Cadangan diunduh: " + nama);
+    await viewData();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function unduhBackupTerbaru() {
+  try {
+    const d = await api("/backup");
+    const b = (d.daftar || [])[0];
+    if (!b) throw new Error("Belum ada cadangan untuk diunduh.");
+    await unduhBackup(b.berkas);
+  } catch (e) { toast(e.message, true); }
+}
+
 async function jalankanDiagnostik() {
   try {
     const daftar = await api("/diagnostik");
@@ -3371,12 +3440,13 @@ async function jalankanDiagnostik() {
 
 async function buatPaketPindah() {
   try {
-    await api("/backup", { method: "POST" });
-    const d = await api("/backup");
-    const berkas = (d.daftar || []).find((x) => !x.otomatis && !x.keamanan);
-    if (!berkas) throw new Error("Tidak ada cadangan manual untuk dijadikan paket.");
-    toast("Paket pindah komputer siap: " + berkas.berkas + ". Salin folder aplikasi ke komputer lain.");
-    toast("Lalu buka menu Data & Cadangan → Pulihkan untuk memulai di komputer baru.");
+    const d = await api("/backup", { method: "POST" });
+    const nama = (d.berkas || "").split(/[\\/]/).pop();
+    if (!nama) throw new Error("Cadangan gagal dibuat.");
+    await unduhBerkasApi("/backup/unduh?nama=" + encodeURIComponent(nama), nama);
+    toast("Paket pindah komputer diunduh: " + nama);
+    toast("Simpan di flashdisk/OneDrive. Di komputer baru, buka Data & Cadangan → Pulihkan.");
+    await viewData();
   } catch (e) { toast(e.message, true); }
 }
 

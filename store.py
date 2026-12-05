@@ -480,18 +480,39 @@ def daftar_backup() -> list[dict]:
     return hasil
 
 
+def berkas_backup(nama: str) -> str:
+    """Validasi nama berkas cadangan dan kembalikan path lengkapnya.
+
+    Hanya nama berkas polos di dalam BACKUP_DIR yang diterima. Path seperti
+    ``../bos.db`` atau ``C:\\...`` ditolak agar tidak bisa mengunduh/memulihkan
+    berkas di luar folder cadangan.
+    """
+    asli = str(nama or "").strip()
+    polos = os.path.basename(asli)
+    if not asli or polos != asli or not POLA_BACKUP.match(polos):
+        raise ValueError("Nama berkas cadangan tidak sah.")
+    penuh = os.path.join(BACKUP_DIR, polos)
+    if not os.path.isfile(penuh):
+        raise FileNotFoundError("Berkas cadangan tidak ditemukan.")
+    return penuh
+
+
+def terakhir_unduh_backup(con) -> str | None:
+    """Waktu terakhir cadangan diunduh keluar aplikasi (dari log)."""
+    row = con.execute(
+        "SELECT MAX(waktu) FROM log WHERE aksi='backup-unduh'"
+    ).fetchone()
+    return row[0] if row and row[0] else None
+
+
 def pulihkan_db(nama: str) -> dict:
     """Pulihkan database dari berkas cadangan.
 
     Sebelum menimpa, database saat ini disalin dulu ke ``sebelum-pulih-…``
     sehingga pemulihan masih bisa dibatalkan.
     """
-    nama = os.path.basename(str(nama or "").strip())
-    if not POLA_BACKUP.match(nama):
-        raise ValueError("Nama berkas cadangan tidak sah.")
-    sumber = os.path.join(BACKUP_DIR, nama)
-    if not os.path.isfile(sumber):
-        raise FileNotFoundError("Berkas cadangan tidak ditemukan.")
+    sumber = berkas_backup(nama)
+    nama = os.path.basename(sumber)
     aman = backup_db("sebelum-pulih")
     # Kembalikan isi database lewat API backup SQLite; menimpa file .db
     # secara langsung tidak aman saat mode WAL aktif.
@@ -802,6 +823,45 @@ NAMA_KATEGORI = {
     "07": "Pengembangan Standar Pembiayaan",
     "08": "Pengembangan dan Implementasi Sistem Penilaian",
 }
+
+
+def validasi_impor_rekening(con, daftar: list[dict]) -> dict:
+    """Periksa daftar impor sebelum seluruh rekening diganti.
+
+    Impor massal bersifat mengganti semua kode. Kode yang masih dipakai
+    transaksi atau pagu tidak boleh hilang, karena akan menjadi data yatim.
+    """
+    kode_baru = [str(r.get("kode", "")).strip() for r in daftar if isinstance(r, dict)]
+    hitung: dict[str, int] = {}
+    for kode in kode_baru:
+        if kode:
+            hitung[kode] = hitung.get(kode, 0) + 1
+    duplikat = sorted(k for k, n in hitung.items() if n > 1)
+    kosong = sum(1 for kode in kode_baru if not kode)
+
+    terpakai: dict[str, dict] = {}
+    for r in con.execute(
+        "SELECT kode, COUNT(*) AS n FROM transaksi "
+        "WHERE COALESCE(kode,'')<>'' GROUP BY kode"
+    ):
+        kode = str(r["kode"]).strip()
+        if kode and kode not in hitung:
+            terpakai.setdefault(kode, {"kode": kode, "transaksi": 0, "pagu": 0})
+            terpakai[kode]["transaksi"] = int(r["n"])
+    for r in con.execute(
+        "SELECT kode, COUNT(*) AS n FROM pagu "
+        "WHERE COALESCE(kode,'')<>'' GROUP BY kode"
+    ):
+        kode = str(r["kode"]).strip()
+        if kode and kode not in hitung:
+            terpakai.setdefault(kode, {"kode": kode, "transaksi": 0, "pagu": 0})
+            terpakai[kode]["pagu"] = int(r["n"])
+
+    return {
+        "duplikat": duplikat,
+        "kosong": kosong,
+        "terpakai": sorted(terpakai.values(), key=lambda x: x["kode"]),
+    }
 
 
 def simpan_rekening(con, daftar: list[dict]) -> None:
