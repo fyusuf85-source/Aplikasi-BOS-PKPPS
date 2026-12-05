@@ -733,9 +733,15 @@ def lap_bp_pajak(con, lembaga, p):
 
 # --------------------------------------------------------------- kuitansi ---
 def _sumber_dana(lembaga, p, t=None) -> str:
+    th = _tahun(lembaga, p)
     if t and (t.get("nama_sumber") or "").lower().startswith("dana pihak"):
         return "Dana pihak ketiga"
-    return f"Dana {_bops(lembaga)} periode {_periode_pendek(lembaga, p)}"
+    tahap_nama = (t.get("nama_tahap") or "").strip() if t else ""
+    if tahap_nama:
+        return f"Dana BOS {tahap_nama} Tahun {th}"
+    # fallback jika transaksi tanpa tahap: pakai semester dari params
+    smt = _semester(lembaga, p)
+    return f"Dana BOS periode {_periode_pendek(lembaga, p)}"
 
 
 def _kw_jenis(t) -> tuple[str, str]:
