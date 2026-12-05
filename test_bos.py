@@ -438,6 +438,30 @@ def test_kunci_tahun():
     con.close()
 
 
+def test_audit_trail():
+    con = store.koneksi()
+    store.init_db()
+    # Test logging with before/after
+    store.catat_detail(
+        con,
+        "uji-audit",
+        "Tes catat detail",
+        objek="uji:1",
+        sebelum={"val": 100},
+        sesudah={"val": 200},
+    )
+    con.commit()
+    row = con.execute("SELECT * FROM log WHERE aksi='uji-audit' ORDER BY id DESC LIMIT 1").fetchone()
+    assert row is not None
+    assert row["objek"] == "uji:1"
+    import json
+    seb = json.loads(row["sebelum"])
+    ses = json.loads(row["sesudah"])
+    assert seb["val"] == 100
+    assert ses["val"] == 200
+    con.close()
+
+
 def test_server_lokal_http():
     """Uji nyata handler HTTP pada port sementara, bukan database produksi."""
     import http.client
@@ -539,6 +563,7 @@ TESTS = [
     test_kunci_tahun,
     test_server_lokal_http,
     test_database_produksi_opsional,
+    test_audit_trail,
 ]
 
 
