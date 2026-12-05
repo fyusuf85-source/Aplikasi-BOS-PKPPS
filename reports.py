@@ -220,6 +220,10 @@ td.k { white-space: nowrap; }
 .ttd3 td { border: 0; padding: 0 4px; text-align: center; vertical-align: bottom; }
 .ttd3 .garis { padding-top: 46px; font-weight: 700; text-decoration: underline; }
 
+/* Semua sel tabel (header & isi) rata tengah vertikal.
+   Perataan horizontal, lebar, padding, dan tinggi tidak diubah. */
+th, td { vertical-align: middle !important; }
+
 @media print {
   .alat { display: none; }
   body { background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -291,7 +295,8 @@ def _kop(lembaga: dict) -> str:
 
 
 def _identitas_laporan(lembaga: dict, kanan: str = "", label_nama: str | None = None,
-                       sumber: str = "", dengan_npsn: bool = True) -> str:
+                       sumber: str = "", dengan_npsn: bool = True,
+                       baris_tambahan: list | None = None) -> str:
     """Identitas ringkas di atas laporan (tanpa kop surat)."""
     L = _lmbg(lembaga)
     label = label_nama or f"Nama {L}"
@@ -306,6 +311,8 @@ def _identitas_laporan(lembaga: dict, kanan: str = "", label_nama: str | None = 
         baris.append(("NPSN", lembaga.get("npsn")))
     if sumber:
         baris.append(("Sumber Dana", sumber))
+    if baris_tambahan:
+        baris.extend(baris_tambahan)
     isi = "".join(
         f"<tr><td class='lbl'>{_esc(l)}</td><td class='titik'>:</td>"
         f"<td>{_esc(v or '')}</td></tr>"
@@ -332,18 +339,19 @@ def _tempat_ttd(lembaga: dict) -> str:
 def ttd(lembaga: dict, tempat: str, tanggal: str, kiri: str = "Mengetahui,",
         jabatan_kiri: str = "Kepala", nama_kiri: str | None = None,
         jabatan_kanan: str = "Bendahara", nama_kanan: str | None = None,
-        rapat: bool = False) -> str:
+        rapat: bool = False, padding_kiri: str = "170px",
+        padding_kanan: str = "170px") -> str:
     nama_kiri = nama_kiri or lembaga.get("kepala") or ".........................."
     nama_kanan = nama_kanan or lembaga.get("bendahara") or ".........................."
     nip_kiri = lembaga.get("nip_kepala") or ""
     nip_kanan = lembaga.get("nip_bendahara") or ""
     kelas = "ttd rapat" if rapat else "ttd"
     return f"""<table class="{kelas}"><tr>
-      <td style="width:50%; text-align:left; padding-left: 170px">{kiri}<br>{jabatan_kiri}
+      <td style="width:50%; text-align:left; padding-left: {padding_kiri}">{kiri}<br>{jabatan_kiri}
         <div class="garis" style="text-align:left">{_esc(nama_kiri)}</div>
         {f'NIP. {_esc(nip_kiri)}' if nip_kiri else ''}
       </td>
-      <td style="width:50%; text-align:left; padding-left: 170px">{tempat}, {tanggal}<br>{jabatan_kanan}
+      <td style="width:50%; text-align:left; padding-left: {padding_kanan}">{tempat}, {tanggal}<br>{jabatan_kanan}
         <div class="garis" style="text-align:left">{_esc(nama_kanan)}</div>
         {f'NIP. {_esc(nip_kanan)}' if nip_kanan else ''}
       </td>
@@ -733,9 +741,15 @@ def lap_bp_pajak(con, lembaga, p):
 
 # --------------------------------------------------------------- kuitansi ---
 def _sumber_dana(lembaga, p, t=None) -> str:
+    th = _tahun(lembaga, p)
     if t and (t.get("nama_sumber") or "").lower().startswith("dana pihak"):
         return "Dana pihak ketiga"
-    return f"Dana {_bops(lembaga)} periode {_periode_pendek(lembaga, p)}"
+    tahap_nama = (t.get("nama_tahap") or "").strip() if t else ""
+    if tahap_nama:
+        return f"Dana BOS {tahap_nama} Tahun {th}"
+    # fallback jika transaksi tanpa tahap: pakai semester dari params
+    smt = _semester(lembaga, p)
+    return f"Dana BOS periode {_periode_pendek(lembaga, p)}"
 
 
 def _kw_jenis(t) -> tuple[str, str]:
@@ -1220,21 +1234,22 @@ def lap_honor(con, lembaga, p):
                 f"<td style='height:14mm'></td></tr>"
             )
         label_pajak = t.get("jenis_pajak") or "Pajak"
-        info = f"""<table class="baris-info" style="width:100%;margin:2px 0 8px">
-          <tr><td style="width:28mm">No. Bukti</td><td style="width:4mm">:</td>
-              <td>{_esc(t.get('no_bukti') or '')}</td>
-              <td style="width:26mm">Kode Rekening</td><td style="width:4mm">:</td>
-              <td>{_esc(t.get('kode') or '')}</td></tr>
-          <tr><td>Tanggal</td><td>:</td><td>{tgl_id(t.get('tanggal'))}</td>
-              <td>Tahap</td><td>:</td><td>{_esc(t.get('nama_tahap') or '')}</td></tr>
-          <tr><td>Uraian</td><td>:</td><td colspan="4">{_esc(t.get('uraian') or '')}
-              {(' — ' + _esc(t.get('rincian'))) if t.get('rincian') else ''}</td></tr>
-        </table>"""
+        uraian = (t.get("uraian") or "")
+        if t.get("rincian"):
+            uraian += " — " + str(t.get("rincian"))
+        ident = _identitas_laporan(
+            lembaga,
+            kanan=f"<div class='b'>TAHUN ANGGARAN {tahun}</div>",
+            dengan_npsn=False,
+            baris_tambahan=[
+                ("No. Bukti", t.get("no_bukti") or ""),
+                ("Kode Rekening", t.get("kode") or ""),
+                ("Uraian", uraian),
+            ],
+        )
         bagian.append(f"""<div class="honor-hal">
-          {_identitas_laporan(lembaga, kanan=f"<div class='b'>TAHUN ANGGARAN {tahun}</div>")}
-          <h1>DAFTAR PENERIMA</h1>
-          {info}
-          <table class="kecil">
+          {ident}
+          <table class="kecil" style="margin-top:10px">
             <thead><tr><th style="width:9mm">No.</th><th>Nama</th>
             <th style="width:24mm">Jabatan</th><th style="width:12mm">Volume</th>
             <th style="width:12mm">Satuan</th>
@@ -1252,7 +1267,8 @@ def lap_honor(con, lembaga, p):
               <td></td></tr>
             </tbody></table>
           {ttd(lembaga, _tempat_ttd(lembaga), tgl_id(t.get('tanggal')),
-               jabatan_kiri='Kepala ' + _esc(_lmbg(lembaga)), jabatan_kanan='Bendahara')}
+               jabatan_kiri='Kepala ' + _esc(_lmbg(lembaga)), jabatan_kanan='Bendahara',
+               padding_kiri='150px')}
         </div>""")
 
     isi = "".join(bagian)

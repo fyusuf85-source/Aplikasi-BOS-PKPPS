@@ -2606,8 +2606,11 @@ function sinkronLapBulan() {
   const akhir = new Date(t, b, 0).getDate();
   if (el("lap-dari")) el("lap-dari").value = `${t}-${String(b).padStart(2, "0")}-01`;
   if (el("lap-sampai")) el("lap-sampai").value = `${t}-${String(b).padStart(2, "0")}-${akhir}`;
-  if (el("lap-semester")) {
-    el("lap-semester").value = b <= 6 ? "I" : "II";
+  if (el("lap-periode")) {
+    const smt = b <= 6 ? "I" : "II";
+    if (el("lap-periode").value.startsWith("semester:")) {
+       el("lap-periode").value = "semester:" + smt;
+    }
   }
 }
 
@@ -2662,21 +2665,21 @@ async function viewLaporan() {
           <div><label>Bulan</label>
             <select id="lap-bulan">${BULAN.slice(1).map((b, i) =>
               `<option value="${i + 1}" ${bulan === i + 1 ? "selected" : ""}>${b}</option>`).join("")}</select></div>
-          <div><label>Semester</label>
-            <select id="lap-semester">
-              <option value="I" ${bulan <= 6 ? "selected" : ""}>Semester I (Jan–Jun)</option>
-              <option value="II" ${bulan > 6 ? "selected" : ""}>Semester II (Jul–Des)</option>
+          <div><label>Periode Cetak</label>
+            <select id="lap-periode">
+              <optgroup label="Semester">
+                <option value="semester:I" ${bulan <= 6 ? "selected" : ""}>Semester I (Jan–Jun)</option>
+                <option value="semester:II" ${bulan > 6 ? "selected" : ""}>Semester II (Jul–Des)</option>
+              </optgroup>
+              ${S.tahap.length ? `<optgroup label="Tahap">${S.tahap.map((t) => `<option value="tahap:${t.id}">${esc(t.nama)}</option>`).join("")}</optgroup>` : ""}
             </select></div>
-          <div><label>Tahap</label>
-            <select id="lap-tahap"><option value="">Semua tahap</option>
-              ${S.tahap.map((t) => `<option value="${t.id}">${esc(t.nama)}</option>`).join("")}</select></div>
           <div><label>Tanggal laporan</label>
             <input type="date" id="lap-tanggal" value="${new Date().toISOString().slice(0, 10)}"></div>
           <div><label>Dari tanggal</label>
             <input type="date" id="lap-dari" value="${S.tahun}-${String(bulan).padStart(2, "0")}-01"></div>
           <div><label>Sampai tanggal</label>
             <input type="date" id="lap-sampai" value="${S.tahun}-${String(bulan).padStart(2, "0")}-${akhir}"></div>
-          <div style="flex:1;min-width:240px"><label>Transaksi (untuk kuitansi / faktur)</label>
+          <div style="flex:1;min-width:240px"><label>Transaksi (untuk kuitansi / faktur / daftar penerima)</label>
             <input type="text" id="lap-trx-cari" placeholder="Cari uraian atau nomor bukti..." 
                    oninput="filterTrx(this.value)" style="margin-bottom:4px">
             <select id="lap-trx">${trxOpsi || `<option value="">belum ada transaksi</option>`}</select></div>
@@ -2693,7 +2696,7 @@ async function viewLaporan() {
     </div>
 
     <div class="hal-panel" data-panel="0">
-    ${bagian("▦", "Buku Pembukuan", "Catatan kas, bank, pajak, dan rekapitulasi.", [
+    ${bagian("▦", "Buku Kas & Pembantu", "Catatan kas, bank, dan pajak.", [
       kartu("Buku Kas Umum", "BKU bulanan dengan saldo awal, penerimaan, pengeluaran, dan posisi akhir.",
         `<button class="tbl kecil" onclick="cetak('bku')">Buka</button>`, "▤"),
       kartu("Buku Pembantu Kas Tunai", "Rincian arus uang tunai di bendahara.",
@@ -2702,6 +2705,8 @@ async function viewLaporan() {
         `<button class="tbl kecil" onclick="cetak('bp-bank')">Buka</button>`, "▦"),
       kartu("Buku Pembantu Pajak", "Pajak dipotong dan disetor per jenis.",
         `<button class="tbl kecil" onclick="cetak('bp-pajak')">Buka</button>`, "▧"),
+    ].join(""))}
+    ${bagian("≡", "Daftar & Rekapitulasi", "Daftar transaksi dan rekap realisasi anggaran.", [
       kartu("Daftar Transaksi", "Semua transaksi dalam rentang tanggal parameter di atas.",
         `<button class="tbl kecil" onclick="cetak('daftar')">Buka</button>`, "≡"),
       kartu("Rekapitulasi Realisasi", "Rekap per tahap, per komponen, dan per rekening.",
@@ -2710,7 +2715,7 @@ async function viewLaporan() {
     </div>
 
     <div class="hal-panel" data-panel="1">
-    ${bagian("▣", "Lampiran SPJ", "Bukti transaksi dan kelengkapan lampiran.", [
+    ${bagian("▣", "Bukti & Dokumen Transaksi", "Kuitansi, faktur, dan surat untuk transaksi terpilih.", [
       kartu("Kuitansi Massal", "Semua kuitansi belanja pada rentang tanggal, satu halaman per kuitansi sesuai format LPJ BOS.",
         `<button class="tbl kecil" onclick="cetak('kuitansi-massal')">Cetak massal</button>`, "▤"),
       kartu("Kuitansi Satu Transaksi", "Kuitansi/bukti pembayaran atau penerimaan sesuai format LPJ BOS.",
@@ -2721,8 +2726,14 @@ async function viewLaporan() {
         `<button class="tbl kecil" onclick="cetak('surat-tugas',{id:el('lap-trx').value})">Cetak ST</button>`, "▱"),
       kartu("SK Panitia", "Cetak Surat Keputusan dan Susunan Panitia kegiatan.",
         `<button class="tbl kecil" onclick="cetak('sk-panitia',{id:el('lap-trx').value})">Cetak SK</button>`, "▤"),
-      kartu("Daftar Penerima", "Rekap penerima honorarium beserta potongan PPh.",
+    ].join(""))}
+    ${bagian("≡", "Daftar Penerima", "Rekap penerima honorarium, massal atau per transaksi.", [
+      kartu("Daftar Penerima Massal", "Rekap penerima honorarium beserta potongan PPh untuk semua transaksi honor.",
         `<button class="tbl kecil" onclick="cetak('honor')">Cetak daftar penerima</button>`, "≡"),
+      kartu("Daftar Penerima Satu Transaksi", "Daftar penerima untuk satu transaksi yang dipilih.",
+        `<button class="tbl kecil" onclick="cetak('honor',{id:el('lap-trx').value})">Cetak daftar penerima</button>`, "≡"),
+    ].join(""))}
+    ${bagian("▣", "Inventaris & Kelengkapan", "Aset dan checklist berkas pendukung SPJ.", [
       kartu("Buku Aset / Inventaris", "Daftar barang inventaris yang dibeli dengan dana BOS.",
         `<button class="tbl kecil" onclick="cetak('aset')">Cetak buku aset</button>`, "▣"),
       kartu("Checklist Kelengkapan SPJ", "Daftar periksa berkas SPJ dengan status otomatis.",
@@ -2731,7 +2742,7 @@ async function viewLaporan() {
     </div>
 
     <div class="hal-panel" data-panel="2">
-    ${bagian("◈", "Dokumen LPJ", "Cover, pernyataan, laporan, dan berkas pendukung.", [
+    ${bagian("◈", "Dokumen Utama LPJ", "Cover, pernyataan, laporan, dan pengantar.", [
       kartu("Cover LPJ", "Halaman muka laporan pertanggungjawaban sesuai format KOVER (NPSN, NSM, bank, NPWP).",
         `<button class="tbl kecil" onclick="cetak('cover')">Buka cover</button>`, "◈"),
       kartu("Surat Pernyataan Tanggung Jawab (SPTB)", "Formulir BOS-09 dengan rincian dana diterima, digunakan, dan sisa.",
@@ -2740,6 +2751,8 @@ async function viewLaporan() {
         `<button class="tbl kecil" onclick="cetak('lpj')">Cetak LPJ</button>`, "▥"),
       kartu("Surat Pengantar", "Surat pengantar penyampaian LPJ ke Kantor Kementerian Agama.",
         `<button class="tbl kecil" onclick="cetak('pengantar')">Cetak pengantar</button>`, "✉"),
+    ].join(""))}
+    ${bagian("▦", "Verifikasi, Perencanaan & Ekspor", "Verval, RKAM, rekam gabungan, dan ekspor data.", [
       kartu("Lembar Verifikasi (Verval)", "Daftar berkas yang harus diverifikasi beserta status otomatis.",
         `<button class="tbl kecil" onclick="cetak('verval')">Cetak verval</button>`, "✓"),
       kartu("RKAM", "Rencana Kegiatan dan Anggaran Madrasah: sumber dana dan penggunaan per komponen.",
@@ -2765,7 +2778,10 @@ async function viewLaporan() {
     const a = new Date(S.tahun, S.lapBulan, 0).getDate();
     el("lap-dari").value = `${S.tahun}-${String(S.lapBulan).padStart(2, "0")}-01`;
     el("lap-sampai").value = `${S.tahun}-${String(S.lapBulan).padStart(2, "0")}-${a}`;
-    if (el("lap-semester")) el("lap-semester").value = S.lapBulan <= 6 ? "I" : "II";
+    if (el("lap-periode")) {
+      const smt = S.lapBulan <= 6 ? "I" : "II";
+      el("lap-periode").value = "semester:" + smt;
+    }
   };
 
   pilihLaporanTab(aktif);
@@ -2808,9 +2824,15 @@ function cetak(jenis, tambahan = {}) {
   p.set("tahun", S.tahun);
   p.set("balik", S.view || "dashboard");
   if (el("lap-bulan")) p.set("bulan", el("lap-bulan").value);
-  if (el("lap-semester")) p.set("semester", el("lap-semester").value);
+  if (el("lap-periode")) {
+    const val = el("lap-periode").value;
+    if (val.startsWith("semester:")) {
+      p.set("semester", val.split(":")[1]);
+    } else if (val.startsWith("tahap:")) {
+      p.set("tahap_id", val.split(":")[1]);
+    }
+  }
   if (el("lap-tanggal")) p.set("tanggal", el("lap-tanggal").value);
-  if (el("lap-tahap") && el("lap-tahap").value) p.set("tahap_id", el("lap-tahap").value);
   if (el("lap-dari")) p.set("dari", el("lap-dari").value);
   if (el("lap-sampai")) p.set("sampai", el("lap-sampai").value);
   if (jenis === "kuitansi" && !tambahan.id && el("lap-trx")) tambahan.id = el("lap-trx").value;
