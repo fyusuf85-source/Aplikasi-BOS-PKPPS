@@ -4,6 +4,27 @@ Semua perubahan signifikan pada aplikasi **BOS PKPPS** dicatat di file ini. Form
 
 ---
 
+## [1.1.1] — 2026-12-06
+
+### Integritas Data
+- **Uang rupiah bulat** — Semua nilai uang disimpan dan dihitung sebagai rupiah bulat (`ROUND_HALF_UP`), termasuk normalisasi data lama, tanpa membangun ulang tabel.
+- **Audit trail rinci** — Riwayat perubahan mencatat detail nilai sebelum/sesudah (diff) dan menampilkannya di antarmuka; API log ikut diperbarui.
+
+### Pajak
+- **Tarif pajak configurable** — Tarif PPN/PPh dapat diatur dari aplikasi, dengan PPh 26 default 20%.
+- **Halaman pengaturan tarif** — Pengaturan tarif tersedia di tab Pajak & SSPD.
+
+### Laporan
+- **Filter sumber dana** — Laporan dapat disaring berdasarkan sumber dana.
+- **Penutup Buku Pembantu Pajak** — Kalimat penutup dan baris saldo penutup dihapus dari laporan HTML/cetak dan ekspor Excel; blok tanda tangan Kepala dan Bendahara tetap ditampilkan.
+- **Penutup Excel** — Buku Kas Umum, Buku Kas Pembantu Tunai, dan Buku Kas Pembantu Bank memakai kalimat penutup yang sama dengan laporan cetak, dengan tanggal tanda tangan mengikuti akhir periode buku.
+
+### Catatan
+- Tidak ada perubahan data transaksi, perhitungan pajak, atau skema database yang merusak.
+- Seluruh 19 tes regresi lulus.
+
+---
+
 ## [1.1.0] — 2026-12-05
 
 ### Keamanan Lokal

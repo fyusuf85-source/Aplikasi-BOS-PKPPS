@@ -1,6 +1,6 @@
 # Pembukuan BOS PKPPS
 
-**Versi 1.1.0** — lihat [CHANGELOG.md](CHANGELOG.md) untuk riwayat perubahan.
+**Versi 1.1.1** — lihat [CHANGELOG.md](CHANGELOG.md) untuk riwayat perubahan.
 
 Aplikasi web **offline** untuk pembukuan dan LPJ dana BOS PKPPS: mencatat penerimaan,
 belanja, potongan/setor pajak, menyusun laporan, mencetak lampiran SPJ, dan mengekspor
@@ -441,6 +441,10 @@ Ide dari contoh yang belum dibuat (bisa ditambahkan bila diperlukan):
 
 ## 12. Riwayat perubahan (ringkas)
 
+- **2026-12-06** — Versi **1.1.1**: integritas uang rupiah bulat, audit trail
+  dengan diff sebelum/sesudah, tarif pajak configurable (PPh 26 default 20%),
+  filter laporan per sumber dana, dan penutup Buku Pembantu Pajak dihapus dari
+  cetak/Excel. Blok tanda tangan laporan tetap ditampilkan.
 - **2026-12-05** — Versi **1.1.0**: proteksi request lokal (Host/Origin/header API,
   Content-Type, batas body 25 MB, header keamanan), unduh cadangan ke luar aplikasi
   dengan pengingat 7 hari, paket pindah langsung mengunduh, dan impor rekening massal

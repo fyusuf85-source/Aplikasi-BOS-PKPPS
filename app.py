@@ -115,7 +115,7 @@ def api_bootstrap(con, q, body):
         "tahun_terkunci": store.tahun_terkunci(con, tahun),
         "tahun": sorted({t["tanggal"][:4] for t in store.daftar_transaksi(con) if t["tanggal"]}),
         "tahun_tersedia": store.daftar_tahun(con),
-        "versi": "1.1.0",
+        "versi": "1.1.1",
     }
 
 
@@ -792,7 +792,7 @@ def halaman_cetak(con, jenis: str, q) -> str:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "BOSPKPPS/1.1"
+    server_version = "BOSPKPPS/1.1.1"
 
     def log_message(self, fmt, *args):  # ringkas di konsol
         if "/api/" in (args[0] if args else ""):
