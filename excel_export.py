@@ -229,15 +229,14 @@ def sheet_bku(wb, con, tahun, jenis: str, nama_sheet: str) -> None:
     ws = wb.create_sheet(nama_sheet)
     ws.sheet_view.showGridLines = False
     d = store.buku_bulanan(con, tahun, 1, jenis)  # hanya untuk judul
-    lebar(ws, [5, 12, 13, 52, 16, 16, 16, 16, 16])
-    judul(ws, nama_sheet.upper(), 1, 9, 14)
-    sub(ws, f"Tahun Anggaran {tahun}", 2, 9)
-
-    kol = ["No.", "Tanggal", "No. Bukti", "Uraian", "Kode", "Tahap",
-           "Penerimaan (Rp)", "Pengeluaran (Rp)", "Saldo (Rp)"]
     if jenis == "pajak":
-        kol = ["No.", "Tanggal", "No. Bukti", "Uraian", "Jenis Pajak", "PPN (Rp)",
-               "PPh (Rp)", "Disetor (Rp)", "Saldo (Rp)"]
+        kol = ["No.", "Tanggal", "No. Bukti", "Uraian", "PPN (Rp)", "PPh 21 (Rp)",
+               "PPh 23 (Rp)", "PPh 4(2) (Rp)", "SSPD", "Pengeluaran (Rp)", "Saldo (Rp)"]
+        lebar(ws, [5, 12, 13, 40, 14, 14, 14, 14, 14, 14, 16])
+    else:
+        lebar(ws, [5, 12, 13, 52, 16, 16, 16, 16, 16])
+    judul(ws, nama_sheet.upper(), 1, len(kol), 14)
+    sub(ws, f"Tahun Anggaran {tahun}", 2, len(kol))
     kepala(ws, 4, kol)
     b = 5
 
@@ -249,14 +248,14 @@ def sheet_bku(wb, con, tahun, jenis: str, nama_sheet: str) -> None:
     from reports import BULAN, HARI
     for bln in bulan_ada:
         d = store.buku_bulanan(con, tahun, bln, jenis)
-        ws.merge_cells(start_row=b, start_column=1, end_row=b, end_column=9)
+        ws.merge_cells(start_row=b, start_column=1, end_row=b, end_column=len(kol))
         c = ws.cell(b, 1, f"BULAN {BULAN[bln].upper()} {tahun}")
         c.font = Font(name=HURUF, size=9, bold=True, color=HIJAU)
         c.fill = PatternFill("solid", fgColor=HIJAU_MUDA)
         c.border = BORDER
         b += 1
-        isi_baris(ws, b, ["", "", "", "Saldo awal bulan", "", "", "", "", d["saldo_awal"]],
-                  format_uang=(9,), isi_warna=ABU, tebal=True)
+        saldo_awal_row = ["", "", "", "Saldo awal bulan", "", "", "", "", "", "", d["saldo_awal"]]
+        isi_baris(ws, b, saldo_awal_row, format_uang=(11,), isi_warna=ABU, tebal=True)
         b += 1
         for x in d["baris"]:
             no += 1
@@ -265,10 +264,17 @@ def sheet_bku(wb, con, tahun, jenis: str, nama_sheet: str) -> None:
                 nominal = f"{float(x['mutasi']):,.0f}".replace(",", ".")
                 uraian += f" — Mutasi {x.get('arah_mutasi', '')} Rp{nominal}"
             if jenis == "pajak":
+                kol_val = {"ppn": 0, "pph21": 0, "pph23": 0, "pph4": 0}
+                if x.get("ppn"): kol_val["ppn"] = x["ppn"]
+                if x.get("potongan"):
+                    jtax = (x.get("jenis_pajak") or "").strip()
+                    if not store.jenis_pajak_dihapus(jtax):
+                        k = reports._kolom_pajak(jtax)
+                        if k: kol_val[k] = x["potongan"]
                 isi_baris(ws, b, [no, x["tanggal"], x["no_bukti"], uraian,
-                                  x["jenis_pajak"], x.get("ppn", 0), x.get("potongan", 0),
-                                  x["keluar"], x["saldo"]],
-                          format_uang=(6, 7, 8, 9))
+                                  kol_val["ppn"], kol_val["pph21"], kol_val["pph23"], kol_val["pph4"],
+                                  x.get("no_sspd", ""), x["keluar"], x["saldo"]],
+                          format_uang=(5, 6, 7, 8, 10, 11))
             else:
                 isi_baris(ws, b, [no, x["tanggal"], x["no_bukti"], uraian, x["kode"],
                                   x["tahap"], x["masuk"], x["keluar"], x["saldo"]],
@@ -276,10 +282,12 @@ def sheet_bku(wb, con, tahun, jenis: str, nama_sheet: str) -> None:
             b += 1
         if jenis == "pajak":
             total_ppn = sum(x.get("ppn", 0) for x in d["baris"])
-            total_pph = sum(x.get("potongan", 0) for x in d["baris"])
-            isi_baris(ws, b, ["", "", "", f"Jumlah {BULAN[bln]}", "",
-                              total_ppn, total_pph, d["jumlah_keluar"], d["saldo_akhir"]],
-                      format_uang=(6, 7, 8, 9), tebal=True, isi_warna=KUNING)
+            total_pph21 = sum(x.get("potongan", 0) if reports._kolom_pajak(x.get("jenis_pajak")) == "pph21" else 0 for x in d["baris"])
+            total_pph23 = sum(x.get("potongan", 0) if reports._kolom_pajak(x.get("jenis_pajak")) == "pph23" else 0 for x in d["baris"])
+            total_pph4 = sum(x.get("potongan", 0) if reports._kolom_pajak(x.get("jenis_pajak")) == "pph4" else 0 for x in d["baris"])
+            isi_baris(ws, b, ["", "", "", f"Jumlah {BULAN[bln]}", total_ppn, total_pph21,
+                              total_pph23, total_pph4, "", d["jumlah_keluar"], d["saldo_akhir"]],
+                      format_uang=(5, 6, 7, 8, 10, 11), tebal=True, isi_warna=KUNING)
         else:
             isi_baris(ws, b, ["", "", "", f"Jumlah {BULAN[bln]}", "", "",
                               d["jumlah_masuk"], d["jumlah_keluar"], d["saldo_akhir"]],
@@ -322,7 +330,7 @@ def sheet_bku(wb, con, tahun, jenis: str, nama_sheet: str) -> None:
             b += 2
         else:
             b += 1
-        ttd_excel(ws, b, 9, store.ambil_lembaga(con), tanggal=tgl_tutup)
+        ttd_excel(ws, b, len(kol), store.ambil_lembaga(con), tanggal=tgl_tutup)
     ws.freeze_panes = "A5"
 
 

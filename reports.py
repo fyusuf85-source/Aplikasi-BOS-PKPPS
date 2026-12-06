@@ -470,8 +470,6 @@ def _kolom_pajak(jenis: str) -> str | None:
         return "ppn"
     if "21" in j:
         return "pph21"
-    if "22" in j:
-        return "pph22"
     if "23" in j:
         return "pph23"
     if "4" in j or "final" in j:
@@ -578,16 +576,27 @@ def _ledger(con, lembaga, p, jenis: str) -> str:
     </tr></table>"""
 
     if jenis == "pajak":
-        kepala = ["Tanggal", "No. Bukti", "Uraian", "Saldo", "PPN", "PPh 21",
-                  "PPh 22", "PPh 23", "PPh 4(2)",
-                  "Penerimaan/Debit", "Pengeluaran/Kredit"]
-        th = "".join(f"<th>{k}</th>" for k in kepala)
+        th = """<tr>
+          <th rowspan="2">Tanggal</th>
+          <th rowspan="2">No. Bukti</th>
+          <th rowspan="2">Uraian</th>
+          <th colspan="5">Penerimaan / Debit</th>
+          <th rowspan="2">Pengeluaran / Kredit</th>
+          <th rowspan="2">Saldo</th>
+        </tr>
+        <tr>
+          <th>PPN</th>
+          <th>PPh 21</th>
+          <th>PPh 23</th>
+          <th>PPh 4(2)</th>
+          <th>SSPD</th>
+        </tr>"""
         baris = []
         baris.append(
             f"<tr><td class='k'>{tgl_id(f'{tahun}-{bulan:02d}-01')}</td>"
             f"<td></td><td class='b'>{saldo_lalu}</td>"
-            f"<td class='n b'>{rp(d['saldo_awal'])}</td>"
-            + "<td></td>" * 5 + "<td></td><td></td></tr>"
+            + "<td></td>" * 5
+            + f"<td></td><td class='n b'>{rp(d['saldo_awal'])}</td></tr>"
         )
         for b in d["baris"]:
             uraian = b["uraian"]
@@ -595,7 +604,9 @@ def _ledger(con, lembaga, p, jenis: str) -> str:
             if b.get("ppn"):
                 label.append("PPN")
             if b.get("potongan"):
-                label.append(b.get("jenis_pajak") or "PPh")
+                jtax = (b.get("jenis_pajak") or "").strip()
+                if not store.jenis_pajak_dihapus(jtax):
+                    label.append(jtax or "PPh")
             if label:
                 uraian = f"({' + '.join(label)}) - {uraian}"
             if b.get("rincian"):
@@ -605,43 +616,50 @@ def _ledger(con, lembaga, p, jenis: str) -> str:
                 if len(masa) == 7 and masa[4] == "-":
                     masa = f"{masa[5:7]}/{masa[:4]}"
                 uraian += f" — Masa {masa}"
-            kol = {"ppn": 0.0, "pph21": 0.0, "pph22": 0.0, "pph23": 0.0, "pph4": 0.0}
+            kol = {"ppn": 0.0, "pph21": 0.0, "pph23": 0.0, "pph4": 0.0}
             if b.get("ppn"):
                 kol["ppn"] += b["ppn"]
             if b.get("potongan"):
-                k = _kolom_pajak(b.get("jenis_pajak"))
-                if k:
-                    kol[k] += b["potongan"]
+                jtax = (b.get("jenis_pajak") or "").strip()
+                if not store.jenis_pajak_dihapus(jtax):
+                    k = _kolom_pajak(jtax)
+                    if k:
+                        kol[k] += b["potongan"]
+            sspd_val = b.get("no_sspd") if b.get("ke") == "Pajak" else ""
             baris.append(
                 f"<tr><td class='k'>{tgl_id(b['tanggal'])}</td>"
                 f"<td class='k'>{_esc(b.get('no_bukti') or '')}</td>"
                 f"<td>{_esc(uraian)}</td>"
-                f"<td class='n'>{rp(b['saldo'])}</td>"
-                + "".join(f"<td class='n'>{rp(kol[x]) if kol[x] else ''}</td>"
-                          for x in ("ppn", "pph21", "pph22", "pph23", "pph4"))
-                + f"<td class='n'>{rp(b['masuk']) if b['masuk'] else ''}</td>"
+                f"<td class='n'>{rp(kol['ppn']) if kol['ppn'] else ''}</td>"
+                f"<td class='n'>{rp(kol['pph21']) if kol['pph21'] else ''}</td>"
+                f"<td class='n'>{rp(kol['pph23']) if kol['pph23'] else ''}</td>"
+                f"<td class='n'>{rp(kol['pph4']) if kol['pph4'] else ''}</td>"
+                f"<td class='c'>{_esc(sspd_val)}</td>"
                 f"<td class='n'>{rp(b['keluar']) if b['keluar'] else ''}</td>"
-                + "</tr>"
+                f"<td class='n'>{rp(b['saldo'])}</td></tr>"
             )
         if not d["baris"]:
-            baris.append(f"<tr><td colspan='{len(kepala)}' class='c small' "
+            baris.append(f"<tr><td colspan='10' class='c small' "
                          "style='padding:14px'>Belum ada transaksi pada bulan ini.</td></tr>")
-        total_pajak = {"ppn": 0.0, "pph21": 0.0, "pph22": 0.0, "pph23": 0.0, "pph4": 0.0}
+        total_pajak = {"ppn": 0.0, "pph21": 0.0, "pph23": 0.0, "pph4": 0.0}
         for b in d["baris"]:
             if b.get("ppn"):
                 total_pajak["ppn"] += b["ppn"]
             if b.get("potongan"):
-                k = _kolom_pajak(b.get("jenis_pajak"))
-                if k:
-                    total_pajak[k] += b["potongan"]
+                jtax = (b.get("jenis_pajak") or "").strip()
+                if not store.jenis_pajak_dihapus(jtax):
+                    k = _kolom_pajak(jtax)
+                    if k:
+                        total_pajak[k] += b["potongan"]
         jumlah = (
             f"<tr class='b'><td colspan='3' class='c'>Jumlah bulan ini</td>"
-            f"<td class='n'>{rp(d['saldo_akhir'])}</td>"
-            + "".join(f"<td class='n'>{rp(total_pajak[x]) if total_pajak[x] else ''}</td>"
-                      for x in ("ppn", "pph21", "pph22", "pph23", "pph4"))
-            + f"<td class='n'>{rp(d['jumlah_masuk'])}</td>"
+            f"<td class='n'>{rp(total_pajak['ppn']) if total_pajak['ppn'] else ''}</td>"
+            f"<td class='n'>{rp(total_pajak['pph21']) if total_pajak['pph21'] else ''}</td>"
+            f"<td class='n'>{rp(total_pajak['pph23']) if total_pajak['pph23'] else ''}</td>"
+            f"<td class='n'>{rp(total_pajak['pph4']) if total_pajak['pph4'] else ''}</td>"
+            f"<td></td>"
             f"<td class='n'>{rp(d['jumlah_keluar'])}</td>"
-            + "</tr>"
+            f"<td class='n'>{rp(d['saldo_akhir'])}</td></tr>"
         )
     else:
         masuk_head = "Debet" if jenis == "bank" else "Pemasukan"

@@ -499,25 +499,46 @@ def init_db() -> None:
             con.execute(f"ALTER TABLE log ADD COLUMN {kolom} TEXT")
     con.commit()
     migrasi_skema_2(con)
+    # Buang tarif PPh 22/PPh 26 yang mungkin tersimpan di database lama.
+    tarif_pajak(con)
     con.close()
 
 
 # ------------------------------------------------------------ tarif pajak ---
 TARIF_PAJAK_DEFAULT = {
     "PPh 21": 5,
-    "PPh 22": 1.5,
     "PPh 23": 2,
     "PPh 4(2)": 10,
-    "PPh 26": 20,
+    "PPN": 11,
 }
+JENIS_PAJAK_DIHAPUS = ("PPh 22", "PPh 26")
+
+
+def jenis_pajak_dihapus(jenis: str | None) -> bool:
+    """True bila jenis pajak termasuk PPh 22/PPh 26 yang sudah dihapus."""
+    j = re.sub(r"[^a-z0-9]", "", (jenis or "").lower())
+    return j in ("pph22", "pph26")
+
+
+def _simpan_tarif(con, simpan: dict) -> None:
+    """Tulis ulang ``meta.tarif_pajak`` tanpa jenis pajak yang dihapus."""
+    import json as _json
+
+    bersih = {k: v for k, v in simpan.items() if not jenis_pajak_dihapus(k)}
+    con.execute(
+        "INSERT INTO meta (k, v) VALUES ('tarif_pajak', ?) "
+        "ON CONFLICT (k) DO UPDATE SET v=excluded.v",
+        (_json.dumps(bersih, ensure_ascii=False),),
+    )
+    con.commit()
 
 
 def tarif_pajak(con, jenis: str | None = None) -> dict | float | None:
     """Baca tarif pajak dari ``meta.tarif_pajak`` (JSON).
 
-    Jika ``meta.tarif_pajak`` belum ada, ditambahkan default. Hanya tarif
-    yang tersimpan di meta yang dikembalikan; jenis yang tidak ada di meta
-    tapi ada di default akan dikembalikan nilai default-nya.
+    Jika ``meta.tarif_pajak`` belum ada, ditambikeun default. Tarif PPh 22 dan
+    PPh 26 yang masih tersimpan di database lama dibuang permanen saat dibaca,
+    supaya tidak muncul kembali di UI maupun laporan.
     """
     import json as _json
 
@@ -527,13 +548,15 @@ def tarif_pajak(con, jenis: str | None = None) -> dict | float | None:
             simpan = _json.loads(row["v"])
         except Exception:
             simpan = {}
+        if not isinstance(simpan, dict):
+            simpan = {}
+        bersih = {k: v for k, v in simpan.items() if not jenis_pajak_dihapus(k)}
+        if bersih != simpan:
+            _simpan_tarif(con, bersih)
+        simpan = bersih
     else:
-        simpan = {}
-        con.execute(
-            "INSERT INTO meta (k, v) VALUES ('tarif_pajak', ?)",
-            (_json.dumps(TARIF_PAJAK_DEFAULT, ensure_ascii=False),),
-        )
-        con.commit()
+        simpan = dict(TARIF_PAJAK_DEFAULT)
+        _simpan_tarif(con, simpan)
 
     # Gabungkan default + simpan (simpan prioritas lebih tinggi)
     gabung = dict(TARIF_PAJAK_DEFAULT)
@@ -548,27 +571,31 @@ def set_tarif_pajak(con, jenis: str, tarif: float | int) -> None:
     """Simpan per-update satu tarif pajak ke ``meta.tarif_pajak`` (JSON)."""
     import json as _json
 
+    if jenis_pajak_dihapus(jenis):
+        raise ValueError("PPh 22 dan PPh 26 sudah dihapus dari aplikasi.")
     row = con.execute("SELECT v FROM meta WHERE k='tarif_pajak'").fetchone()
     if row:
         try:
             simpan = _json.loads(row["v"])
         except Exception:
             simpan = {}
+        if not isinstance(simpan, dict):
+            simpan = {}
     else:
-        simpan = {}
+        simpan = dict(TARIF_PAJAK_DEFAULT)
+    simpan = {k: v for k, v in simpan.items() if not jenis_pajak_dihapus(k)}
     simpan[jenis] = float(tarif)
-    con.execute(
-        "UPDATE meta SET v=? WHERE k='tarif_pajak'",
-        (_json.dumps(simpan, ensure_ascii=False),),
-    )
-    con.commit()
+    _simpan_tarif(con, simpan)
 
 
 def hitung_pph(nilai: int, jenis: str, con) -> int:
     """Hitung nominal PPh dari DPP (nilai) dan tarif aktif jenis PPh.
 
+    PPh 22 dan PPh 26 sudah dihapus; hitsenya selalu 0 bila dipanggil.
     Hasil dibulatkan ke rupiah bulat (ROUND_HALF_UP) via :func:`rupiah`.
     """
+    if jenis_pajak_dihapus(jenis):
+        return 0
     tar = tarif_pajak(con, jenis)
     if tar is None:
         return 0
@@ -2080,13 +2107,11 @@ def cek_validasi(con, d: dict, tid: int | None = None) -> list[dict]:
     # pajak
     if ke == "Belanja":
         if not is_honor and total > 2_000_000:
-            tar_pph22 = tarif_pajak(con, "PPh 22") or 1.5
-            saran_pph = rupiah(nilai * (tar_pph22 / 100.0))
             if potongan <= 0:
                 hasil.append({
                     "level": "warning",
                     "pesan": (f"Nilai di atas Rp2 juta. Bila pembelian barang, "
-                              f"PPh 22 {tar_pph22}% = {saran_pph:,.0f} perlu dipotong."),
+                              f"perlu dipertimbangkan pemotongan PPh."),
                 })
             if ppn <= 0:
                 if rekanan and rekanan.get("pkp"):
@@ -2145,9 +2170,13 @@ def pajak_terutang(con, tahun: int | None = None) -> list[dict]:
             d["dipungut"] += t["ppn_hitung"]
         if t["potongan_hitung"] > 0:
             jenis = (t.get("jenis_pajak") or "PPh").strip()
+            if jenis_pajak_dihapus(jenis):
+                continue
             baris(jenis)["dipotong"] += t["potongan_hitung"]
         if t["ke"] == "Pajak":
             jenis = (t.get("jenis_pajak") or "Pajak").strip()
+            if jenis_pajak_dihapus(jenis):
+                continue
             d = baris(jenis)
             d["disetor"] += _nilai_data(t["nilai"])
             if t["no_sspd"]:

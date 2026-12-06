@@ -465,17 +465,114 @@ def test_audit_trail():
 def test_tarif_pajak_dan_audit():
     con = store.koneksi()
     store.init_db()
-    # Test default tarif
+    # Default tarif tanpa PPh 22 / PPh 26.
     tarif = store.tarif_pajak(con)
     assert tarif["PPh 21"] == 5
-    assert tarif["PPh 26"] == 20
+    assert "PPh 22" not in tarif
+    assert "PPh 26" not in tarif
+    assert "PPh 23" in tarif
+    assert "PPh 4(2)" in tarif
+    assert "PPN" in tarif  # default mencakup PPN 11%
 
-    # Test set tarif & audit
-    store.set_tarif_pajak(con, "PPh 26", 22)
-    assert store.tarif_pajak(con, "PPh 26") == 22.0
+    # Tarif PPh 22 / PPh 26 tidak dapat disimpan.
+    try:
+        store.set_tarif_pajak(con, "PPh 22", 1.5)
+        assert False, "set_tarif_pajak PPh 22 harus ditolak"
+    except ValueError:
+        pass
+    try:
+        store.set_tarif_pajak(con, "PPh 26", 25)
+        assert False, "set_tarif_pajak PPh 26 harus ditolak"
+    except ValueError:
+        pass
 
-    # Test hitung_pph
-    assert store.hitung_pph(1_000_000, "PPh 26", con) == 220_000
+    # hitung_pph untuk jenis dihapus selalu 0.
+    assert store.hitung_pph(1_000_000, "PPh 22", con) == 0
+    assert store.hitung_pph(100_000, "PPh 26", con) == 0
+    assert store.hitung_pph(1_000_000, "PPh 21", con) == 50_000
+    con.close()
+
+
+def test_tarif_api_tanpa_pph22_pph26():
+    con = store.koneksi()
+    store.init_db()
+    import app as a
+    # GET: tidak ada PPh 26.
+    tarif = a.api_tarif_pajak(con, {}, {}, metode="GET")
+    assert "PPh 26" not in tarif
+    assert "PPh 22" not in tarif
+    # POST ke jenis dihapus ditolak.
+    try:
+        a.api_tarif_pajak(con, {}, {"jenis": "PPh 26", "tarif": 30}, metode="POST")
+        assert False, "API PPh 26 harus ditolak"
+    except app.Api:
+        pass
+    con.close()
+
+
+def test_kolom_pajak_tanpa_pph22_pph26():
+    import reports
+    assert reports._kolom_pajak("PPh 22") is None
+    assert reports._kolom_pajak("PPh 26") is None
+    assert reports._kolom_pajak("PPh 21") == "pph21"
+    assert reports._kolom_pajak("PPh 23") == "pph23"
+    assert reports._kolom_pajak("PPh 4(2)") == "pph4"
+    assert reports._kolom_pajak("PPN") == "ppn"
+
+
+def test_ledger_pajak_header_dan_struktur():
+    """Buku Pembantu Pajak: header bertingkat, kolom PPh 22/26 tidak ada,
+    Saldo paling kanan."""
+    import reports
+    con = store.koneksi()
+    store.init_db()
+    L = store.ambil_lembaga(con)
+    p = {"tahun": 2026, "bulan": 5}
+    html = reports._ledger(con, L, p, "pajak")
+    # Dua baris thead: grouped header Penerimaan/Debit.
+    assert "<th rowspan=\"2\">Uraian</th>" in html
+    assert '<th colspan="5">Penerimaan / Debit</th>' in html
+    assert '<th colspan="5">Penerimaan / Debit</th>' in html
+    assert "<th>PPN</th>" in html
+    assert "<th>PPh 21</th>" in html
+    assert "<th>PPh 23</th>" in html
+    assert "<th>PPh 4(2)</th>" in html
+    assert "<th>SSPD</th>" in html
+    assert 'rowspan="2">Pengeluaran / Kredit</th>' in html
+    assert 'rowspan="2">Saldo</th>' in html
+    # Tidak ada PPh 22 / PPh 26 di mana pun.
+    assert "PPh 22" not in html
+    assert "PPh 26" not in html
+    con.close()
+
+
+def test_ledger_pajak_nilai_di_kolom_benar():
+    import reports
+    con = store.koneksi()
+    store.init_db()
+    L = store.ambil_lembaga(con)
+    # Simpan transaksi belanja PPN + PPh 21 di bulan 5.
+    store.simpan_transaksi(con, {
+        "tanggal": "2026-05-10", "no_bukti": "BPU10", "uraian": "Belanja ATK",
+        "dari": "Kas", "ke": "Belanja", "nilai": 1_000_000,
+        "ppn": 110_000, "potongan": 50_000, "jenis_pajak": "PPh 21",
+        "kode": "1.1.1", "tahap_id": 1, "sumber_id": 1,
+    })
+    p = {"tahun": 2026, "bulan": 5}
+    html = reports._ledger(con, L, p, "pajak")
+    assert "110.000" in html  # PPN 110.000
+    assert "50.000" in html   # PPh 21 50.000
+    assert "950.000" not in html
+    # Simpan setor pajak: keluar di kolom Pengeluaran/Kredit, SSPD terisi.
+    store.simpan_transaksi(con, {
+        "tanggal": "2026-05-20", "no_bukti": "BPU20", "uraian": "Setor PPh 21",
+        "dari": "Kas", "ke": "Pajak", "nilai": 50_000,
+        "jenis_pajak": "PPh 21", "no_sspd": "NTPN123456",
+        "kode": "", "tahap_id": 1, "sumber_id": 1,
+    })
+    html2 = reports._ledger(con, L, p, "pajak")
+    assert "NTPN123456" in html2
+    assert "50.000" in html2
     con.close()
 
 
@@ -494,19 +591,6 @@ def test_log_api():
     con.close()
 
 
-def test_tax_pajak_26():
-    con = store.koneksi()
-    store.init_db()
-    
-    # PPh 26 default 20%
-    assert store.hitung_pph(100_000, "PPh 26", con) == 20_000
-    
-    # Change to 25%
-    store.set_tarif_pajak(con, "PPh 26", 25)
-    assert store.hitung_pph(100_000, "PPh 26", con) == 25_000
-    con.close()
-
-
 def test_rupiah_edge():
     # Negative test
     try:
@@ -519,19 +603,6 @@ def test_rupiah_edge():
     # Large number
     assert store.rupiah(1_000_000_000_000) == 1_000_000_000_000
 
-
-def test_tax_pajak_api():
-    con = store.koneksi()
-    store.init_db()
-    import app as a
-    # Test GET
-    tarif = a.api_tarif_pajak(con, {}, {}, metode="GET")
-    assert "PPh 26" in tarif
-    
-    # Test POST
-    a.api_tarif_pajak(con, {}, {"jenis": "PPh 26", "tarif": 30}, metode="POST")
-    assert store.tarif_pajak(con, "PPh 26") == 30.0
-    con.close()
 
 
 def test_server_lokal_http():
@@ -635,6 +706,11 @@ TESTS = [
     test_kunci_tahun,
     test_server_lokal_http,
     test_database_produksi_opsional,
+    test_tarif_pajak_dan_audit,
+    test_tarif_api_tanpa_pph22_pph26,
+    test_kolom_pajak_tanpa_pph22_pph26,
+    test_ledger_pajak_header_dan_struktur,
+    test_ledger_pajak_nilai_di_kolom_benar,
     test_audit_trail,
 ]
 

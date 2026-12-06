@@ -205,7 +205,7 @@ def baca_faktur(wb) -> list[dict]:
 
 
 def _kata_inti(uraian: str) -> set[str]:
-    buang = {"terima", "setor", "pph", "ppn", "pph21", "pph22", "pph23", "5%",
+    buang = {"terima", "setor", "pph", "ppn", "pph21", "pph23", "5%",
              "1,5%", "2%", "10%", "11%", "12%", "honorarium", "dari", "untuk"}
     bersih = []
     for k in str(uraian).lower().replace("%", " % ").split():

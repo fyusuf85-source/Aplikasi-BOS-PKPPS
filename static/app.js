@@ -735,7 +735,6 @@ function perbaruiOpsiRekening() {
 
 const TARIF_HONOR = {
   pph21: { persen: 5, nama: "PPh 21" },
-  pph22: { persen: 1.5, nama: "PPh 22" },
   pph23: { persen: 2, nama: "PPh 23" },
   pph4: { persen: 10, nama: "PPh 4(2)" },
   ppn: { persen: 11, nama: "PPN" },
@@ -804,7 +803,7 @@ async function formTransaksi(id) {
     : (t.dari === "Bank" ? "Bank" : "Kas");
   const mutasiDari = t.dari === "Bank" ? "Bank" : "Kas";
   const mutasiKe = t.ke === "Kas" ? "Kas" : "Bank";
-  const daftarPph = ["PPh 21", "PPh 22", "PPh 23", "PPh 4(2)", "PPh 26"];
+  const daftarPph = ["PPh 21", "PPh 23", "PPh 4(2)", "PPN"];
   // Tahun dipilih bukan tahun berjalan: transaksi baru dimulai dari Januari
   // tahun itu; bila tahunnya sama dengan tahun berjalan, tanggal dipakai hari ini.
   const tahunTrx = Number(S.tahun) || new Date().getFullYear();
@@ -948,7 +947,7 @@ async function formTransaksi(id) {
                 <input type="number" id="t-potongan" min="0" step="1" value="${Number(t.potongan) || ""}"></label>
               <label class="lapangan"><span>Jenis PPh</span>
                 <input type="text" id="t-jenis" list="daftar-pph"
-                  value="${esc(t.jenis_pajak || "")}" placeholder="PPh 22 / PPh 21">
+                  value="${esc(t.jenis_pajak || "")}" placeholder="PPh 21 / PPh 23 / PPh 4(2)">
                 <datalist id="daftar-pph">
                   ${daftarPph.map((x) => `<option>${x}</option>`).join("")}
                 </datalist></label>
@@ -967,7 +966,7 @@ async function formTransaksi(id) {
           <label class="lapangan" data-jenis="pajak"><span>Masa Pajak</span>
             <input type="month" id="t-masa" value="${esc((t.tanggal || "").slice(0, 7))}"></label>
           <label class="lapangan" data-jenis="pajak"><span>Uraian setor</span>
-            <input type="text" id="t-uraian-setor" placeholder="mis. Setor PPh 22 masa November"></label>
+            <input type="text" id="t-uraian-setor" placeholder="mis. Setor PPh 21 masa November"></label>
         </div>
 
         <div class="judul-bagian">Catatan</div>
@@ -1058,7 +1057,6 @@ async function formTransaksi(id) {
               <select id="t-honor-pajak" style="padding:4px 8px">
                 <option value="">Tanpa potongan</option>
                 <option value="pph21">PPh 21 — 5%</option>
-                <option value="pph22">PPh 22 — 1,5%</option>
                 <option value="pph23">PPh 23 — 2%</option>
                 <option value="pph4">PPh 4(2) — 10%</option>
                 <option value="ppn">PPN — 11%</option>
@@ -1394,19 +1392,13 @@ function perbaruiSaranPajak() {
     ppnEl.dataset.auto = "1";
   }
   if (r && r.jenis === "toko" && nilai > 2000000 && !potEl.value && !potEl.dataset.manual) {
-    potEl.value = Math.round(nilai * 0.015);
     potEl.dataset.auto = "1";
-    const jEl = el("t-jenis");
-    if (jEl && !jEl.value.trim()) {
-      jEl.value = "PPh 22";
-      jEl.dataset.auto = "1";
-    }
   }
   if (nilai <= 2000000 && potEl.dataset.auto === "1") {
     potEl.value = "";
     delete potEl.dataset.auto;
     const jEl = el("t-jenis");
-    if (jEl && jEl.dataset.auto === "1" && jEl.value === "PPh 22") {
+    if (jEl && jEl.dataset.auto === "1") {
       jEl.value = "";
       delete jEl.dataset.auto;
     }
@@ -1419,9 +1411,6 @@ function perbaruiSaranPajak() {
   const ppn = Number(ppnEl.value) || 0;
   const pot = Number(potEl.value) || 0;
   const saran = [];
-  if (nilai > 2000000 && !pot) {
-    saran.push(`Nilai di atas Rp2 juta. Bila pembelian barang, PPh 22 1,5% = ${rp(Math.round(nilai * 0.015))}.`);
-  }
   if (r && r.pkp && !ppn) {
     saran.push(`Rekanan PKP: PPN 11% = ${rp(Math.round(nilai * 0.11))} belum diisi.`);
   }
@@ -1434,7 +1423,7 @@ function perbaruiSaranPajak() {
   const tombol = `
     <div class="aksi-pajak">
       <button type="button" class="tbl putih kecil" onclick="terapkanPajak('ppn')">Hitung PPN 11%</button>
-      <button type="button" class="tbl putih kecil" onclick="terapkanPajak('pph')">Hitung PPh 22 1,5%</button>
+      <button type="button" class="tbl putih kecil" onclick="terapkanPajak('pph21')">Hitung PPh 21 5%</button>
       <button type="button" class="tautan" onclick="kosongkanPajak()">Kosongkan</button>
     </div>`;
   box.innerHTML = saran.length
@@ -1451,13 +1440,13 @@ function terapkanPajak(jenis) {
       el("t-ppn").dataset.manual = "1";
       delete el("t-ppn").dataset.auto;
     }
-  } else {
+  } else if (jenis === "pph21") {
     if (el("t-potongan")) {
-      el("t-potongan").value = Math.round(nilai * 0.015);
+      el("t-potongan").value = Math.round(nilai * 0.05);
       el("t-potongan").dataset.manual = "1";
       delete el("t-potongan").dataset.auto;
     }
-    if (el("t-jenis") && !el("t-jenis").value.trim()) el("t-jenis").value = "PPh 22";
+    if (el("t-jenis") && !el("t-jenis").value.trim()) el("t-jenis").value = "PPh 21";
   }
   perbaruiSaranPajak();
   jadwalkanValidasi();

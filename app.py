@@ -739,7 +739,10 @@ def api_tarif_pajak(con, q, body, metode="GET"):
             tarif = float(tarif)
         except (TypeError, ValueError):
             raise Api("Tarif harus angka")
-        store.set_tarif_pajak(con, jenis, tarif)
+        try:
+            store.set_tarif_pajak(con, jenis, tarif)
+        except ValueError as e:
+            raise Api(str(e), 400)
         return {"ok": True, "jenis": jenis, "tarif": tarif}
     return store.tarif_pajak(con)
 

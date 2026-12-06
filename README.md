@@ -135,7 +135,7 @@ daftar. Impor massal tersedia di tab Panduan Kode dengan format `kode | nama` pe
   bruto, potongan, neto per orang). Nilai satuan (@) dihitung otomatis dari
   bruto ÷ volume.
   Pilih **Potongan pajak** pada daftar honor — Tanpa potongan, PPh 21 5%,
-  PPh 22 1,5%, PPh 23 2%, PPh 4(2) 10%, PPN 11%, atau *Manual*. Potongan tiap baris
+  PPh 23 2%, PPh 4(2) 10%, PPN 11%, atau *Manual*. Potongan tiap baris
   dan potongan transaksi dihitung otomatis; arah pajak disetel ke **Potong**.
 - Centang kelengkapan SPJ: kuitansi, faktur/nota, daftar honor, foto.
 
@@ -173,7 +173,7 @@ daftar. Impor massal tersedia di tab Panduan Kode dengan format `kode | nama` pe
 - Pajak dipotong dan pajak disetor adalah dua baris terpisah.
 - Arah pajak: **Potong** (dipotong dari pembayaran rekanan/honor), **Pungut**
   (memungut PPN), **Setor** (menyetor ke kas negara).
-- Tarif yang biasa dipakai: PPN 11%/12%, PPh 21 5%, PPh 22 1,5%, PPh 23 2%,
+- Tarif yang biasa dipakai: PPN 11%/12%, PPh 21 5%, PPh 23 2%,
   PPh 4(2) 10%. Isian tetap manual agar fleksibel.
 - Nomor bukti otomatis: Belanja/Pajak = `BPU`, Bank = `BBU`, Kas = `BKM`.
   Bisa diubah manual kapan saja.
@@ -203,7 +203,7 @@ berkas aslinya.
 | Buku Kas Umum (BKU) | BOS K-2 / REKAP | Seluruh transaksi per bulan, saldo berjalan, **penutup bulanan** dan tanda tangan Kepala/Bendahara; urutan kolom **Tanggal, Kode, Kode Rekening, No. Bukti, Kegiatan, Uraian, Pemasukan/Pengeluaran, Saldo** |
 | Buku Pembantu Kas | BOS K-4 | Mutasi kas tunai + penutup saldo tunai + tanda tangan |
 | Buku Pembantu Bank | BOS K-5 | Mutasi rekening bank (debet/kredit) + penutup saldo bank + tanda tangan |
-| Buku Pembantu Pajak | BOS K-3 | Pajak dengan kolom **PPN, PPh 21, PPh 22, PPh 23, PPh 4(2)** lalu **Penerimaan/Debit dan Pengeluaran/Kredit di akhir tabel**, ditutup saldo + tanda tangan |
+| Buku Pembantu Pajak | BOS K-3 | Pajak dengan kolom **PPN, PPh 21, PPh 23, PPh 4(2)** dan **SSPD**, lalu **Penerimaan/Debit dan Pengeluaran/Kredit di akhir tabel**, ditutup saldo + tanda tangan |
 | Kuitansi | KUITANSI | Bukti penerimaan/pembayaran + terbilang + potongan; judul di bawah nomor bukti, tanda tangan Kepala & Bendahara sejajar |
 | Kuitansi Massal | KUITANSI | Semua kuitansi belanja satu periode + halaman muka |
 | Faktur / Nota | — | Rincian barang dari transaksi; nama/alamat/telepon toko di kiri, **No. Faktur** dan “Kepada Yth.” di sisi kanan (teks tetap rata kiri) |
@@ -390,7 +390,7 @@ PPK, tanpa mengubah berkas sumber:
 | Kolom BKU: Tanggal, Kode, Kode Rekening, No. Bukti, Kegiatan, Uraian, Pemasukan/Pengeluaran, Saldo | Sama, kode rekening dan no. bukti ditempatkan setelah kolom Kode |
 | Penutup bulanan “Pada hari ini …, Buku Kas Umum ditutup …” + rincian saldo bank/tunai | Sama, dihitung dari saldo posisi akhir bulan |
 | Judul “Buku Kas Pembantu Tunai/Bank” + saldo penutup masing-masing | Sama |
-| Buku Pajak berkolom PPN, PPh 21, PPh 22, PPh 23, PPh 4(2) | Sama |
+| Buku Pajak berkolom PPN, PPh 21, PPh 23, PPh 4(2), SSPD | Sama |
 | Tanda terima honor: No., Nama/NIP, Jabatan, Volume, Satuan, @, Pajak, Jumlah, Jumlah Terima, Tanda Tangan | Daftar penerima per transaksi memakai kolom ini, tanpa baris judul bantuan/periode |
 | Kuitansi penerimaan memakai materai; LPJ tidak | Materai hanya di SPTB dan kuitansi penerimaan |
 
