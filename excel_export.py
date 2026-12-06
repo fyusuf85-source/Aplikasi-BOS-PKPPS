@@ -7,6 +7,7 @@ lagi laporan yang terpotong atau salah hitung.
 """
 from __future__ import annotations
 
+import calendar
 import os
 from datetime import date, datetime
 
@@ -82,7 +83,8 @@ def _tanggal_id(d: date) -> str:
     return f"{d.day} {BULAN_ID[d.month]} {d.year}"
 
 
-def ttd_excel(ws, baris: int, lebar_kolom: int, lembaga: dict) -> int:
+def ttd_excel(ws, baris: int, lebar_kolom: int, lembaga: dict,
+              tanggal: date | None = None) -> int:
     """Tulis blok tanda tangan Kepala & Bendahara pada lembar Excel.
 
     Mengembalikan nomor baris berikutnya yang masih kosong.
@@ -109,7 +111,7 @@ def ttd_excel(ws, baris: int, lebar_kolom: int, lembaga: dict) -> int:
         c.alignment = Alignment(horizontal="center", vertical="bottom")
 
     tulis(baris, kiri, kiri_akhir, "Mengetahui,")
-    tulis(baris, kanan, lebar_kolom, f"{tempat}, {_tanggal_id(date.today())}")
+    tulis(baris, kanan, lebar_kolom, f"{tempat}, {_tanggal_id(tanggal or date.today())}")
     tulis(baris + 1, kiri, kiri_akhir, f"Kepala {L}")
     tulis(baris + 1, kanan, lebar_kolom, "Bendahara")
     for r in range(baris + 2, baris + 5):
@@ -244,7 +246,7 @@ def sheet_bku(wb, con, tahun, jenis: str, nama_sheet: str) -> None:
     bulan_ada = sorted({int(t["tanggal"][5:7]) for t in semua})
     saldo = 0.0
     no = 0
-    from reports import BULAN
+    from reports import BULAN, HARI
     for bln in bulan_ada:
         d = store.buku_bulanan(con, tahun, bln, jenis)
         ws.merge_cells(start_row=b, start_column=1, end_row=b, end_column=9)
@@ -288,8 +290,39 @@ def sheet_bku(wb, con, tahun, jenis: str, nama_sheet: str) -> None:
     if not bulan_ada:
         ws.cell(5, 4, "Belum ada transaksi.").font = Font(name=HURUF, size=10, italic=True)
     else:
-        b += 1
-        ttd_excel(ws, b, 9, store.ambil_lembaga(con))
+        akhir = calendar.monthrange(tahun, bulan_ada[-1])[1]
+        tgl_tutup = date(tahun, bulan_ada[-1], akhir)
+        if jenis != "pajak":
+            # Kalimat penutupan buku, sama seperti pada laporan cetak HTML.
+            judul_tutup = {
+                "umum": "Buku Kas Umum",
+                "kas": "Buku Kas Pembantu Tunai",
+                "bank": "Buku Kas Pembantu Bank",
+            }[jenis]
+            label_saldo = {
+                "umum": "Saldo Kas Umum :",
+                "kas": "Saldo Buku Kas Pembantu Tunai :",
+                "bank": "Saldo Bank :",
+            }[jenis]
+            kalimat = (f"Pada hari ini {HARI[tgl_tutup.isoweekday()]}, "
+                       f"{tgl_tutup.day} {BULAN_ID[tgl_tutup.month]} {tgl_tutup.year}, "
+                       f"{judul_tutup} ditutup dengan keadaan/posisi sebagai berikut:")
+            ws.merge_cells(start_row=b, start_column=1, end_row=b, end_column=9)
+            c = ws.cell(b, 1, kalimat)
+            c.font = Font(name=HURUF, size=9)
+            c.alignment = Alignment(horizontal="left", vertical="center")
+            b += 1
+            c = ws.cell(b, 4, label_saldo)
+            c.font = Font(name=HURUF, size=9)
+            c.alignment = Alignment(horizontal="left")
+            c = ws.cell(b, 9, saldo)
+            c.font = Font(name=HURUF, size=9, bold=True)
+            c.number_format = '"Rp" #,##0'
+            c.alignment = Alignment(horizontal="right")
+            b += 2
+        else:
+            b += 1
+        ttd_excel(ws, b, 9, store.ambil_lembaga(con), tanggal=tgl_tutup)
     ws.freeze_panes = "A5"
 
 

@@ -515,10 +515,7 @@ def _penutupan(con, lembaga, jenis: str, tahun: int, bulan: int, d: dict) -> str
         kalimat = (f"Pada hari ini {hari}, Buku Kas Pembantu Bank ditutup dengan "
                    f"keadaan/posisi sebagai berikut:")
     else:
-        rincian = (f"<tr><td>Saldo Buku Pembantu Pajak</td><td>:</td>"
-                   f"<td class='n'>Rp {rp(d['saldo_akhir'])}</td></tr>")
-        kalimat = (f"Pada hari ini {hari}, Buku Pembantu Pajak ditutup dengan "
-                   f"keadaan/posisi sebagai berikut:")
+        return ""
     return f"""<div class="penutup">{_esc(kalimat)}
       <table>{rincian}</table></div>"""
 
@@ -693,12 +690,13 @@ def _ledger(con, lembaga, p, jenis: str) -> str:
         )
 
     akhir = calendar.monthrange(tahun, bulan)[1]
+    penutup = "" if jenis == "pajak" else _penutupan(con, lembaga, jenis, tahun, bulan, d)
     return f"""{ident}
       <h1 class="judul-buku">{judul}</h1>
       <table class="kecil"><thead><tr>{th}</tr></thead>
       <tbody>{''.join(baris)}{jumlah}</tbody></table>
       <div class="penutup-ttd">
-      {_penutupan(con, lembaga, jenis, tahun, bulan, d)}
+      {penutup}
       {ttd(lembaga, _tempat_ttd(lembaga),
            tgl_id(f'{tahun}-{bulan:02d}-{akhir:02d}'),
            jabatan_kiri='Kepala ' + L, jabatan_kanan='Bendahara')}
