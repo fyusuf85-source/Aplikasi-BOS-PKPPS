@@ -51,11 +51,20 @@ Aplikasi **BOS PKPPS** adalah aplikasi desktop offline berbasis web (jalan di br
 
 ## 4) Pembaruan Aplikasi (Update Versi Baru)
 
+Aplikasi memiliki dua metode pembaruan:
+
+### Metode A — Melalui Menu Aplikasi (Direkomendasikan)
+1. Siapkan file paket pembaruan `.zip` (dari rilis terbaru).
+2. Buka menu **Data & Cadangan** → **Pembaruan Aplikasi**.
+3. Klik **Pilih Berkas Pembaruan** dan unggah file `.zip`.
+4. Aplikasi akan memeriksa versi, integritas, dan membuat cadangan database secara otomatis.
+5. Klik **Terapkan Pembaruan** untuk melanjutkan.
+
+### Metode B — Manual (Jika Metode A Gagal)
 **Prinsip Penting:**
 - **Jangan** menghapus folder `data/` atau file `data/bos.db`.
 - Selalu **cadangkan database** sebelum melakukan pembaruan.
 
-### Langkah Update Aman:
 1. **Buat Cadangan**: Masuk ke menu **Data & Cadangan** → **Buat cadangan sekarang**.
 2. Klik **Unduh cadangan terbaru**, lalu simpan berkas `.db` ke flash disk / folder cloud.
 3. **Salin file baru** (dari paket update) ke dalam folder aplikasi yang sama.
@@ -64,9 +73,7 @@ Aplikasi **BOS PKPPS** adalah aplikasi desktop offline berbasis web (jalan di br
 4. Jalankan aplikasi seperti biasa (`jalankan.bat`).
 5. Cek menu **Data & Cadangan** → tab **Ekspor & Log** untuk memastikan data masih ada.
 
-**Catatan**: Perubahan struktur database (jika ada) ditangani otomatis oleh
-`store.init_db()` saat aplikasi dijalankan. `migrate.py` hanya dipakai untuk impor
-awal dari file Excel `.xlsm`, bukan untuk pembaruan biasa.
+**Catatan**: Perubahan struktur database (jika ada) ditangani otomatis oleh `store.init_db()` saat aplikasi dijalankan. `migrate.py` hanya dipakai untuk impor awal dari file Excel `.xlsm`, bukan untuk pembaruan biasa.
 
 ---
 

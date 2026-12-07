@@ -174,7 +174,7 @@ td.k { white-space: nowrap; }
 .kw-halaman + .kw-halaman { page-break-before: always; }
 .kuitansi { border: 1.6px solid #111; padding: 6mm 7mm 5mm; margin-bottom: 7mm;
             page-break-inside: avoid; }
-.kw-head { display: flex; justify-content: flex-end; margin-bottom: 1mm; }
+.kw-head { display: flex; justify-content: flex-end; margin-bottom: 6mm; }
 .kw-title { text-align: center; font-size: 13pt; font-weight: 700; letter-spacing: .4px;
             text-decoration: underline; margin: 0 0 6mm; }
 .kw-meta { width: auto; border: 0; }
@@ -185,11 +185,11 @@ td.k { white-space: nowrap; }
 .kw-isi td.titik { width: 4mm; }
 .kw-isi td.nominal { font-size: 13pt; font-weight: 700; }
 .kw-isi .garis-bawah { border-bottom: 1px dotted #555; }
-.kw-penerima { border: 0; margin: 3mm 0 0; }
+.kw-penerima { border: 0; margin: 6mm 0 0; }
 .kw-penerima td { border: 0; padding: 0 4px; vertical-align: top; font-size: 10pt; }
 .kw-penerima .spasi-pendek { height: 12mm; }
-.kw-ttd { border: 0; margin-top: 5mm; page-break-inside: avoid; }
-.kw-ttd td { border: 0; padding: 0 4px; vertical-align: top; font-size: 10pt; }
+.kw-ttd { border-top: 1.6px solid #111; margin-top: 6mm; margin-left: -7mm; margin-right: -7mm; width: calc(100% + 14mm); padding: 6mm 7mm 0; page-break-inside: avoid; }
+.kw-ttd td { border: 0; padding: 6mm 90px; vertical-align: top; font-size: 10pt; }
 .kw-ttd .spasi { height: 18mm; }
 .kw-ttd .nama { font-weight: 700; text-decoration: underline; }
 .kw-ttd .kanan-blok { text-align: left; }
@@ -841,7 +841,6 @@ def _satu_kuitansi(lembaga, p, t, nomor: int | None = None) -> str:
             <div>{isi_penerima},</div>
             <div class="spasi-pendek"></div>
             <div class="nama">{_esc(penerima)}</div>
-            <div class="small mt6">Lunas dibayar tgl. {tgl}</div>
           </td></tr></table>"""
         kiri_bawah = (f"Setuju Dikeluarkan,<br>Kepala {_esc(lembaga.get('nama') or '')},"
                       f"<div class='spasi'></div>"
