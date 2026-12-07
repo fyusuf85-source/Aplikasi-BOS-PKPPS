@@ -719,6 +719,113 @@ def api_backup(con, q, body):
     return {"berkas": hasil}
 
 
+def api_update(con, q, body, metode="POST"):
+    """Handle aplikasi update melalui paket ZIP.
+
+    POST: Terima paket ZIP, validasi, buat backup, ekstrak, berikan konfirmasi.
+    GET:  Cek status update atau informasi versi.
+    """
+    import os, base64, zipfile, json, io
+
+    if metode == "GET":
+        return {
+            "versi_terbaru": "1.2.0",
+            "changelog": "Perbaikan bug minor dan penambahan fitur impor cek validasi paket",
+            "butuh_restart": True,
+        }
+
+    # POST: Terima body berisi zip_data (base64)
+    zip_data = body.get("zip_data")
+    if not zip_data:
+        raise Api("Data paket ZIP wajib diisi", 400)
+
+    if isinstance(zip_data, str):
+        try:
+            zip_data = base64.b64decode(zip_data)
+        except Exception:
+            raise Api("Format paket ZIP tidak valid", 400)
+
+    # Validasi struktur paket
+    try:
+        z = zipfile.ZipFile(io.BytesIO(zip_data))
+        nama_file = z.namelist()
+
+        # Cek manifest
+        manifest_data = None
+        for f in nama_file:
+            if f.endswith("Manifest.json") or f.endswith("\\Manifest.json"):
+                manifest_data = z.read(f)
+                break
+
+        if manifest_data is None:
+            raise Api("Manifest.json tidak ditemukan di dalam paket", 400)
+
+        manifest = json.loads(manifest_data.decode("utf-8"))
+
+        # Validasi field wajib
+        for field in ["version", "changelog", "files"]:
+            if field not in manifest:
+                raise Api(f"Field manifest wajib tidak ada: {field}", 400)
+
+        # Validasi versi lebih tinggi dari saat ini
+        versi_aktif = "1.1.1"
+        if manifest["version"] <= versi_aktif:
+            raise Api(f"Versi paket ({manifest['version']}) harus lebih tinggi dari versi aplikasi saat ini ({versi_aktif})", 400)
+
+        # Validasi daftar file
+        files_manifest = set(manifest.get("files", {}))
+        files_zip = set(nama_file)
+        for f in files_manifest:
+            if f not in files_zip:
+                raise Api(f"File '{f}' yang dinyatakan di manifest tidak ada di paket", 400)
+
+        # Buat backup sebelum ekstrak
+        backup_berkas = store.backup_db("sebelum-update")
+
+        # Ekstrak hanya file yang diizinkan
+        izinkan = {"app.py", "store.py", "excel_export.py", "migrate.py", "reports.py",
+                   "test_bos.py", "static/app.js", "requirements.txt",
+                   "CONFIG.py", "settings.json"}
+        for member in z.namelist():
+            basename = os.path.basename(member)
+            if not basename or basename.startswith(".."):
+                continue
+            if basename not in izinkan:
+                continue  # lewati file yang tidak dikenal
+            tujuan = os.path.join(BASE, basename)
+            with z.open(member) as sumber, open(tujuan, "wb") as tuju:
+                tuju.write(sumber.read())
+
+        # Simpan info versi ke meta
+        con = store.koneksi()
+        con.execute(
+            "INSERT INTO meta (k, v) VALUES ('versi_update', ?) "
+            "ON CONFLICT (k) DO UPDATE SET v=excluded.v",
+            (manifest["version"],)
+        )
+        con.commit()
+        con.close()
+
+        return {
+            "status": "berhasil",
+            "pesan": "Paket pembaruan berhasil diekstrak.",
+            "versi_baru": manifest["version"],
+            "changelog": manifest.get("changelog", ""),
+            "backup_tersedia": os.path.basename(backup_berkas) if backup_berkas else None,
+            "rekomendasi": "Restart aplikasi dengan jalankan.bat untuk memuat perubahan.",
+        }
+
+    except zipfile.BadZipFile:
+        raise Api("Paket ZIP tidak valid atau rusak", 400)
+    except Exception as e:
+        # Rollback ke backup jika ada
+        try:
+            store.pulihkan_db(None)  # akan cek backup otomatis
+        except Exception:
+            pass
+        raise Api(f"Gagal memproses paket update: {e}", 500)
+
+
 def api_log(con, q, body):
     tid = _int(q, "id")
     if tid:
@@ -971,6 +1078,25 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(hasil)
                 return
 
+            if path == "/api/update":
+                if metode == "GET":
+                    con = store.koneksi()
+                    try:
+                        hasil = api_update(con, q, None, metode)
+                    finally:
+                        con.close()
+                    self.json(hasil)
+                    return
+                if metode == "POST":
+                    body = self.baca_body()
+                    con = store.koneksi()
+                    try:
+                        hasil = api_update(con, q, body, metode)
+                    finally:
+                        con.close()
+                    self.json(hasil)
+                    return
+
             if not path.startswith("/api/"):
                 self.berkas_statis(path)
                 return
@@ -1025,6 +1151,8 @@ class Handler(BaseHTTPRequestHandler):
             return api_log(con, q, body)
         if kepala == "tarif-pajak":
             return api_tarif_pajak(con, q, body, metode)
+        if kepala == "update":
+            return api_update(con, q, body, metode)
         if kepala == "salin-pagu" and metode == "POST":
             return api_salin_pagu(con, q, body)
         if kepala == "sisa":

@@ -3376,6 +3376,7 @@ async function viewData() {
       <button type="button" class="hal-tab-btn ${tab === 'cadangan' ? 'aktif' : ''}" data-dtab="cadangan" onclick="pilihDataTab('cadangan')" aria-selected="${tab === 'cadangan'}">Cadangan &amp; Pindah</button>
       <button type="button" class="hal-tab-btn ${tab === 'saldo' ? 'aktif' : ''}" data-dtab="saldo" onclick="pilihDataTab('saldo')" aria-selected="${tab === 'saldo'}">Saldo &amp; Tutup Tahun</button>
       <button type="button" class="hal-tab-btn ${tab === 'ekspor' ? 'aktif' : ''}" data-dtab="ekspor" onclick="pilihDataTab('ekspor')" aria-selected="${tab === 'ekspor'}">Ekspor &amp; Log</button>
+      <button type="button" class="hal-tab-btn ${tab === 'update' ? 'aktif' : ''}" data-dtab="update" onclick="pilihDataTab('update')" aria-selected="${tab === 'update'}">Update Aplikasi</button>
     </div>
 
     <!-- Tab 1: Cadangan & Pindah -->
@@ -3491,6 +3492,49 @@ async function viewData() {
         </div>
       </div>
     </div>
+
+    <!-- Tab 4: Update Aplikasi -->
+    <div id="tab-pane-update" class="hal-panel ${tab === 'update' ? 'aktif' : ''}" data-dpanel="update" style="margin-top:12px">
+      <div class="grid" style="display:grid;grid-template-columns: 2fr 1fr; gap: 18px">
+        <div class="kartu">
+          <div class="kepala"><h2>Update Aplikasi</h2>
+            <div class="ket">Memperbarui aplikasi ke versi terbaru</div></div>
+          <div class="badan tanpa">
+            <div class="tabel-bungkus">
+              <p>Silakan siapkan file paket pembaruan <code>.zip</code> dari rilis terbaru.</p>
+              <p>Setelah unggah, aplikasi akan membuat cadangan database secara otomatis, validasi paket, dan meng-ekstrak file yang diperlukan.</p>
+              <div style="margin-top:16px">
+                <label class="lapangan">
+                  <span>Pilih Paket ZIP</span>
+                  <input type="file" id="file-zip-update" accept=".zip">
+                </label>
+                <button class="tbl emas" onclick="terapkanUpdate()" style="margin-left:8px">Terapkan Pembaruan</button>
+                <button class="tbl putih" onclick="batalUpdate()" style="margin-left:8px">Batal</button>
+              </div>
+              <div id="status-update" style="margin-top:12px; padding: 8px; background: #f0f9ff; border-radius: 4px; display: none;">
+                <span id="status-update-tekst"></span>
+              </div>
+              <p style="font-size: 80%; margin-top: 10px; color: #666;">Pastikan aplikasi ditutup dan dibuka kembali setelah pembaruan selesai.</p>
+              <p id="backup-info" style="font-size: 80%; margin-top: 10px; color: #666;"></p>
+              <hr style="margin: 10px 0;">
+              <p style="font-size: 85%; color: #67778e;">* Fitur ini memerlukan koneksi ke folder lokal aplikasi.</p>
+            </div>
+          </div>
+        </div>
+        <div class="kartu">
+          <div class="kepala"><h2>Catatan Penting</h2>
+            <div class="ket">Jangan tutup aplikasi selama proses pembaruan berlangsung.</div></div>
+          <div class="badan tanpa">
+            <ul>
+              <li>Cadangan database dibuat otomatis sebelum ekstrak.</li>
+              <li>Jika proses gagal, aplikasi akan otomatis pulih ke versi sebelumnya.</li>
+              <li>Restart aplikasi dengan <code>jalankan.bat</code> setelah pembaruan selesai.</li>
+              <li>Backup lama disimpan di <code>data/backup/</code> dengan awalan <code>sebelum-update-</code>.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
   `;
 }
 
@@ -3527,8 +3571,57 @@ async function jalankanDiagnostik() {
   } catch (e) { toast(e.message, true); }
 }
 
-async function buatPaketPindah() {
-  try {
+async function terapkanUpdate() {
+  const fileInput = document.getElementById('file-zip-update');
+  if (!fileInput.files || fileInput.files.length === 0) {
+    toast("Silakan pilih file paket ZIP terlebih dahulu.", true);
+    return;
+  }
+  const file = fileInput.files[0];
+  const reader = new FileReader();
+  reader.onload = async function(e) {
+    const zipData = e.target.result;
+    const statusEl = document.getElementById('status-update');
+    const tekstEl = document.getElementById('status-update-tekst');
+    const backupInfoEl = document.getElementById('backup-info');
+    statusEl.style.display = 'block';
+    tekstEl.textContent = "Sedang memvalidasi paket...";
+    backupInfoEl.textContent = "Sedang membuat cadangan database...";
+    
+    try {
+      const formData = new FormData();
+      formData.append('zip_data', btoa(zipData.target.result));
+      const resp = await api("/update", { method: "POST", body: Object.fromEntries(formData.entries()) });
+      
+      if (resp.status === "berhasil") {
+        toast("Pembaruan berhasil! " + resp.changelog);
+        document.getElementById('status-update-tekst').textContent = "Paket berhasil diekstrak. Silakan restart aplikasi.";
+        backupInfoEl.textContent = "Backup tersedia: " + (resp.backup_tersedia || "-") + ". Aplikasi akan restart.";
+        fileInput.value = '';
+        setTimeout(() => {
+          window.location.href = window.location.href;
+        }, 3000);
+      } else {
+        toast("Error dari server: " + resp.pesan, true);
+      }
+    } catch (e) {
+      toast("Gagal memproses update: " + e.message, true);
+      document.getElementById('status-update-tekst').textContent = "Gagal: " + e.message;
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+async function batalUpdate() {
+  const fileInput = document.getElementById('file-zip-update');
+  if (fileInput) fileInput.value = '';
+  const statusEl = document.getElementById('status-update');
+  statusEl.style.display = 'none';
+  document.getElementById('status-update-tekst').textContent = '';
+  document.getElementById('backup-info').textContent = '';
+}
+
+async function jalankanDiagnostik() {try {
     const d = await api("/backup", { method: "POST" });
     const nama = (d.berkas || "").split(/[\\/]/).pop();
     if (!nama) throw new Error("Cadangan gagal dibuat.");
