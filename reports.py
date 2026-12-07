@@ -188,7 +188,7 @@ td.k { white-space: nowrap; }
 .kw-penerima { border: 0; margin: 3mm 0 0; }
 .kw-penerima td { border: 0; padding: 0 4px; vertical-align: top; font-size: 10pt; }
 .kw-penerima .spasi-pendek { height: 12mm; }
-.kw-ttd { border: 0; margin-top: 5mm; page-break-inside: avoid; }
+.kw-ttd { border-top: 1.6px solid #111; margin-top: 4mm; margin-left: -7mm; margin-right: -7mm; width: calc(100% + 14mm); padding: 4mm 7mm 0; page-break-inside: avoid; }
 .kw-ttd td { border: 0; padding: 0 4px; vertical-align: top; font-size: 10pt; }
 .kw-ttd .spasi { height: 18mm; }
 .kw-ttd .nama { font-weight: 700; text-decoration: underline; }
@@ -841,7 +841,6 @@ def _satu_kuitansi(lembaga, p, t, nomor: int | None = None) -> str:
             <div>{isi_penerima},</div>
             <div class="spasi-pendek"></div>
             <div class="nama">{_esc(penerima)}</div>
-            <div class="small mt6">Lunas dibayar tgl. {tgl}</div>
           </td></tr></table>"""
         kiri_bawah = (f"Setuju Dikeluarkan,<br>Kepala {_esc(lembaga.get('nama') or '')},"
                       f"<div class='spasi'></div>"
