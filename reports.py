@@ -189,7 +189,7 @@ td.k { white-space: nowrap; }
 .kw-penerima td { border: 0; padding: 0 4px; vertical-align: top; font-size: 10pt; }
 .kw-penerima .spasi-pendek { height: 12mm; }
 .kw-ttd { border-top: 1.6px solid #111; margin-top: 6mm; margin-left: -7mm; margin-right: -7mm; width: calc(100% + 14mm); padding: 6mm 7mm 0; page-break-inside: avoid; }
-.kw-ttd td { border: 0; padding: 6mm 4px; vertical-align: top; font-size: 10pt; }
+.kw-ttd td { border: 0; padding: 6mm 90px; vertical-align: top; font-size: 10pt; }
 .kw-ttd .spasi { height: 18mm; }
 .kw-ttd .nama { font-weight: 700; text-decoration: underline; }
 .kw-ttd .kanan-blok { text-align: left; }
