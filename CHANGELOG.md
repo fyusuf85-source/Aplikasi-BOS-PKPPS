@@ -4,6 +4,56 @@ Semua perubahan signifikan pada aplikasi **BOS PKPPS** dicatat di file ini. Form
 
 ---
 
+## [1.2.0] — 2026-12-08
+
+### Sistem Pembaruan Aplikasi
+- **Menu baru** — **Pengaturan → Pembaruan Aplikasi** menampilkan versi terpasang,
+  pemilihan paket, hasil validasi, ringkasan perubahan, progres, dan riwayat pembaruan.
+- **Paket ZIP + manifest** — `manifest.json` memuat versi, versi minimum, tanggal rilis,
+  changelog, skema database, daftar berkas + SHA-256, dan checksum isi manifest.
+  Berkas di luar daftar, path berbahaya, checksum salah, atau paket tidak lengkap ditolak.
+- **Validasi sebelum eksekusi** — versi tujuan wajib lebih baru, versi minimum dan skema
+  database diperiksa; isi paket tidak dijalankan sebelum lolos validasi.
+- **Updater proses terpisah** — `updater.py` menunggu server berhenti, mencadangkan
+  berkas program, memasang berkas secara atomik, menjalankan migrasi, menjalankan
+  aplikasi baru, lalu memeriksa `/api/kesehatan`.
+- **Rollback otomatis** — bila pemasangan, migrasi, atau pemeriksaan kesehatan gagal,
+  berkas program dan database dikembalikan ke kondisi sebelum update.
+- **Perlindungan data** — folder `data/` tidak pernah disertakan dalam paket; cadangan
+  database `sebelum-update-…` dan cadangan program `program-sebelum-update-…` disimpan
+  di `data/backup/` dan tidak dihapus otomatis setelah update berhasil.
+- **Riwayat pembaruan** — tabel `riwayat_update` mencatat versi asal/tujuan, status
+  (`proses`, `berhasil`, `rollback`, `gagal`), pesan, dan lokasi cadangan.
+- **Pemulihan otomatis** — bila jendela updater terhenti mendadak, `jalankan.bat`
+  menjalankan `pulihkan_update.py` untuk memeriksa job yang belum selesai dan
+  mengembalikan berkas program + database sebelum aplikasi dimulai.
+- **Pembuat paket** — `buat_paket_update.py` menghasilkan `dist/paket-bos-<versi>.zip`
+  beserta berkas `.sha256`, dengan changelog otomatis dari `CHANGELOG.md`.
+- **Sumber versi tunggal** — `versi.py` dipakai server, pembuat paket, dan updater.
+
+### Perbaikan
+- Menghapus implementasi update lama yang mengekstrak berkas sembarang, memakai
+  `btoa` secara salah, dan memanggil `pulihkan_db(None)` saat gagal.
+- Memperbaiki `jalankanDiagnostik` yang terdefinisi ganda dan tombol
+  **Paket Pindah Komputer** yang memanggil fungsi tidak ada.
+- Tab **Update Aplikasi** lama di Data & Cadangan dihapus agar tidak duplikasi.
+
+### Pengujian
+- **10 tes pembaruan** (`test_update.py`) mencakup skenario A–F: update normal,
+  update tanpa perubahan database, migrasi database, paket rusak/diubah, kegagalan
+  pemasangan + rollback, penolakan versi lama/versi minimum/skema lama, serta
+  pemulihan otomatis saat updater terhenti di tengah pemasangan.
+- **Uji end-to-end** di instalasi salinan: update 1.2.0 → 1.2.1 berhasil, data
+  pengguna tetap utuh, cadangan database & program dibuat, lalu paket rusak
+  menyebabkan rollback ke 1.2.1 dengan riwayat `rollback`.
+- Seluruh **24 tes regresi** lama tetap lulus.
+
+### Catatan
+- Tidak ada perubahan perhitungan pembukuan, format laporan, atau data transaksi.
+- Skema database bertambah satu tabel (`riwayat_update`), tanpa mengubah tabel lama.
+
+---
+
 ## [1.1.1] — 2026-12-06
 
 ### Integritas Data

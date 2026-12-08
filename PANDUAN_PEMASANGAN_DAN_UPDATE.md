@@ -49,31 +49,101 @@ Aplikasi **BOS PKPPS** adalah aplikasi desktop offline berbasis web (jalan di br
 
 ---
 
-## 4) Pembaruan Aplikasi (Update Versi Baru)
+## 4) Pembaruan Aplikasi (Versi Baru)
 
-Aplikasi memiliki dua metode pembaruan:
+Sejak versi **1.2.0**, pembaruan dilakukan dari dalam aplikasi memakai paket `.zip`.
+Paket **hanya berisi berkas program**; folder `data/` (database, lampiran, pengaturan),
+folder `runtime/`, dan berkas pribadi **tidak pernah** disertakan atau ditimpa.
 
-### Metode A — Melalui Menu Aplikasi (Direkomendasikan)
-1. Siapkan file paket pembaruan `.zip` (dari rilis terbaru).
-2. Buka menu **Data & Cadangan** → **Pembaruan Aplikasi**.
-3. Klik **Pilih Berkas Pembaruan** dan unggah file `.zip`.
-4. Aplikasi akan memeriksa versi, integritas, dan membuat cadangan database secara otomatis.
-5. Klik **Terapkan Pembaruan** untuk melanjutkan.
+### 4.1 Yang perlu disiapkan
+- Berkas `paket-bos-<versi>.zip`, misalnya `paket-bos-1.2.0.zip`.
+- Berkas pendamping `.zip.sha256` (opsional, untuk pemeriksaan manual).
+- Paket dapat dipindahkan memakai flashdisk; tidak perlu internet.
 
-### Metode B — Manual (Jika Metode A Gagal)
-**Prinsip Penting:**
-- **Jangan** menghapus folder `data/` atau file `data/bos.db`.
-- Selalu **cadangkan database** sebelum melakukan pembaruan.
+### 4.2 Langkah pembaruan (di komputer yang diperbarui)
+1. Tutup semua jendela laporan/pencetakan. Aplikasi utama tidak perlu ditutup.
+2. Buka menu **Pengaturan → Pembaruan Aplikasi**.
+3. Perhatikan **Versi Aplikasi** yang terpasang. Klik **Pilih paket pembaruan**
+   lalu pilih berkas `.zip`.
+4. Klik **Periksa Paket**. Aplikasi memeriksa:
+   - manifest dan checksum SHA-256 setiap berkas di dalam paket;
+   - versi paket harus **lebih baru** dan memenuhi **versi minimum**;
+   - skema database paket tidak boleh lebih lama;
+   - tidak ada berkas asing, path berbahaya, atau isi yang tidak terdaftar.
+5. Bila valid, ringkasan versi tujuan, tanggal rilis, jumlah/ukuran berkas, dan
+   changelog ditampilkan. Bila ditolak, **tidak ada berkas yang diubah**.
+6. Klik **Terapkan Pembaruan**, lalu konfirmasi. Aplikasi akan:
+   - menolak bila masih ada proses penyimpanan data yang aktif;
+   - memeriksa ruang penyimpanan;
+   - membuat cadangan database `sebelum-update-YYYYmmdd-HHMMSS.db` di `data/backup/`;
+   - menutup server dan menjalankan jendela **PEMBARUAN APLIKASI** terpisah;
+   - mencadangkan berkas program lama, memasang berkas baru secara atomik;
+   - menjalankan migrasi database bila diperlukan;
+   - menjalankan aplikasi baru dan memeriksa kesehatan/versinya;
+   - mencatat hasil berhasil/gagal ke riwayat pembaruan.
+7. Jangan menutup jendela pembaruan sampai tertulis **SELESAI**. Halaman aplikasi
+   akan memuat ulang otomatis setelah server baru siap.
 
-1. **Buat Cadangan**: Masuk ke menu **Data & Cadangan** → **Buat cadangan sekarang**.
-2. Klik **Unduh cadangan terbaru**, lalu simpan berkas `.db` ke flash disk / folder cloud.
-3. **Salin file baru** (dari paket update) ke dalam folder aplikasi yang sama.
-   - Ganti/overwite semua file **kecuali** folder `data/`.
-   - Jika tidak yakin, ganti semua file kecuali `data/bos.db`.
-4. Jalankan aplikasi seperti biasa (`jalankan.bat`).
-5. Cek menu **Data & Cadangan** → tab **Ekspor & Log** untuk memastikan data masih ada.
+### 4.3 Bila pembaruan gagal (rollback)
+- Jendela pembaruan menampilkan pesan gagal; aplikasi otomatis dijalankan kembali
+  dengan berkas dan database versi lama.
+- Bila proses terhenti mendadak (listrik mati / jendela ditutup paksa), saat
+  `jalankan.bat` dijalankan lagi, `pulihkan_update.py` memeriksa job yang belum
+  selesai dan mengembalikan berkas program serta database secara otomatis.
+- Status `rollback` atau `gagal` tercatat di menu **Pembaruan Aplikasi → Riwayat**.
+- Cadangan database sebelum update **tidak dihapus**.
+- Rincian langkah ada di `data/update/log-<id>.txt`.
+- Rollback manual bila aplikasi tidak bisa dibuka:
+  1. Tutup aplikasi (bila masih berjalan).
+  2. Salin cadangan `data/backup/sebelum-update-….db` menjadi `data/bos.db`.
+  3. Bila perlu, ekstrak `data/backup/program-sebelum-update-….zip` ke folder aplikasi
+     (jangan menyentuh folder `data/`).
+  4. Jalankan `jalankan.bat` kembali.
 
-**Catatan**: Perubahan struktur database (jika ada) ditangani otomatis oleh `store.init_db()` saat aplikasi dijalankan. `migrate.py` hanya dipakai untuk impor awal dari file Excel `.xlsm`, bukan untuk pembaruan biasa.
+### 4.4 Hal yang tidak boleh dilakukan
+- Jangan menghapus atau menimpa folder `data/` saat pembaruan manual.
+- Jangan memasang paket dari sumber yang tidak dikenal.
+- Jangan menurunkan versi (downgrade); sistem menolak paket versi lebih lama.
+- Jangan mengubah konfigurasi koneksi database secara manual saat proses pembaruan.
+
+### 4.5 Membuat paket pembaruan (untuk pengelola aplikasi)
+1. Ubah `versi.py` (`VERSI` dan `TANGGAL_RILIS`) serta catat perubahan di `CHANGELOG.md`.
+2. Jalankan dari folder aplikasi:
+   ```bat
+   runtime\python.exe buat_paket_update.py
+   ```
+   Opsi lain:
+   ```bat
+   runtime\python.exe buat_paket_update.py --min 1.1.0
+   runtime\python.exe buat_paket_update.py --changelog "Perbaikan laporan ..."
+   runtime\python.exe buat_paket_update.py --keluaran D:\Rilis
+   ```
+3. Hasil ada di `dist\paket-bos-<versi>.zip` dan `dist\paket-bos-<versi>.zip.sha256`.
+4. Salin berkas ZIP ke flashdisk/komputer tujuan.
+5. Pemeriksaan manual opsional:
+   ```bat
+   certutil -hashfile dist\paket-bos-1.2.0.zip SHA256
+   ```
+   Bandingkan hasilnya dengan isi berkas `.sha256`.
+
+### 4.6 Isi manifest paket
+`manifest.json` di akar ZIP memuat: `format`, `aplikasi` (`bos-pkpps`), `versi`,
+`versi_minimum`, `tanggal_rilis`, `changelog`, `skema_db`, daftar `file`
+(`path`, `sha256`, `ukuran`), dan `checksum_isi`. Berkas yang tidak terdaftar di
+manifest akan membuat paket ditolak.
+
+### 4.7 Pembaruan manual darurat (bila menu tidak bisa dipakai)
+1. Cadangkan database lebih dulu: menu **Data & Cadangan → Buat cadangan sekarang**
+   lalu **Unduh cadangan terbaru**.
+2. Tutup aplikasi.
+3. Ekstrak isi paket `.zip` ke folder aplikasi, **kecuali** folder `data/`, `runtime/`,
+   dan berkas pribadi.
+4. Jalankan `jalankan.bat`. Migrasi struktur database dijalankan otomatis oleh
+   `store.init_db()` saat aplikasi mulai.
+5. Periksa data di menu **Data & Cadangan** dan **Laporan & Cetak**.
+
+**Catatan**: `migrate.py` hanya dipakai untuk impor awal dari file Excel `.xlsm`,
+bukan untuk pembaruan biasa.
 
 ---
 

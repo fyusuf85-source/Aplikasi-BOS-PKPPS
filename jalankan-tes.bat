@@ -34,4 +34,14 @@ if errorlevel 1 (
   exit /b 1
 )
 echo.
+echo   Menjalankan tes sistem pembaruan (skenario A-F)...
+echo.
+"%PY%" test_update.py
+if errorlevel 1 (
+  echo.
+  echo   TES PEMBARUAN GAGAL. Periksa pesan di atas.
+  pause
+  exit /b 1
+)
+echo.
 pause

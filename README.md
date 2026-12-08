@@ -1,6 +1,6 @@
 # Pembukuan BOS PKPPS
 
-**Versi 1.1.1** — lihat [CHANGELOG.md](CHANGELOG.md) untuk riwayat perubahan.
+**Versi 1.2.0** — lihat [CHANGELOG.md](CHANGELOG.md) untuk riwayat perubahan.
 
 Aplikasi web **offline** untuk pembukuan dan LPJ dana BOS PKPPS: mencatat penerimaan,
 belanja, potongan/setor pajak, menyusun laporan, mencetak lampiran SPJ, dan mengekspor
@@ -55,6 +55,31 @@ ke aplikasi yang sudah berjalan.
 
 > Data tersimpan di `data\bos.db`. Jangan menghapus folder `data`.
 > Aplikasi hanya bisa diakses dari komputer ini (127.0.0.1), bukan dari jaringan.
+
+### Pembaruan aplikasi (versi baru)
+
+Sejak versi **1.2.0**, pembaruan dipasang dari dalam aplikasi:
+
+1. Buka **Pengaturan → Pembaruan Aplikasi**.
+2. Pilih berkas `paket-bos-<versi>.zip`, klik **Periksa Paket**.
+3. Setelah valid, klik **Terapkan Pembaruan** dan konfirmasi.
+4. Jendela **PEMBARUAN APLIKASI** akan menampilkan progres. Jangan ditutup sampai
+   tertulis **SELESAI**; browser memuat ulang otomatis setelah aplikasi baru siap.
+
+Paket divalidasi (manifest, checksum SHA-256, versi, skema database). Database
+dicadangkan lebih dulu, berkas program lama dicadangkan, lalu bila ada kegagalan
+sistem melakukan **rollback** otomatis. Folder `data\` tidak pernah ikut diganti,
+sehingga transaksi, lampiran, dan pengaturan tetap utuh. Riwayat pembaruan tersedia
+di halaman yang sama.
+
+Untuk membuat paket (pengelola aplikasi):
+
+```bat
+runtime\python.exe buat_paket_update.py
+```
+
+Hasilnya `dist\paket-bos-<versi>.zip` + `.sha256`. Rincian lengkap ada di
+[PANDUAN_PEMASANGAN_DAN_UPDATE.md](PANDUAN_PEMASANGAN_DAN_UPDATE.md) bagian 4.
 
 ---
 
@@ -346,15 +371,23 @@ bos-pkpps\
   requirements.txt    dependensi Python (openpyxl)
   app.py              server lokal + API
   store.py            database, aturan hitung, validasi, terbilang
+  versi.py            sumber tunggal nomor versi aplikasi
+  update_system.py    validasi paket, staging, job, rollback
+  updater.py          proses terpisah pemasangan pembaruan
+  pulihkan_update.py  pemulihan otomatis bila updater terhenti
+  buat_paket_update.py pembuat paket ZIP + manifest + SHA-256
   test_bos.py         tes regresi (database sementara, bukan data asli)
+  test_update.py      tes sistem pembaruan (skenario A-F)
   migrate.py          impor dari file .xlsm
   reports.py          template laporan siap cetak
   excel_export.py     ekspor .xlsx
   static\             tampilan (HTML, CSS, JavaScript)
+  dist\               hasil paket pembaruan (dibuat, tidak wajib disalin)
   data\
     bos.db            database utama
-    backup\           cadangan otomatis/manual/pengaman
+    backup\           cadangan otomatis/manual/pengaman/program
     ekspor\           hasil ekspor Excel
+    update\           staging, job, log, dan hasil pembaruan
   README.md
 ```
 
@@ -441,6 +474,12 @@ Ide dari contoh yang belum dibuat (bisa ditambahkan bila diperlukan):
 
 ## 12. Riwayat perubahan (ringkas)
 
+- **2026-12-08** — Versi **1.2.0**: sistem pembaruan aplikasi dari paket `.zip`
+  dengan manifest + checksum SHA-256, validasi versi/skema, menu **Pengaturan →
+  Pembaruan Aplikasi**, updater proses terpisah, cadangan database & program,
+  rollback otomatis, health check, dan riwayat pembaruan. Data pengguna dan folder
+  `data/` tidak pernah diganti oleh paket. Implementasi update lama yang tidak aman
+  dihapus; bug tombol diagnostik/paket pindah diperbaiki.
 - **2026-12-06** — Versi **1.1.1**: integritas uang rupiah bulat, audit trail
   dengan diff sebelum/sesudah, tarif pajak configurable (PPh 26 default 20%),
   filter laporan per sumber dana, dan penutup Buku Pembantu Pajak dihapus dari

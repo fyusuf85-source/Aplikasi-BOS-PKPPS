@@ -8,16 +8,20 @@ Hanya memakai pustaka standar Python + openpyxl (untuk ekspor Excel).
 """
 from __future__ import annotations
 
+import base64
 import json
 import mimetypes
 import os
 import sys
+import threading
 import traceback
 import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import store
+import update_system
+import versi
 
 BASE = store.BASE
 STATIC = os.path.join(BASE, "static")
@@ -42,6 +46,12 @@ API_HEADER_VALUE = "1"
 MAX_BODY = 25 * 1024 * 1024  # 25 MB; cukup untuk lampiran base64 maks. 10 MB
 ALLOWED_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 ALLOWED_ORIGINS = {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"}
+
+# Penghitung penulisan data yang sedang berlangsung. Pembaruan aplikasi
+# menolak berjalan bila masih ada penyimpanan data aktif.
+_AKTIF_TULIS = 0
+_KUNCI_TULIS = threading.Lock()
+_UPDATE_DIMULAI = False
 
 
 class Api(Exception):
@@ -115,7 +125,7 @@ def api_bootstrap(con, q, body):
         "tahun_terkunci": store.tahun_terkunci(con, tahun),
         "tahun": sorted({t["tanggal"][:4] for t in store.daftar_transaksi(con) if t["tanggal"]}),
         "tahun_tersedia": store.daftar_tahun(con),
-        "versi": "1.1.1",
+        "versi": versi.VERSI,
     }
 
 
@@ -719,111 +729,139 @@ def api_backup(con, q, body):
     return {"berkas": hasil}
 
 
-def api_update(con, q, body, metode="POST"):
-    """Handle aplikasi update melalui paket ZIP.
-
-    POST: Terima paket ZIP, validasi, buat backup, ekstrak, berikan konfirmasi.
-    GET:  Cek status update atau informasi versi.
-    """
-    import os, base64, zipfile, json, io
-
-    if metode == "GET":
-        return {
-            "versi_terbaru": "1.2.0",
-            "changelog": "Perbaikan bug minor dan penambahan fitur impor cek validasi paket",
-            "butuh_restart": True,
-        }
-
-    # POST: Terima body berisi zip_data (base64)
-    zip_data = body.get("zip_data")
-    if not zip_data:
-        raise Api("Data paket ZIP wajib diisi", 400)
-
-    if isinstance(zip_data, str):
-        try:
-            zip_data = base64.b64decode(zip_data)
-        except Exception:
-            raise Api("Format paket ZIP tidak valid", 400)
-
-    # Validasi struktur paket
+def _status_update(con) -> dict:
+    """Informasi versi + riwayat pembaruan untuk menu Pembaruan Aplikasi."""
     try:
-        z = zipfile.ZipFile(io.BytesIO(zip_data))
-        nama_file = z.namelist()
+        update_system.proses_hasil_update(con)
+    except Exception:  # noqa: BLE001 — riwayat tidak boleh menggagalkan halaman
+        pass
+    return {
+        "versi": versi.VERSI,
+        "nama": versi.NAMA,
+        "skema": store.SKEMA_SAAT_INI,
+        "skema_tersimpan": store.skema_tersimpan(con),
+        "riwayat": store.daftar_riwayat_update(con, 20),
+        "folder_update": update_system.UPDATE_DIR,
+        "sedang_proses": bool(_UPDATE_DIMULAI),
+    }
 
-        # Cek manifest
-        manifest_data = None
-        for f in nama_file:
-            if f.endswith("Manifest.json") or f.endswith("\\Manifest.json"):
-                manifest_data = z.read(f)
-                break
 
-        if manifest_data is None:
-            raise Api("Manifest.json tidak ditemukan di dalam paket", 400)
+def api_update(con, q, body, metode="GET"):
+    if metode == "GET":
+        return _status_update(con)
+    raise Api("Metode tidak didukung", 405)
 
-        manifest = json.loads(manifest_data.decode("utf-8"))
 
-        # Validasi field wajib
-        for field in ["version", "changelog", "files"]:
-            if field not in manifest:
-                raise Api(f"Field manifest wajib tidak ada: {field}", 400)
+def api_update_validasi(con, q, body):
+    """Validasi paket ZIP dan simpan ke staging (belum dipasang)."""
+    b64 = (body or {}).get("zip_data")
+    if not b64:
+        raise Api("Berkas paket pembaruan wajib dipilih", 400)
+    try:
+        data = base64.b64decode(str(b64), validate=True) if isinstance(b64, str) else bytes(b64)
+    except Exception:  # noqa: BLE001
+        raise Api("Isi paket tidak valid (base64 rusak)", 400)
+    try:
+        info = update_system.validasi_paket(data, versi.VERSI, store.SKEMA_SAAT_INI)
+        token = update_system.siapkan_staging(data, info)
+    except update_system.UpdateError as e:
+        raise Api(str(e), 400)
+    return {
+        "valid": True,
+        "token": token,
+        "versi": info["versi"],
+        "versi_minimum": info["versi_minimum"],
+        "versi_saat_ini": versi.VERSI,
+        "tanggal_rilis": info["tanggal_rilis"],
+        "changelog": info["changelog"],
+        "skema_db": info["skema_db"],
+        "skema_saat_ini": store.SKEMA_SAAT_INI,
+        "jumlah_file": info["jumlah_file"],
+        "ukuran_total": info["ukuran_total"],
+        "sha256_paket": info["sha256_paket"],
+        "file": info["file"],
+    }
 
-        # Validasi versi lebih tinggi dari saat ini
-        versi_aktif = "1.1.1"
-        if manifest["version"] <= versi_aktif:
-            raise Api(f"Versi paket ({manifest['version']}) harus lebih tinggi dari versi aplikasi saat ini ({versi_aktif})", 400)
 
-        # Validasi daftar file
-        files_manifest = set(manifest.get("files", {}))
-        files_zip = set(nama_file)
-        for f in files_manifest:
-            if f not in files_zip:
-                raise Api(f"File '{f}' yang dinyatakan di manifest tidak ada di paket", 400)
+def api_update_terapkan(con, q, body):
+    """Buat cadangan, catat riwayat, lalu jalankan updater terpisah."""
+    global _UPDATE_DIMULAI
+    if (body or {}).get("konfirmasi") != "pasang":
+        raise Api("Kirim konfirmasi='pasang' untuk memulai pembaruan.", 400)
+    token = str((body or {}).get("token") or "")
+    try:
+        info = update_system.verifikasi_staging(token, versi.VERSI, store.SKEMA_SAAT_INI)
+    except update_system.UpdateError as e:
+        raise Api(str(e), 400)
 
-        # Buat backup sebelum ekstrak
-        backup_berkas = store.backup_db("sebelum-update")
+    # Kunci penulisan secara atomik: tidak boleh ada penyimpanan yang sedang
+    # berjalan, dan setelah ini semua penulisan baru ditolak sampai updater
+    # mematikan server.
+    with _KUNCI_TULIS:
+        if _UPDATE_DIMULAI:
+            raise Api("Pembaruan aplikasi sedang berjalan.", 409)
+        if _AKTIF_TULIS:
+            raise Api("Masih ada proses penyimpanan data. Tunggu sebentar lalu coba lagi.", 409)
+        _UPDATE_DIMULAI = True
 
-        # Ekstrak hanya file yang diizinkan
-        izinkan = {"app.py", "store.py", "excel_export.py", "migrate.py", "reports.py",
-                   "test_bos.py", "static/app.js", "requirements.txt",
-                   "CONFIG.py", "settings.json"}
-        for member in z.namelist():
-            basename = os.path.basename(member)
-            if not basename or basename.startswith(".."):
-                continue
-            if basename not in izinkan:
-                continue  # lewati file yang tidak dikenal
-            tujuan = os.path.join(BASE, basename)
-            with z.open(member) as sumber, open(tujuan, "wb") as tuju:
-                tuju.write(sumber.read())
+    riwayat_id = 0
+    try:
+        if not update_system.cek_ruang(info["ukuran_total"]):
+            raise Api("Ruang penyimpanan tidak cukup untuk pembaruan.", 409)
 
-        # Simpan info versi ke meta
-        con = store.koneksi()
-        con.execute(
-            "INSERT INTO meta (k, v) VALUES ('versi_update', ?) "
-            "ON CONFLICT (k) DO UPDATE SET v=excluded.v",
-            (manifest["version"],)
+        backup = store.backup_db("sebelum-update")
+        if not backup:
+            raise Api("Gagal membuat cadangan database; pembaruan dibatalkan.", 500)
+
+        riwayat_id = store.mulai_riwayat_update(
+            con, versi.VERSI, info["versi"], info.get("changelog", ""),
+            os.path.basename(backup),
         )
-        con.commit()
-        con.close()
+        job_path, job = update_system.buat_job(
+            versi_asal=versi.VERSI,
+            versi_tujuan=info["versi"],
+            skema_tujuan=info["skema_db"],
+            token=token,
+            riwayat_id=riwayat_id,
+            pid=os.getpid(),
+            port=PORT,
+            db_backup=backup,
+        )
+        updater_pid = update_system.jalankan_updater(job_path)
+        update_system.catat_updater_pid(job_path, updater_pid)
+    except Api:
+        _UPDATE_DIMULAI = False
+        raise
+    except Exception as e:  # noqa: BLE001
+        if riwayat_id:
+            store.selesai_riwayat_update(
+                con, riwayat_id, "gagal", f"Gagal menjalankan updater: {e}"
+            )
+        _UPDATE_DIMULAI = False
+        raise Api(f"Gagal menjalankan proses pembaruan: {e}", 500)
 
-        return {
-            "status": "berhasil",
-            "pesan": "Paket pembaruan berhasil diekstrak.",
-            "versi_baru": manifest["version"],
-            "changelog": manifest.get("changelog", ""),
-            "backup_tersedia": os.path.basename(backup_berkas) if backup_berkas else None,
-            "rekomendasi": "Restart aplikasi dengan jalankan.bat untuk memuat perubahan.",
-        }
+    return {
+        "status": "menunggu-restart",
+        "riwayat_id": riwayat_id,
+        "versi": info["versi"],
+        "backup": os.path.basename(backup),
+        "pesan": "Paket siap dipasang. Aplikasi akan ditutup dan dibuka kembali otomatis.",
+    }
 
-    except zipfile.BadZipFile:
-        raise Api("Paket ZIP tidak valid atau rusak", 400)
-    except Exception as e:
-        # Rollback ke backup jika ada
-        try:
-            store.pulihkan_db(None)  # akan cek backup otomatis
-        except Exception:
-            pass
-        raise Api(f"Gagal memproses paket update: {e}", 500)
+
+def api_update_riwayat(con, q, body):
+    update_system.proses_hasil_update(con)
+    return {"riwayat": store.daftar_riwayat_update(con, 50)}
+
+
+def api_kesehatan(con, q, body):
+    """Endpoint ringan untuk health check setelah pembaruan."""
+    return {
+        "ok": True,
+        "versi": versi.VERSI,
+        "skema": store.SKEMA_SAAT_INI,
+        "waktu": store.sekarang(),
+    }
 
 
 def api_log(con, q, body):
@@ -902,7 +940,7 @@ def halaman_cetak(con, jenis: str, q) -> str:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "BOSPKPPS/1.1.1"
+    server_version = f"BOSPKPPS/{versi.VERSI}"
 
     def log_message(self, fmt, *args):  # ringkas di konsol
         if "/api/" in (args[0] if args else ""):
@@ -987,6 +1025,7 @@ class Handler(BaseHTTPRequestHandler):
         self.kirim(403, b"Preflight tidak diizinkan", "text/plain; charset=utf-8")
 
     def proses(self, metode: str):
+        global _AKTIF_TULIS
         urai = urllib.parse.urlsplit(self.path)
         path = urllib.parse.unquote(urai.path)
         q = urllib.parse.parse_qs(urai.query)
@@ -1078,35 +1117,28 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(hasil)
                 return
 
-            if path == "/api/update":
-                if metode == "GET":
-                    con = store.koneksi()
-                    try:
-                        hasil = api_update(con, q, None, metode)
-                    finally:
-                        con.close()
-                    self.json(hasil)
-                    return
-                if metode == "POST":
-                    body = self.baca_body()
-                    con = store.koneksi()
-                    try:
-                        hasil = api_update(con, q, body, metode)
-                    finally:
-                        con.close()
-                    self.json(hasil)
-                    return
-
             if not path.startswith("/api/"):
                 self.berkas_statis(path)
                 return
 
             body = self.baca_body() if metode in ("POST", "PUT", "PATCH") else {}
+            hitung_tulis = (
+                metode in ("POST", "PUT", "PATCH", "DELETE")
+                and path[5:].split("/")[0] not in ("update", "validasi")
+            )
+            if hitung_tulis:
+                with _KUNCI_TULIS:
+                    if _UPDATE_DIMULAI:
+                        raise Api("Pembaruan aplikasi sedang berjalan. Tunggu sampai selesai.", 409)
+                    _AKTIF_TULIS += 1
             con = store.koneksi()
             try:
                 hasil = self.rute_api(con, path[5:], q, body, metode)
             finally:
                 con.close()
+                if hitung_tulis:
+                    with _KUNCI_TULIS:
+                        _AKTIF_TULIS -= 1
             self.json(hasil)
         except Api as e:
             self.json({"error": e.pesan, **e.data}, e.kode)
@@ -1122,12 +1154,16 @@ class Handler(BaseHTTPRequestHandler):
             raise Api("Rute kosong", 404)
         kepala = bagian[0]
 
-        # Simpan cadangan sebelum data diubah (validasi hanya membaca).
-        if metode in ("POST", "PUT", "PATCH", "DELETE") and kepala != "validasi":
+        # Simpan cadangan sebelum data diubah (validasi/update hanya membaca).
+        if (metode in ("POST", "PUT", "PATCH", "DELETE")
+                and kepala not in ("validasi", "update", "kesehatan")):
             try:
                 store.backup_otomatis()
             except OSError:
                 pass
+
+        if kepala == "kesehatan" and metode == "GET":
+            return api_kesehatan(con, q, body)
 
         if kepala == "bootstrap" and metode == "GET":
             return api_bootstrap(con, q, body)
@@ -1152,7 +1188,15 @@ class Handler(BaseHTTPRequestHandler):
         if kepala == "tarif-pajak":
             return api_tarif_pajak(con, q, body, metode)
         if kepala == "update":
-            return api_update(con, q, body, metode)
+            if len(bagian) == 1 and metode == "GET":
+                return api_update(con, q, body, metode)
+            if len(bagian) == 2 and bagian[1] == "validasi" and metode == "POST":
+                return api_update_validasi(con, q, body)
+            if len(bagian) == 2 and bagian[1] == "terapkan" and metode == "POST":
+                return api_update_terapkan(con, q, body)
+            if len(bagian) == 2 and bagian[1] == "riwayat" and metode == "GET":
+                return api_update_riwayat(con, q, body)
+            raise Api("Rute pembaruan tidak dikenal", 404)
         if kepala == "salin-pagu" and metode == "POST":
             return api_salin_pagu(con, q, body)
         if kepala == "sisa":
@@ -1196,6 +1240,16 @@ def _port_dipakai(port: int) -> bool:
 def main():
     baru = not os.path.exists(store.DB_PATH)
     store.init_db()
+    # Impor hasil pembaruan yang tertunda dan bersihkan staging lama.
+    try:
+        con = store.koneksi()
+        try:
+            update_system.proses_hasil_update(con)
+        finally:
+            con.close()
+        update_system.bersihkan_staging()
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
     url = f"http://127.0.0.1:{PORT}"
     if _port_dipakai(PORT):
         print(f"Port {PORT} sudah dipakai.")

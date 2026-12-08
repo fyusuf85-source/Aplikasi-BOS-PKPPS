@@ -53,6 +53,19 @@ if /i not "%PY%"=="%~dp0runtime\python.exe" (
   )
 )
 
+rem --- Pulihkan pembaruan yang terhenti sebelum aplikasi dijalankan ---
+if exist "%~dp0pulihkan_update.py" (
+  "%PY%" "%~dp0pulihkan_update.py"
+  if errorlevel 75 (
+    echo.
+    echo   Pembaruan aplikasi sedang berjalan. Tunggu sampai selesai,
+    echo   lalu jalankan aplikasi kembali.
+    echo.
+    pause
+    exit /b 1
+  )
+)
+
 rem Server berjalan di jendela terpisah; browser terbuka otomatis.
 start "BOS PKPPS" /min "%PY%" "%~dp0app.py"
 

@@ -5,6 +5,8 @@ data/bos.db-shm
 data/bos.db-wal
 data/backup/
 data/ekspor/
+data/update/
+dist/
 __pycache__/
 *.pyc
 

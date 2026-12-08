@@ -105,6 +105,11 @@ async function boot() {
     const tahunAda = [...new Set([...(S.tahunTersedia || []).map(String), String(S.tahun)])].sort();
     pt.innerHTML = tahunAda.map((t) => `<option value="${t}">${t}</option>`).join("");
     pt.value = String(S.tahun);
+    const pesanUpdate = sessionStorage.getItem("bos-update-berhasil");
+    if (pesanUpdate) {
+      sessionStorage.removeItem("bos-update-berhasil");
+      setTimeout(() => toast(`Aplikasi berhasil diperbarui ke versi ${pesanUpdate}.`), 300);
+    }
   } catch (e) {
     el("isi").innerHTML = `<div class="kartu"><div class="badan"><b>Gagal memuat data.</b>
       <p>${esc(e.message)}</p><p class="info-kecil">Pastikan server berjalan dan database sudah diisi
@@ -133,6 +138,7 @@ const JUDUL = {
   rekanan: ["Rekanan & Toko", "Master toko, penyedia, dan status PKP"],
   tahap: ["Tahap & Sumber Dana", "Atur tahap penyaluran dan sumber dana"],
   lembaga: ["Identitas Lembaga", "Data yang muncul di kop laporan"],
+  pembaruan: ["Pembaruan Aplikasi", "Pasang paket versi terbaru tanpa kehilangan data"],
   data: ["Data & Cadangan", "Backup, ekspor, dan riwayat perubahan"],
 };
 
@@ -163,6 +169,7 @@ async function render() {
   if (S.view === "rekanan") return viewRekanan();
   if (S.view === "tahap") return viewTahap();
   if (S.view === "lembaga") return viewLembaga();
+  if (S.view === "pembaruan") return viewPembaruan();
   if (S.view === "data") return viewData();
 }
 
@@ -3376,7 +3383,6 @@ async function viewData() {
       <button type="button" class="hal-tab-btn ${tab === 'cadangan' ? 'aktif' : ''}" data-dtab="cadangan" onclick="pilihDataTab('cadangan')" aria-selected="${tab === 'cadangan'}">Cadangan &amp; Pindah</button>
       <button type="button" class="hal-tab-btn ${tab === 'saldo' ? 'aktif' : ''}" data-dtab="saldo" onclick="pilihDataTab('saldo')" aria-selected="${tab === 'saldo'}">Saldo &amp; Tutup Tahun</button>
       <button type="button" class="hal-tab-btn ${tab === 'ekspor' ? 'aktif' : ''}" data-dtab="ekspor" onclick="pilihDataTab('ekspor')" aria-selected="${tab === 'ekspor'}">Ekspor &amp; Log</button>
-      <button type="button" class="hal-tab-btn ${tab === 'update' ? 'aktif' : ''}" data-dtab="update" onclick="pilihDataTab('update')" aria-selected="${tab === 'update'}">Update Aplikasi</button>
     </div>
 
     <!-- Tab 1: Cadangan & Pindah -->
@@ -3492,49 +3498,6 @@ async function viewData() {
         </div>
       </div>
     </div>
-
-    <!-- Tab 4: Update Aplikasi -->
-    <div id="tab-pane-update" class="hal-panel ${tab === 'update' ? 'aktif' : ''}" data-dpanel="update" style="margin-top:12px">
-      <div class="grid" style="display:grid;grid-template-columns: 2fr 1fr; gap: 18px">
-        <div class="kartu">
-          <div class="kepala"><h2>Update Aplikasi</h2>
-            <div class="ket">Memperbarui aplikasi ke versi terbaru</div></div>
-          <div class="badan tanpa">
-            <div class="tabel-bungkus">
-              <p>Silakan siapkan file paket pembaruan <code>.zip</code> dari rilis terbaru.</p>
-              <p>Setelah unggah, aplikasi akan membuat cadangan database secara otomatis, validasi paket, dan meng-ekstrak file yang diperlukan.</p>
-              <div style="margin-top:16px">
-                <label class="lapangan">
-                  <span>Pilih Paket ZIP</span>
-                  <input type="file" id="file-zip-update" accept=".zip">
-                </label>
-                <button class="tbl emas" onclick="terapkanUpdate()" style="margin-left:8px">Terapkan Pembaruan</button>
-                <button class="tbl putih" onclick="batalUpdate()" style="margin-left:8px">Batal</button>
-              </div>
-              <div id="status-update" style="margin-top:12px; padding: 8px; background: #f0f9ff; border-radius: 4px; display: none;">
-                <span id="status-update-tekst"></span>
-              </div>
-              <p style="font-size: 80%; margin-top: 10px; color: #666;">Pastikan aplikasi ditutup dan dibuka kembali setelah pembaruan selesai.</p>
-              <p id="backup-info" style="font-size: 80%; margin-top: 10px; color: #666;"></p>
-              <hr style="margin: 10px 0;">
-              <p style="font-size: 85%; color: #67778e;">* Fitur ini memerlukan koneksi ke folder lokal aplikasi.</p>
-            </div>
-          </div>
-        </div>
-        <div class="kartu">
-          <div class="kepala"><h2>Catatan Penting</h2>
-            <div class="ket">Jangan tutup aplikasi selama proses pembaruan berlangsung.</div></div>
-          <div class="badan tanpa">
-            <ul>
-              <li>Cadangan database dibuat otomatis sebelum ekstrak.</li>
-              <li>Jika proses gagal, aplikasi akan otomatis pulih ke versi sebelumnya.</li>
-              <li>Restart aplikasi dengan <code>jalankan.bat</code> setelah pembaruan selesai.</li>
-              <li>Backup lama disimpan di <code>data/backup/</code> dengan awalan <code>sebelum-update-</code>.</li>
-            </ul>
-          </div>
-        </div>
-      </div>
-    </div>
   `;
 }
 
@@ -3571,57 +3534,263 @@ async function jalankanDiagnostik() {
   } catch (e) { toast(e.message, true); }
 }
 
-async function terapkanUpdate() {
-  const fileInput = document.getElementById('file-zip-update');
-  if (!fileInput.files || fileInput.files.length === 0) {
-    toast("Silakan pilih file paket ZIP terlebih dahulu.", true);
+/* ------------------------------------------------------ pembaruan aplikasi -- */
+let PAKET_UPDATE = null;
+
+function arrayBufferKeBase64(buf) {
+  const bytes = new Uint8Array(buf);
+  const potong = 0x8000;
+  let biner = "";
+  for (let i = 0; i < bytes.length; i += potong) {
+    biner += String.fromCharCode.apply(null, bytes.subarray(i, i + potong));
+  }
+  return btoa(biner);
+}
+
+async function viewPembaruan() {
+  let d = null;
+  try {
+    d = await api("/update");
+  } catch (e) { toast(e.message, true); }
+  d = d || { versi: "?", skema: "?", riwayat: [] };
+  const riwayat = d.riwayat || [];
+  const terakhir = riwayat[0];
+  const baris = riwayat.map((r) => {
+    const warna = r.status === "berhasil" ? "hijau"
+      : (r.status === "rollback" || r.status === "gagal" ? "merah" : "abu");
+    return `<tr>
+      <td class="k">${esc(r.waktu || "")}</td>
+      <td>${esc(r.versi_asal || "?")} → <b>${esc(r.versi_tujuan || "?")}</b></td>
+      <td><span class="lencana ${warna}">${esc(r.status || "")}</span></td>
+      <td>${esc(r.pesan || "")}
+        ${r.backup_db ? `<br><span class="info-kecil">Cadangan: ${esc(r.backup_db)}</span>` : ""}</td>
+    </tr>`;
+  }).join("");
+
+  el("isi").innerHTML = `
+    <div class="grid" style="display:grid;grid-template-columns: 1fr 1.2fr;gap:18px">
+      <div class="kartu">
+        <div class="kepala"><h2>Versi Aplikasi</h2>
+          <div class="ket">Terpasang saat ini</div></div>
+        <div class="badan">
+          <div style="font-size:36px;font-weight:700;color:var(--hijau3);line-height:1.1">${esc(d.versi)}</div>
+          <div class="info-kecil" style="margin-top:8px">
+            Skema database: <b>${esc(d.skema)}</b>
+            ${d.skema_tersimpan && Number(d.skema_tersimpan) !== Number(d.skema)
+              ? ` (tercatat: ${esc(d.skema_tersimpan)})` : ""}
+          </div>
+          <div class="info-kecil" style="margin-top:10px">
+            ${terakhir
+              ? `Pembaruan terakhir: <b>${esc(terakhir.waktu || "")}</b>
+                 — ${esc(terakhir.status || "")} ke versi ${esc(terakhir.versi_tujuan || "")}.`
+              : "Belum ada pembaruan yang tercatat."}
+          </div>
+          <div style="margin-top:16px">
+            <button class="tbl putih" onclick="viewPembaruan()">Muat ulang</button>
+          </div>
+        </div>
+      </div>
+      <div class="kartu">
+        <div class="kepala"><h2>Pasang Paket Pembaruan</h2>
+          <div class="ket">Berkas .zip dari rilis terbaru</div></div>
+        <div class="badan">
+          <label class="lapangan"><span>Pilih paket pembaruan</span>
+            <input type="file" id="file-paket-update" accept=".zip" onchange="resetPaketUpdate()">
+          </label>
+          <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+            <button class="tbl" id="btn-periksa-update" onclick="periksaPaketUpdate()">Periksa Paket</button>
+            <button class="tbl emas" id="btn-terapkan-update" onclick="terapkanPembaruan()" disabled>Terapkan Pembaruan</button>
+          </div>
+          <div id="detail-paket-update" style="margin-top:14px"></div>
+        </div>
+      </div>
+    </div>
+    <div class="kartu" style="margin-top:18px">
+      <div class="kepala"><h2>Riwayat Pembaruan</h2>
+        <div class="ket">${riwayat.length} catatan terakhir</div></div>
+      <div class="badan tanpa"><div class="tabel-bungkus">
+        <table class="tabel compact">
+          <thead><tr><th style="width:150px">Waktu</th><th style="width:180px">Versi</th>
+            <th style="width:100px">Status</th><th>Keterangan</th></tr></thead>
+          <tbody>${baris || `<tr><td colspan="4" class="kosong">Belum ada riwayat pembaruan.</td></tr>`}</tbody>
+        </table>
+      </div></div>
+    </div>
+    <div class="kartu" style="margin-top:18px">
+      <div class="kepala"><h2>Perlindungan Data</h2></div>
+      <div class="badan">
+        <ul class="info-kecil" style="margin:0;padding-left:18px;line-height:1.7">
+          <li>Database, riwayat transaksi, lampiran, dan pengaturan <b>tidak dihapus</b> oleh paket pembaruan.</li>
+          <li>Cadangan database dibuat otomatis sebelum pemasangan (<code>data/backup</code>).</li>
+          <li>Bila pembaruan gagal, berkas program dan database dikembalikan ke kondisi sebelumnya.</li>
+          <li>Paket harus lebih baru dan memenuhi versi minimum; paket rusak selalu ditolak.</li>
+          <li>Jangan menutup jendela pembaruan sampai proses selesai.</li>
+        </ul>
+      </div>
+    </div>`;
+  PAKET_UPDATE = null;
+}
+
+function resetPaketUpdate() {
+  PAKET_UPDATE = null;
+  const btn = el("btn-terapkan-update");
+  if (btn) btn.disabled = true;
+  const detail = el("detail-paket-update");
+  if (detail) detail.innerHTML = "";
+}
+
+async function periksaPaketUpdate() {
+  const input = el("file-paket-update");
+  if (!input || !input.files || !input.files.length) {
+    toast("Pilih berkas paket .zip terlebih dahulu.", true);
     return;
   }
-  const file = fileInput.files[0];
-  const reader = new FileReader();
-  reader.onload = async function(e) {
-    const zipData = e.target.result;
-    const statusEl = document.getElementById('status-update');
-    const tekstEl = document.getElementById('status-update-tekst');
-    const backupInfoEl = document.getElementById('backup-info');
-    statusEl.style.display = 'block';
-    tekstEl.textContent = "Sedang memvalidasi paket...";
-    backupInfoEl.textContent = "Sedang membuat cadangan database...";
-    
+  const file = input.files[0];
+  if (!/\.zip$/i.test(file.name)) {
+    toast("Berkas paket harus berformat .zip.", true);
+    return;
+  }
+  const btn = el("btn-periksa-update");
+  const detail = el("detail-paket-update");
+  btn.disabled = true;
+  btn.textContent = "Memeriksa…";
+  detail.innerHTML = `<div class="info-kecil">Membaca dan memvalidasi paket…</div>`;
+  try {
+    const buf = await file.arrayBuffer();
+    const b64 = arrayBufferKeBase64(buf);
+    const d = await api("/update/validasi", {
+      method: "POST", body: JSON.stringify({ zip_data: b64 }),
+    });
+    PAKET_UPDATE = d;
+    detail.innerHTML = `
+      <div style="padding:12px;border-radius:8px;background:#f7faf8">
+        <div><b>Versi tujuan:</b> ${esc(d.versi)}
+          <span class="lencana hijau">kompatibel</span></div>
+        <div><b>Versi minimum:</b> ${esc(d.versi_minimum)}</div>
+        <div><b>Tanggal rilis:</b> ${esc(d.tanggal_rilis || "-")}</div>
+        <div><b>Skema database:</b> ${esc(d.skema_db)} (terpasang ${esc(d.skema_saat_ini)})</div>
+        <div><b>Isi paket:</b> ${esc(d.jumlah_file)} berkas · ${ukuranBerkas(d.ukuran_total)}</div>
+        <div><b>SHA-256:</b><br><code style="word-break:break-all;font-size:11px">${esc(d.sha256_paket)}</code></div>
+      </div>
+      <div style="margin-top:10px"><b>Ringkasan perubahan</b>
+        <div class="info-kecil" style="white-space:pre-wrap;margin-top:4px">${esc(d.changelog || "-")}</div>
+      </div>`;
+    el("btn-terapkan-update").disabled = false;
+    toast("Paket valid — siap dipasang (versi " + d.versi + ").");
+  } catch (e) {
+    PAKET_UPDATE = null;
+    el("btn-terapkan-update").disabled = true;
+    detail.innerHTML = `<div class="info-kecil" style="padding:12px;border-radius:8px;background:#fdecea;color:#b3261e">
+      <b>Paket ditolak.</b><br>${esc(e.message)}</div>`;
+    toast("Paket ditolak: " + e.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Periksa Paket";
+  }
+}
+
+async function terapkanPembaruan() {
+  if (!PAKET_UPDATE) {
+    toast("Periksa paket terlebih dahulu.", true);
+    return;
+  }
+  const d = PAKET_UPDATE;
+  const yakin = confirm(
+    "Pasang pembaruan versi " + d.versi + " sekarang?\n\n" +
+    "• Cadangan database dibuat otomatis.\n" +
+    "• Aplikasi akan ditutup sementara lalu dibuka kembali.\n" +
+    "• Data transaksi, lampiran, dan pengaturan tetap aman.\n\n" +
+    "Jangan menutup jendela pembaruan sampai proses selesai."
+  );
+  if (!yakin) return;
+  try {
+    const r = await api("/update/terapkan", {
+      method: "POST",
+      body: JSON.stringify({ token: d.token, konfirmasi: "pasang" }),
+    });
+    tampilkanProsesUpdate(r, d.versi);
+    tungguAplikasiKembali(d.versi);
+  } catch (e) {
+    toast("Gagal memulai pembaruan: " + e.message, true);
+  }
+}
+
+function tampilkanProsesUpdate(r, versiTujuan) {
+  el("isi").innerHTML = `
+    <div class="kartu">
+      <div class="kepala"><h2>Pembaruan sedang berjalan…</h2>
+        <div class="ket">Versi tujuan ${esc(versiTujuan)}</div></div>
+      <div class="badan">
+        <p>Aplikasi akan ditutup sementara. Jendela pembaruan terpisah akan terbuka
+           dan menampilkan progres pemasangan.</p>
+        <ol class="info-kecil" style="line-height:1.9;padding-left:20px">
+          <li>Validasi ulang paket &amp; pemeriksaan ruang penyimpanan</li>
+          <li>Cadangan database dan berkas program</li>
+          <li>Pemasangan berkas versi baru</li>
+          <li>Migrasi database (bila diperlukan)</li>
+          <li>Menjalankan aplikasi &amp; pemeriksaan kesehatan</li>
+        </ol>
+        <div class="info-kecil" style="margin-top:12px;padding:12px;border-radius:8px;background:#fff4e5">
+          <b>Jangan tutup jendela pembaruan.</b> Halaman ini akan memuat ulang
+          otomatis setelah aplikasi kembali.
+        </div>
+        <p id="status-tunggu" class="info-kecil" style="margin-top:12px">Menunggu aplikasi kembali…</p>
+        ${r.backup ? `<p class="info-kecil">Cadangan database: <code>${esc(r.backup)}</code></p>` : ""}
+      </div>
+    </div>`;
+}
+
+async function tungguAplikasiKembali(versiTujuan) {
+  let sempatMati = false;
+  const status = (teks) => {
+    const s = el("status-tunggu");
+    if (s) s.textContent = teks;
+  };
+  for (let i = 0; i < 180; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
     try {
-      const formData = new FormData();
-      formData.append('zip_data', btoa(zipData.target.result));
-      const resp = await api("/update", { method: "POST", body: Object.fromEntries(formData.entries()) });
-      
-      if (resp.status === "berhasil") {
-        toast("Pembaruan berhasil! " + resp.changelog);
-        document.getElementById('status-update-tekst').textContent = "Paket berhasil diekstrak. Silakan restart aplikasi.";
-        backupInfoEl.textContent = "Backup tersedia: " + (resp.backup_tersedia || "-") + ". Aplikasi akan restart.";
-        fileInput.value = '';
-        setTimeout(() => {
-          window.location.href = window.location.href;
-        }, 3000);
-      } else {
-        toast("Error dari server: " + resp.pesan, true);
+      const r = await fetch("/api/kesehatan", { headers: { "X-BOS-API": "1" } });
+      if (r.ok) {
+        const d = await r.json();
+        if (!versiTujuan || d.versi === versiTujuan) {
+          sessionStorage.setItem("bos-update-berhasil", d.versi);
+          location.reload();
+          return;
+        }
+        if (sempatMati) {
+          tampilkanGagalUpdate(d.versi);
+          return;
+        }
       }
     } catch (e) {
-      toast("Gagal memproses update: " + e.message, true);
-      document.getElementById('status-update-tekst').textContent = "Gagal: " + e.message;
+      sempatMati = true; /* server sedang dimatikan untuk pemasangan */
     }
-  };
-  reader.readAsArrayBuffer(file);
+    status(`Menunggu aplikasi kembali… (${i + 1})`);
+  }
+  toast("Aplikasi belum kembali. Periksa jendela pembaruan, lalu jalankan jalankan.bat.", true);
 }
 
-async function batalUpdate() {
-  const fileInput = document.getElementById('file-zip-update');
-  if (fileInput) fileInput.value = '';
-  const statusEl = document.getElementById('status-update');
-  statusEl.style.display = 'none';
-  document.getElementById('status-update-tekst').textContent = '';
-  document.getElementById('backup-info').textContent = '';
+function tampilkanGagalUpdate(versiSekarang) {
+  toast(`Pembaruan tidak berhasil. Aplikasi kembali ke versi ${versiSekarang}.`, true);
+  el("isi").innerHTML = `
+    <div class="kartu">
+      <div class="kepala"><h2>Pembaruan tidak berhasil</h2>
+        <div class="ket">Aplikasi sudah kembali berjalan dengan versi ${esc(versiSekarang)}</div></div>
+      <div class="badan">
+        <p>Sistem telah melakukan <b>rollback</b>: berkas program dan database
+           dikembalikan ke kondisi sebelum pembaruan. Data transaksi tetap aman.</p>
+        <p class="info-kecil">Periksa status dan pesan lengkap di menu
+           <b>Pengaturan → Pembaruan Aplikasi</b>, atau berkas
+           <code>data/update/log-….txt</code>.</p>
+        <div style="margin-top:14px">
+          <button class="tbl emas" onclick="location.reload()">Muat ulang aplikasi</button>
+        </div>
+      </div>
+    </div>`;
 }
 
-async function jalankanDiagnostik() {try {
+async function buatPaketPindah() {
+  try {
     const d = await api("/backup", { method: "POST" });
     const nama = (d.berkas || "").split(/[\\/]/).pop();
     if (!nama) throw new Error("Cadangan gagal dibuat.");

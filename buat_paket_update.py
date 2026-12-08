@@ -1,0 +1,174 @@
+"""buat_paket_update.py — pembuat paket pembaruan aplikasi BOS PKPPS.
+
+Pemakaian:
+
+    runtime\\python.exe buat_paket_update.py
+    runtime\\python.exe buat_paket_update.py --versi 1.2.1 --min 1.1.0
+    runtime\\python.exe buat_paket_update.py --changelog "Perbaikan laporan ..."
+
+Hasil:
+    dist/paket-bos-<versi>.zip
+    dist/paket-bos-<versi>.zip.sha256
+
+Paket hanya berisi berkas program. Folder ``data/``, ``runtime/``, dan
+berkas pengguna TIDAK PERNAH disertakan.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import zipfile
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, BASE)
+
+import store  # noqa: E402
+import update_system  # noqa: E402
+import versi as modul_versi  # noqa: E402
+
+BERKAS_PROGRAM = [
+    "app.py",
+    "store.py",
+    "reports.py",
+    "excel_export.py",
+    "versi.py",
+    "update_system.py",
+    "updater.py",
+    "buat_paket_update.py",
+    "pulihkan_update.py",
+    "migrate.py",
+    "requirements.txt",
+    "jalankan.bat",
+    "hentikan.bat",
+    "jalankan-tes.bat",
+    "buat-runtime.ps1",
+    "test_bos.py",
+    "test_update.py",
+    "README.md",
+    "CHANGELOG.md",
+    "PANDUAN_PEMASANGAN_DAN_UPDATE.md",
+]
+
+
+def _changelog_dari_file(versi: str) -> str | None:
+    path = os.path.join(BASE, "CHANGELOG.md")
+    if not os.path.isfile(path):
+        return None
+    try:
+        teks = open(path, encoding="utf-8").read()
+    except OSError:
+        return None
+    pola = re.compile(
+        rf"^##\s*\[{re.escape(versi)}\][^\n]*\n(.*?)(?=^##\s*\[|\Z)",
+        re.MULTILINE | re.DOTALL,
+    )
+    m = pola.search(teks)
+    if not m:
+        return None
+    isi = m.group(1).strip()
+    isi = re.sub(r"\n---\s*$", "", isi).strip()
+    return isi or None
+
+
+def _kumpulkan_berkas() -> list[str]:
+    hasil = []
+    for nama in BERKAS_PROGRAM:
+        if os.path.isfile(os.path.join(BASE, nama)):
+            hasil.append(nama)
+    folder_statis = os.path.join(BASE, "static")
+    if os.path.isdir(folder_statis):
+        for akar, _, files in os.walk(folder_statis):
+            for nama in sorted(files):
+                penuh = os.path.join(akar, nama)
+                rel = os.path.relpath(penuh, BASE).replace("\\", "/")
+                if update_system.path_diizinkan(rel):
+                    hasil.append(rel)
+    return sorted(set(hasil))
+
+
+def buat_paket(keluaran: str, min_versi: str, changelog: str | None,
+               tanggal: str | None) -> tuple[str, dict]:
+    v = modul_versi.VERSI
+    if modul_versi.versi_tuple(min_versi) >= modul_versi.versi_tuple(v):
+        raise SystemExit(
+            f"Versi minimum ({min_versi}) harus lebih rendah dari versi paket ({v})."
+        )
+
+    daftar = _kumpulkan_berkas()
+    if not daftar:
+        raise SystemExit("Tidak ada berkas program yang bisa dipaketkan.")
+
+    file_manifest = []
+    for rel in daftar:
+        penuh = os.path.join(BASE, *rel.split("/"))
+        file_manifest.append({
+            "path": rel,
+            "sha256": update_system.sha256_file(penuh),
+            "ukuran": os.path.getsize(penuh),
+        })
+
+    isi_changelog = changelog or _changelog_dari_file(v) or f"Pembaruan versi {v}."
+    manifest = {
+        "format": 1,
+        "aplikasi": "bos-pkpps",
+        "versi": v,
+        "versi_minimum": min_versi,
+        "tanggal_rilis": tanggal or modul_versi.TANGGAL_RILIS,
+        "changelog": isi_changelog,
+        "skema_db": store.SKEMA_SAAT_INI,
+        "file": file_manifest,
+    }
+    manifest["checksum_isi"] = update_system.checksum_isi(manifest)
+
+    os.makedirs(keluaran, exist_ok=True)
+    nama_paket = f"paket-bos-{v}.zip"
+    path_paket = os.path.join(keluaran, nama_paket)
+    with zipfile.ZipFile(path_paket, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("manifest.json",
+                    json.dumps(manifest, ensure_ascii=False, indent=2))
+        for rel in daftar:
+            zf.write(os.path.join(BASE, *rel.split("/")), rel)
+
+    data = open(path_paket, "rb").read()
+    info = update_system.validasi_paket(data, min_versi, 0)
+    hash_paket = update_system.sha256_bytes(data)
+    with open(path_paket + ".sha256", "w", encoding="utf-8") as f:
+        f.write(f"{hash_paket}  {nama_paket}\n")
+
+    print("Paket pembaruan dibuat:")
+    print(f"  Berkas   : {path_paket}")
+    print(f"  SHA-256  : {hash_paket}")
+    print(f"  Versi    : {v} (minimum {min_versi})")
+    print(f"  Skema DB : {manifest['skema_db']}")
+    print(f"  Isi      : {len(daftar)} berkas, {info['ukuran_total']} byte")
+    print(f"  Changelog: {isi_changelog.splitlines()[0][:100]}")
+    print()
+    print("Salin file .zip (dan .sha256 bila perlu) ke komputer tujuan,")
+    print("lalu pasang melalui menu Pengaturan -> Pembaruan Aplikasi.")
+    return path_paket, manifest
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description="Buat paket pembaruan BOS PKPPS.")
+    p.add_argument("--versi", help="versi paket (harus sama dengan versi.py)")
+    p.add_argument("--min", default="1.1.0", help="versi aplikasi minimum (default 1.1.0)")
+    p.add_argument("--changelog", help="teks changelog (default dari CHANGELOG.md)")
+    p.add_argument("--tanggal", help="tanggal rilis YYYY-MM-DD (default dari versi.py)")
+    p.add_argument("--keluaran", default=os.path.join(BASE, "dist"),
+                   help="folder hasil (default: dist/)")
+    args = p.parse_args()
+
+    if args.versi and args.versi != modul_versi.VERSI:
+        print(f"Versi sumber ({modul_versi.VERSI}) berbeda dengan --versi ({args.versi}).")
+        print("Perbarui versi.py terlebih dahulu agar versi aplikasi konsisten.")
+        return 2
+
+    buat_paket(args.keluaran, args.min, args.changelog, args.tanggal)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -23,7 +23,7 @@ BACKUP_DIR = os.path.join(DATA_DIR, "backup")
 POLA_BACKUP = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\.db$")
 BATAS_BACKUP = {"bos": 40, "auto": 40, "sebelum-pulih": 10,
                 "sebelum-migrasi": 10, "sebelum-hapus": 20,
-                "sebelum-buka-kunci": 10, "pindah": 10}
+                "sebelum-buka-kunci": 10, "pindah": 10, "sebelum-update": 30}
 JEDA_BACKUP_OTOMATIS = 120  # detik; hindari puluhan salinan saat menyimpan beruntun
 
 
@@ -303,6 +303,19 @@ CREATE TABLE IF NOT EXISTS saldo_awal (
     dikunci TEXT,
     dibuat TEXT,
     diubah TEXT
+);
+
+CREATE TABLE IF NOT EXISTS riwayat_update (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    waktu TEXT NOT NULL,
+    selesai TEXT,
+    versi_asal TEXT DEFAULT '',
+    versi_tujuan TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'proses',
+    backup_db TEXT DEFAULT '',
+    backup_program TEXT DEFAULT '',
+    changelog TEXT DEFAULT '',
+    pesan TEXT DEFAULT ''
 );
 
 CREATE INDEX IF NOT EXISTS ix_trx_tgl ON transaksi (tanggal);
@@ -789,6 +802,65 @@ def catat_detail(
             else None,
         ),
     )
+
+
+# ---------------------------------------------------------- riwayat update ---
+def mulai_riwayat_update(
+    con,
+    versi_asal: str,
+    versi_tujuan: str,
+    changelog: str = "",
+    backup_db: str = "",
+) -> int:
+    """Catat awal proses pembaruan; mengembalikan id riwayat."""
+    kursor = con.execute(
+        """INSERT INTO riwayat_update
+           (waktu, versi_asal, versi_tujuan, status, backup_db, changelog, pesan)
+           VALUES (?,?,?,?,?,?,?)""",
+        (sekarang(), versi_asal or "", versi_tujuan or "", "proses",
+         backup_db or "", changelog or "", ""),
+    )
+    con.commit()
+    return int(kursor.lastrowid)
+
+
+def selesai_riwayat_update(
+    con,
+    riwayat_id: int,
+    status: str,
+    pesan: str = "",
+    backup_program: str | None = None,
+) -> int:
+    """Perbarui baris riwayat; mengembalikan jumlah baris yang terpengaruh.
+
+    Bila database dipulihkan dari cadangan (rollback), baris riwayat bisa
+    hilang; pemanggil dapat memakai nilai 0 untuk membuat baris baru.
+    """
+    kursor = con.execute(
+        """UPDATE riwayat_update
+           SET selesai=?, status=?, pesan=?,
+               backup_program=COALESCE(?, backup_program)
+           WHERE id=?""",
+        (sekarang(), status or "tidak diketahui", pesan or "",
+         backup_program, int(riwayat_id)),
+    )
+    con.commit()
+    return int(kursor.rowcount or 0)
+
+
+def daftar_riwayat_update(con, batas: int = 20) -> list[dict]:
+    rows = con.execute(
+        "SELECT * FROM riwayat_update ORDER BY id DESC LIMIT ?",
+        (int(batas),),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def riwayat_update_terakhir(con) -> dict | None:
+    row = con.execute(
+        "SELECT * FROM riwayat_update ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    return dict(row) if row else None
 
 
 # --------------------------------------------------------------- referensi ---
