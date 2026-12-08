@@ -8,6 +8,7 @@ const S = {
   view: "dashboard", trx: [], pagu: [], pohon: [],
   f: { bulan: "", tahap_id: "", sumber_id: "", q: "" },
   paguEdit: {}, paguTahap: null,
+  masaGrafik: 6,
 };
 
 const el = (id) => document.getElementById(id);
@@ -197,18 +198,23 @@ function mutasiInternal(t) {
     (ke === "Kas" || ke === "Bank") && dari !== ke;
 }
 
-function grafikAliran(S) {
-  const bulanIni = new Date(S.tahun, new Date().getMonth(), 1);
+function grafikAliran(S, masa = S.masaGrafik) {
+  const trxDates = S.trx.map((t) => new Date(t.tanggal)).filter((d) => !isNaN(d.getTime()));
+  const terbaru = trxDates.length ? new Date(Math.max(...trxDates.map((d) => d.getTime()))) : new Date();
+  const d = new Date(terbaru.getFullYear(), terbaru.getMonth() - (masa - 1), 1);
   const labels = [];
   const data = [];
-  for (let i = 5; i >= 0; i--) {
-    const d = new Date(bulanIni.getFullYear(), bulanIni.getMonth() - i, 1);
-    const akhir = new Date(d.getFullYear(), d.getMonth() + 1, 0).toISOString().slice(0, 10);
-    const awal = new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10);
+  for (let i = masa - 1; i >= 0; i--) {
+    const cur = new Date(d.getFullYear(), d.getMonth() + i, 1);
+    const y = cur.getFullYear();
+    const m = cur.getMonth();
+    const awal = new Date(y, m, 1).toISOString().slice(0, 10);
+    const akhir = new Date(y, m + 1, 0).toISOString().slice(0, 10);
     const trx = S.trx.filter((t) => t.tanggal >= awal && t.tanggal <= akhir && !mutasiInternal(t));
     const masuk = trx.reduce((a, t) => a + (t.masuk_kas + t.masuk_bank || 0), 0);
     const keluar = trx.reduce((a, t) => a + (t.keluar_kas + t.keluar_bank || 0), 0);
-    labels.push(BULAN[d.getMonth()]);
+    // Hanya tampilkan label bulan jika ada data (masuk atau keluar > 0), else "-"
+    labels.push((masuk > 0 || keluar > 0) ? BULAN[m + 1] : "-");
     data.push({ masuk, keluar });
   }
   const max = Math.max(1, ...data.map((d) => Math.max(d.masuk, d.keluar)));
@@ -331,8 +337,8 @@ function viewDashboard() {
         <div class="badan">${tahapBar}</div>
       </div>
       <div class="kartu">
-        <div class="kepala"><h2>Grafik Arus Kas 6 Bulan Terakhir</h2></div>
-        <div class="badan" style="text-align:center">${grafikAliran(S)}</div>
+        <div class="kepala"><h2>Grafik Arus Kas ${S.masaGrafik} Bulan Terakhir</h2></div>
+        <div class="badan" style="text-align:center">${grafikAliran(S, S.masaGrafik)}</div>
       </div>
     </div>
 
@@ -3906,6 +3912,10 @@ document.addEventListener("keydown", (e) => {
 document.querySelectorAll("#nav button").forEach((b) => {
   b.onclick = () => gantiView(b.dataset.view);
 });
+el("pilih-masa").onchange = (e) => {
+  S.masaGrafik = Number(e.target.value);
+  if (S.view === "dashboard") render();
+};
 el("pilih-tahun").onchange = async (e) => {
   S.tahun = Number(e.target.value);
   S.trx = []; S.pagu = []; S.rekening = null; S.lapBulan = null;
