@@ -6,12 +6,13 @@ Pemakaian:
     runtime\\python.exe buat_paket_update.py --versi 1.2.1 --min 1.1.0
     runtime\\python.exe buat_paket_update.py --changelog "Perbaikan laporan ..."
 
-Hasil:
-    dist/paket-bos-<versi>.zip
-    dist/paket-bos-<versi>.zip.sha256
+Hasil (default):
+    release/Update_BOS_PKPPS_v<versi>.zip
+    release/Update_BOS_PKPPS_v<versi>.zip.sha256
 
-Paket hanya berisi berkas program. Folder ``data/``, ``runtime/``, dan
-berkas pengguna TIDAK PERNAH disertakan.
+Paket lama tidak ditimpa. Gunakan ``--timpa`` hanya untuk membangun ulang
+versi yang sama saat pengujian. Paket hanya berisi berkas program. Folder
+``data/``, ``runtime/``, dan berkas pengguna TIDAK PERNAH disertakan.
 """
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ import sys
 import zipfile
 
 BASE = os.path.dirname(os.path.abspath(__file__))
+KELUARAN_DEFAULT = os.path.join(BASE, "release")
 sys.path.insert(0, BASE)
 
 import store  # noqa: E402
@@ -50,6 +52,7 @@ BERKAS_PROGRAM = [
     "README.md",
     "CHANGELOG.md",
     "PANDUAN_PEMASANGAN_DAN_UPDATE.md",
+    "docs/AUDIT_SISTEM_PEMBARUAN.md",
 ]
 
 
@@ -90,7 +93,7 @@ def _kumpulkan_berkas() -> list[str]:
 
 
 def buat_paket(keluaran: str, min_versi: str, changelog: str | None,
-               tanggal: str | None) -> tuple[str, dict]:
+               tanggal: str | None, timpa: bool = False) -> tuple[str, dict]:
     v = modul_versi.VERSI
     if modul_versi.versi_tuple(min_versi) >= modul_versi.versi_tuple(v):
         raise SystemExit(
@@ -124,8 +127,14 @@ def buat_paket(keluaran: str, min_versi: str, changelog: str | None,
     manifest["checksum_isi"] = update_system.checksum_isi(manifest)
 
     os.makedirs(keluaran, exist_ok=True)
-    nama_paket = f"paket-bos-{v}.zip"
+    nama_paket = f"Update_BOS_PKPPS_v{v}.zip"
     path_paket = os.path.join(keluaran, nama_paket)
+    if os.path.exists(path_paket) and not timpa:
+        raise SystemExit(
+            f"Paket sudah ada: {path_paket}\n"
+            "Paket lama tidak ditimpa. Naikkan versi atau gunakan --timpa "
+            "hanya untuk rebuild versi yang sama saat pengujian."
+        )
     with zipfile.ZipFile(path_paket, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("manifest.json",
                     json.dumps(manifest, ensure_ascii=False, indent=2))
@@ -157,8 +166,10 @@ def main() -> int:
     p.add_argument("--min", default="1.1.0", help="versi aplikasi minimum (default 1.1.0)")
     p.add_argument("--changelog", help="teks changelog (default dari CHANGELOG.md)")
     p.add_argument("--tanggal", help="tanggal rilis YYYY-MM-DD (default dari versi.py)")
-    p.add_argument("--keluaran", default=os.path.join(BASE, "dist"),
-                   help="folder hasil (default: dist/)")
+    p.add_argument("--keluaran", default=KELUARAN_DEFAULT,
+                   help="folder hasil (default: release/)")
+    p.add_argument("--timpa", action="store_true",
+                   help="timpa paket versi yang sama (hanya untuk pengujian)")
     args = p.parse_args()
 
     if args.versi and args.versi != modul_versi.VERSI:
@@ -166,7 +177,7 @@ def main() -> int:
         print("Perbarui versi.py terlebih dahulu agar versi aplikasi konsisten.")
         return 2
 
-    buat_paket(args.keluaran, args.min, args.changelog, args.tanggal)
+    buat_paket(args.keluaran, args.min, args.changelog, args.tanggal, args.timpa)
     return 0
 
 

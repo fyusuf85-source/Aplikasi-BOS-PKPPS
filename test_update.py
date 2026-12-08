@@ -23,6 +23,7 @@ sys.path.insert(0, BASE)
 
 import store  # noqa: E402
 import pulihkan_update  # noqa: E402
+import reports  # noqa: E402
 import update_system  # noqa: E402
 
 
@@ -106,6 +107,89 @@ def _job(tmp: str, token: str, info: dict, db_backup: str = "") -> dict:
     return job
 
 
+def _potret_pembukuan(con) -> dict:
+    """Rekam angka pembukuan yang wajib sama sebelum dan sesudah update."""
+    return {
+        "ringkasan": store.ringkasan(con, 2026),
+        "buku_bulanan": store.buku_bulanan(con, 2026, 1, "umum"),
+        "rekap_tahap": store.rekap_per_tahap(con, 2026),
+        "rekap_kategori": store.rekap_per_kategori(con, 2026),
+        "transaksi": [
+            (
+                r["id"], r["tanggal"], r["no_bukti"], r["uraian"],
+                r["nilai"], r["ppn"], r["potongan"],
+                r["masuk_kas"], r["masuk_bank"],
+                r["keluar_kas"], r["keluar_bank"], r["realisasi"],
+            )
+            for r in store.daftar_transaksi(con, 2026)
+        ],
+        "lampiran": [
+            tuple(r) for r in con.execute(
+                "SELECT transaksi_id, nama, tipe, ukuran, data "
+                "FROM transaksi_lampiran ORDER BY id"
+            )
+        ],
+        "laporan_bku": reports.lap_bku(con, {}, {"tahun": 2026, "bulan": 1}),
+        "laporan_daftar": reports.lap_daftar(
+            con, {}, {"tahun": 2026, "dari": "2026-01-01", "sampai": "2026-12-31"}
+        ),
+    }
+
+
+def _isi_pembukuan_lengkap(con) -> None:
+    """Data contoh dengan penerimaan, belanja, pajak, mutasi, dan lampiran."""
+    con.executescript(store.SKEMA)
+    con.execute(
+        "INSERT INTO lembaga (id, nama, tahun, kepala, bendahara) "
+        "VALUES (1, 'PKPPS Uji', 2026, 'Kepala Uji', 'Bendahara Uji')"
+    )
+    con.execute("INSERT INTO tahap (id, nama, urut) VALUES (1, 'Tahap I', 1)")
+    con.execute("INSERT INTO sumber (id, nama, urut) VALUES (1, 'BOS', 1)")
+    con.execute(
+        "INSERT INTO rekening (kode, nama, urut) VALUES ('1.1.1', 'Alat Tulis Kantor', 1)"
+    )
+    con.execute(
+        "INSERT INTO pagu (kode, tahap_id, sumber_id, tahun, jumlah) "
+        "VALUES ('1.1.1', 1, 1, 2026, 10000000)"
+    )
+    con.execute(
+        "INSERT INTO saldo_awal (tahun, kas, bank) VALUES (2026, 5000000, 10000000)"
+    )
+    con.executemany(
+        "INSERT INTO transaksi "
+        "(tanggal, no_bukti, uraian, kode, tahap_id, sumber_id, dari, ke, "
+        " nilai, ppn, potongan, jenis_pajak, arah_pajak) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        [
+            ("2026-01-05", "BBU01", "Penerimaan Dana BOS", "", None, None,
+             "Pemerintah", "Bank", 50000000, 0, 0, "", ""),
+            ("2026-01-06", "BBU02", "Penarikan tunai", "", None, None,
+             "Bank", "Kas", 20000000, 0, 0, "", ""),
+            ("2026-01-10", "BPU01", "Belanja ATK", "1.1.1", 1, 1,
+             "Kas", "Belanja", 2000000, 220000, 100000, "PPN", "Pungut"),
+            ("2026-01-15", "BPU02", "Belanja honor", "1.1.1", 1, 1,
+             "Bank", "Belanja", 3000000, 330000, 150000, "PPh 21", "Potong"),
+            ("2026-01-20", "SSPD01", "Setor pajak", "", None, None,
+             "Bank", "Pajak", 500000, 0, 0, "", ""),
+        ],
+    )
+    con.execute(
+        "INSERT INTO faktur_item (transaksi_id, nama, qty, satuan, harga, urut) "
+        "VALUES (3, 'Alat tulis', 2, 'Pcs', 1000000, 0)"
+    )
+    con.execute(
+        "INSERT INTO transaksi_lampiran "
+        "(transaksi_id, nama, tipe, ukuran, data, dibuat) "
+        "VALUES (3, 'bukti.txt', 'text/plain', 5, 'YnVrdGk=', '2026-01-10 10:00:00')"
+    )
+    con.execute(
+        "INSERT INTO meta (k, v) VALUES ('skema', ?) "
+        "ON CONFLICT (k) DO UPDATE SET v=excluded.v",
+        (str(store.SKEMA_SAAT_INI),),
+    )
+    con.commit()
+
+
 # --------------------------------------------------------------- skenario A ---
 def test_a_update_normal_data_tetap():
     with tempfile.TemporaryDirectory() as tmp:
@@ -182,6 +266,78 @@ def test_c_migrasi_database_data_lama_tetap():
             assert int(skema) == store.SKEMA_SAAT_INI
         finally:
             con.close()
+
+
+def test_validasi_pembukuan_setelah_update():
+    """Angka pembukuan dan laporan wajib identik sebelum vs sesudah update."""
+    with tempfile.TemporaryDirectory() as tmp:
+        os.makedirs(os.path.join(tmp, "static"), exist_ok=True)
+        os.makedirs(os.path.join(tmp, "data", "backup"), exist_ok=True)
+        for nama, isi in (
+            ("app.py", b"# app lama\n"),
+            ("store.py", b"# store lama\n"),
+            ("static/app.js", b"// js lama\n"),
+        ):
+            with open(os.path.join(tmp, nama), "wb") as f:
+                f.write(isi)
+
+        db = os.path.join(tmp, "data", "bos.db")
+        con = sqlite3.connect(db)
+        con.row_factory = sqlite3.Row
+        try:
+            _isi_pembukuan_lengkap(con)
+            sebelum = _potret_pembukuan(con)
+        finally:
+            con.close()
+
+        cadangan = os.path.join(tmp, "data", "backup", "sebelum-update-uji.db")
+        shutil.copy2(db, cadangan)
+
+        files = {
+            "app.py": b"# app baru\n",
+            "store.py": b"# store baru\n",
+            "static/app.js": b"// js baru\n",
+        }
+        paket = buat_paket_uji(files)
+        info, token, _ = _info_dan_token(tmp, paket)
+        job = _job(tmp, token, info, cadangan)
+        backup_program = update_system.cadangkan_program(job)
+        assert os.path.isfile(backup_program)
+        update_system.siapkan_rollback(job)
+        update_system.pasang_file(job)
+
+        asli = (store.DATA_DIR, store.DB_PATH, store.BACKUP_DIR)
+        try:
+            store.DATA_DIR = os.path.join(tmp, "data")
+            store.DB_PATH = db
+            store.BACKUP_DIR = os.path.join(tmp, "data", "backup")
+            store.init_db()
+        finally:
+            store.DATA_DIR, store.DB_PATH, store.BACKUP_DIR = asli
+
+        con = sqlite3.connect(db)
+        con.row_factory = sqlite3.Row
+        try:
+            sesudah = _potret_pembukuan(con)
+            assert sesudah == sebelum, "angka pembukuan berubah setelah update"
+            angka = sesudah["ringkasan"]
+            assert angka["jumlah_transaksi"] == 5
+            assert angka["total_pagu"] == 10000000
+            assert angka["total_realisasi"] == 5550000
+            assert angka["sisa_pagu"] == 4450000
+            assert angka["saldo_kas"] == 22880000
+            assert angka["saldo_bank"] == 36320000
+            assert angka["dana_diterima"] == 50000000
+            assert angka["pajak_dipungut"] == 550000
+            assert angka["pajak_dipotong"] == 250000
+            assert angka["pajak_disetor"] == 500000
+            assert angka["pajak_terutang"] == 300000
+            assert sesudah["lampiran"] == sebelum["lampiran"]
+        finally:
+            con.close()
+
+        assert open(os.path.join(tmp, "app.py"), "rb").read() == b"# app baru\n"
+        assert os.path.isfile(cadangan)
 
 
 # --------------------------------------------------------------- skenario D ---
@@ -401,6 +557,7 @@ TESTS = [
     test_a_update_normal_data_tetap,
     test_b_update_tanpa_perubahan_database,
     test_c_migrasi_database_data_lama_tetap,
+    test_validasi_pembukuan_setelah_update,
     test_d_paket_rusak_ditolak,
     test_e_gagal_pasang_rollback,
     test_f_versi_lama_dan_minimum,

@@ -1,6 +1,6 @@
 # Pembukuan BOS PKPPS
 
-**Versi 1.2.0** — lihat [CHANGELOG.md](CHANGELOG.md) untuk riwayat perubahan.
+**Versi 1.2.1** — lihat [CHANGELOG.md](CHANGELOG.md) untuk riwayat perubahan.
 
 Aplikasi web **offline** untuk pembukuan dan LPJ dana BOS PKPPS: mencatat penerimaan,
 belanja, potongan/setor pajak, menyusun laporan, mencetak lampiran SPJ, dan mengekspor
@@ -61,7 +61,7 @@ ke aplikasi yang sudah berjalan.
 Sejak versi **1.2.0**, pembaruan dipasang dari dalam aplikasi:
 
 1. Buka **Pengaturan → Pembaruan Aplikasi**.
-2. Pilih berkas `paket-bos-<versi>.zip`, klik **Periksa Paket**.
+2. Pilih berkas `Update_BOS_PKPPS_v<versi>.zip`, klik **Periksa Paket**.
 3. Setelah valid, klik **Terapkan Pembaruan** dan konfirmasi.
 4. Jendela **PEMBARUAN APLIKASI** akan menampilkan progres. Jangan ditutup sampai
    tertulis **SELESAI**; browser memuat ulang otomatis setelah aplikasi baru siap.
@@ -78,8 +78,10 @@ Untuk membuat paket (pengelola aplikasi):
 runtime\python.exe buat_paket_update.py
 ```
 
-Hasilnya `dist\paket-bos-<versi>.zip` + `.sha256`. Rincian lengkap ada di
-[PANDUAN_PEMASANGAN_DAN_UPDATE.md](PANDUAN_PEMASANGAN_DAN_UPDATE.md) bagian 4.
+Hasilnya `release\Update_BOS_PKPPS_v<versi>.zip` + `.sha256`. Paket lama tidak
+ditimpa; untuk membangun ulang versi yang sama saat pengujian gunakan `--timpa`.
+Rincian lengkap ada di [PANDUAN_PEMASANGAN_DAN_UPDATE.md](PANDUAN_PEMASANGAN_DAN_UPDATE.md)
+bagian 4 dan [release/README.md](release/README.md).
 
 ---
 
@@ -377,12 +379,13 @@ bos-pkpps\
   pulihkan_update.py  pemulihan otomatis bila updater terhenti
   buat_paket_update.py pembuat paket ZIP + manifest + SHA-256
   test_bos.py         tes regresi (database sementara, bukan data asli)
-  test_update.py      tes sistem pembaruan (skenario A-F)
+  test_update.py      tes sistem pembaruan (skenario A-F + validasi pembukuan)
   migrate.py          impor dari file .xlsm
   reports.py          template laporan siap cetak
   excel_export.py     ekspor .xlsx
   static\             tampilan (HTML, CSS, JavaScript)
-  dist\               hasil paket pembaruan (dibuat, tidak wajib disalin)
+  release\            paket pembaruan resmi (ZIP + SHA-256; tidak di-commit)
+  docs\               audit dan dokumentasi teknis
   data\
     bos.db            database utama
     backup\           cadangan otomatis/manual/pengaman/program
@@ -474,6 +477,11 @@ Ide dari contoh yang belum dibuat (bisa ditambahkan bila diperlukan):
 
 ## 12. Riwayat perubahan (ringkas)
 
+- **2026-12-08** — Versi **1.2.1**: penyelarasan sistem rilis. Paket resmi kini
+  disimpan di `release/` dengan nama `Update_BOS_PKPPS_v<versi>.zip`, paket lama
+  tidak ditimpa, audit sistem tersedia di `docs/AUDIT_SISTEM_PEMBARUAN.md`, dan
+  pengujian menambah validasi angka pembukuan sebelum vs sesudah update. Tidak ada
+  perubahan logika bisnis atau perhitungan keuangan.
 - **2026-12-08** — Versi **1.2.0**: sistem pembaruan aplikasi dari paket `.zip`
   dengan manifest + checksum SHA-256, validasi versi/skema, menu **Pengaturan →
   Pembaruan Aplikasi**, updater proses terpisah, cadangan database & program,

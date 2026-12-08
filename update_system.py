@@ -46,6 +46,7 @@ FILE_ROOT = {
     "requirements.txt", "jalankan.bat", "hentikan.bat", "jalankan-tes.bat",
     "buat-runtime.ps1", "test_bos.py", "test_update.py",
     "README.md", "CHANGELOG.md", "PANDUAN_PEMASANGAN_DAN_UPDATE.md",
+    "docs/AUDIT_SISTEM_PEMBARUAN.md",
 }
 MAKS_UKURAN_PAKET = 200 * 1024 * 1024      # 200 MB sebelum ekstrak
 MAKS_UKURAN_BERKAS = 60 * 1024 * 1024      # 60 MB per berkas

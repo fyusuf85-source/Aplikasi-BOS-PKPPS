@@ -7,6 +7,10 @@ data/backup/
 data/ekspor/
 data/update/
 dist/
+
+# Paket rilis: ZIP/SHA disimpan lokal, tidak di-commit ke Git.
+release/*.zip
+release/*.sha256
 __pycache__/
 *.pyc
 

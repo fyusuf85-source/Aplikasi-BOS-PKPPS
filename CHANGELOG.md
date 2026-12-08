@@ -4,6 +4,31 @@ Semua perubahan signifikan pada aplikasi **BOS PKPPS** dicatat di file ini. Form
 
 ---
 
+## [1.2.1] — 2026-12-08
+
+### Sistem Rilis
+- **Folder `release/`** — paket pembaruan resmi kini disimpan di `release/`
+  dengan nama `Update_BOS_PKPPS_v<versi>.zip` dan berkas `.sha256` pendamping.
+- **Paket lama tidak ditimpa** — pembuat paket menolak menimpa versi yang sudah ada;
+  opsi `--timpa` hanya untuk rebuild versi yang sama saat pengujian.
+- **Audit formal** — laporan audit arsitektur dan perlindungan data tersedia di
+  `docs/AUDIT_SISTEM_PEMBARUAN.md` dan ikut dalam paket.
+- **Dokumentasi rilis** — README, panduan pemasangan, dan `release/README.md`
+  diperbarui untuk folder serta penamaan baru.
+
+### Pengujian
+- **11 tes pembaruan** — ditambah tes validasi pembukuan yang membandingkan total
+  penerimaan, pengeluaran, saldo kas/bank, jumlah transaksi, pajak, laporan, dan
+  lampiran sebelum vs sesudah update.
+- **Validasi offline** — pemasangan tetap berjalan tanpa internet karena seluruh
+  proses memakai berkas lokal dan server `127.0.0.1`.
+
+### Catatan
+- Tidak ada perubahan logika bisnis, rumus pembukuan, atau struktur data transaksi.
+- Skema database tetap 2; versi minimum paket tetap 1.1.0.
+
+---
+
 ## [1.2.0] — 2026-12-08
 
 ### Sistem Pembaruan Aplikasi

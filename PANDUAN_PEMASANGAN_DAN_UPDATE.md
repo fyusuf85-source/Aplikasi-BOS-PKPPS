@@ -56,9 +56,10 @@ Paket **hanya berisi berkas program**; folder `data/` (database, lampiran, penga
 folder `runtime/`, dan berkas pribadi **tidak pernah** disertakan atau ditimpa.
 
 ### 4.1 Yang perlu disiapkan
-- Berkas `paket-bos-<versi>.zip`, misalnya `paket-bos-1.2.0.zip`.
+- Berkas `Update_BOS_PKPPS_v<versi>.zip`, misalnya `Update_BOS_PKPPS_v1.2.1.zip`.
 - Berkas pendamping `.zip.sha256` (opsional, untuk pemeriksaan manual).
-- Paket dapat dipindahkan memakai flashdisk; tidak perlu internet.
+- Paket dapat dipindahkan memakai flashdisk; tidak perlu internet. Seluruh
+  pemeriksaan, pemasangan, dan health check berjalan di komputer lokal.
 
 ### 4.2 Langkah pembaruan (di komputer yang diperbarui)
 1. Tutup semua jendela laporan/pencetakan. Aplikasi utama tidak perlu ditutup.
@@ -105,6 +106,8 @@ folder `runtime/`, dan berkas pribadi **tidak pernah** disertakan atau ditimpa.
 - Jangan memasang paket dari sumber yang tidak dikenal.
 - Jangan menurunkan versi (downgrade); sistem menolak paket versi lebih lama.
 - Jangan mengubah konfigurasi koneksi database secara manual saat proses pembaruan.
+- Jangan menimpa paket rilis lama di folder `release/`; setiap versi memiliki
+  berkasnya sendiri.
 
 ### 4.5 Membuat paket pembaruan (untuk pengelola aplikasi)
 1. Ubah `versi.py` (`VERSI` dan `TANGGAL_RILIS`) serta catat perubahan di `CHANGELOG.md`.
@@ -118,21 +121,31 @@ folder `runtime/`, dan berkas pribadi **tidak pernah** disertakan atau ditimpa.
    runtime\python.exe buat_paket_update.py --changelog "Perbaikan laporan ..."
    runtime\python.exe buat_paket_update.py --keluaran D:\Rilis
    ```
-3. Hasil ada di `dist\paket-bos-<versi>.zip` dan `dist\paket-bos-<versi>.zip.sha256`.
-4. Salin berkas ZIP ke flashdisk/komputer tujuan.
-5. Pemeriksaan manual opsional:
+3. Hasil ada di `release\Update_BOS_PKPPS_v<versi>.zip` dan
+   `release\Update_BOS_PKPPS_v<versi>.zip.sha256`.
+4. Paket lama **tidak ditimpa**. Bila ingin membangun ulang versi yang sama untuk
+   pengujian, gunakan `--timpa`; untuk rilis resmi, naikkan nomor versi.
+5. Salin berkas ZIP ke flashdisk/komputer tujuan.
+6. Pemeriksaan manual opsional:
    ```bat
-   certutil -hashfile dist\paket-bos-1.2.0.zip SHA256
+   certutil -hashfile release\Update_BOS_PKPPS_v1.2.1.zip SHA256
    ```
    Bandingkan hasilnya dengan isi berkas `.sha256`.
 
-### 4.6 Isi manifest paket
+### 4.6 Audit dan pengujian rilis
+- Laporan audit tersedia di `docs/AUDIT_SISTEM_PEMBARUAN.md`.
+- Jalankan `jalankan-tes.bat` sebelum membuat paket. Tes regresi dan tes pembaruan
+  harus lulus; pengujian mencakup validasi angka pembukuan sebelum vs sesudah update.
+- Uji minimal pada salinan aplikasi: pasang paket, bandingkan total penerimaan,
+  pengeluaran, saldo kas/bank, jumlah transaksi, pajak, dan laporan.
+
+### 4.7 Isi manifest paket
 `manifest.json` di akar ZIP memuat: `format`, `aplikasi` (`bos-pkpps`), `versi`,
 `versi_minimum`, `tanggal_rilis`, `changelog`, `skema_db`, daftar `file`
 (`path`, `sha256`, `ukuran`), dan `checksum_isi`. Berkas yang tidak terdaftar di
 manifest akan membuat paket ditolak.
 
-### 4.7 Pembaruan manual darurat (bila menu tidak bisa dipakai)
+### 4.8 Pembaruan manual darurat (bila menu tidak bisa dipakai)
 1. Cadangkan database lebih dulu: menu **Data & Cadangan → Buat cadangan sekarang**
    lalu **Unduh cadangan terbaru**.
 2. Tutup aplikasi.
