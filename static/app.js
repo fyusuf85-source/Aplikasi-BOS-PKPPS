@@ -213,7 +213,8 @@ function grafikAliran(S, masa = S.masaGrafik) {
     const trx = S.trx.filter((t) => t.tanggal >= awal && t.tanggal <= akhir && !mutasiInternal(t));
     const masuk = trx.reduce((a, t) => a + (t.masuk_kas + t.masuk_bank || 0), 0);
     const keluar = trx.reduce((a, t) => a + (t.keluar_kas + t.keluar_bank || 0), 0);
-    labels.push(BULAN[m + 1]);
+    // Hanya tampilkan label bulan jika ada data (masuk atau keluar > 0), else "-"
+    labels.push((masuk > 0 || keluar > 0) ? BULAN[m + 1] : "-");
     data.push({ masuk, keluar });
   }
   const max = Math.max(1, ...data.map((d) => Math.max(d.masuk, d.keluar)));
