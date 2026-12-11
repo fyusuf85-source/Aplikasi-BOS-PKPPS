@@ -179,9 +179,26 @@ table.tabel .sub2 { color: var(--redup); font-size: 11.5px; margin-top: 2px; }
 table.tabel tr.kelompok td { background: #f3f7f4; font-weight: 700; }
 table.tabel tr.kelompok:hover td { background: #eef4ef; }
 table.tabel.compact th, table.tabel.compact td { padding: 6px 8px; font-size: 12.5px; }
-table.tabel.tabel-penerima { table-layout: fixed; min-width: 836px; }
-table.tabel.tabel-penerima th:nth-child(1) { width: 200px; }
-table.tabel.tabel-penerima th:nth-child(2) { width: 160px; }
+/* Tabel honor: muat di kolom form (~640px) tanpa scroll horizontal.
+   Kolom 1 fleksibel, sisanya relatif; total 100% (tanpa min-width paksa). */
+table.tabel.tabel-penerima { table-layout: fixed; width: 100%; min-width: 0; }
+table.tabel.tabel-penerima th:nth-child(1) { width: 24%; }
+table.tabel.tabel-penerima th:nth-child(2) { width: 17%; }
+table.tabel.tabel-penerima th:nth-child(3) { width: 9%; }
+table.tabel.tabel-penerima th:nth-child(4) { width: 13%; }
+table.tabel.tabel-penerima th:nth-child(5) { width: 14%; }
+table.tabel.tabel-penerima th:nth-child(6) { width: 13%; }
+table.tabel.tabel-penerima th:nth-child(7) { width: 14%; }
+table.tabel.tabel-penerima th:nth-child(8) { width: 6%; }
+table.tabel.tabel-penerima td input[type="number"],
+table.tabel.tabel-penerima td input[type="text"] {
+  width: 100%; min-width: 0; padding: 6px 7px; font-size: 12.5px;
+}
+table.tabel.tabel-penerima td .hp-neto,
+table.tabel.tabel-penerima td.n { font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.tabel.tabel-penerima td .hp-volume,
+table.tabel.tabel-penerima td .hp-bruto,
+table.tabel.tabel-penerima td .hp-potongan { text-align: right; }
 
 .lencana {
   display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 11px;
