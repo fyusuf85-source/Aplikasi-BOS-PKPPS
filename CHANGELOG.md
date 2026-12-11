@@ -4,6 +4,30 @@ Semua perubahan signifikan pada aplikasi **BOS PKPPS** dicatat di file ini. Form
 
 ---
 
+## [1.2.2] — 2026-12-12
+
+### Tabel Honor Transaksi
+- **Harga satuan otomatis** — form honor kini mengisi **Vol** dan **Harga Satuan**;
+  kolom **Jumlah** (= Vol × Harga Satuan) dan **Jumlah Total** (= Jumlah − Potongan)
+  terhitung otomatis, tanpa perlu menghitung bruto secara manual.
+- **Kolom database `harga_satuan`** — harga satuan penerima honor kini tersimpan
+  (skema database naik ke 3); data lama di-backfill otomatis dari `bruto/volume`
+  dan nilai bruto lama tidak berubah.
+- **Header rapi dan sejajar** — teks header boleh wrap dua baris (Harga Satuan,
+  Jumlah Total) tanpa terpotong/overflow, semua header sejajar vertikal, dan class
+  kolom Jumlah/Jumlah Total disamakan dengan kolom angka lainnya (rata kanan,
+  tabular-nums, tebal pada Jumlah).
+
+### Kompatibilitas Paket
+- Versi minimum paket tetap 1.1.0; paket ini menandai skema database 3 sehingga
+  hanya dapat dipasang pada aplikasi yang mendukung skema tersebut.
+
+### Pengujian
+- **24 tes aplikasi + 11 tes pembaruan** — seluruhnya lulus, termasuk tes migrasi
+  skema 3 dan pembulatan uang payload lama tanpa harga satuan.
+
+---
+
 ## [1.2.1] — 2026-12-08
 
 ### Sistem Rilis
