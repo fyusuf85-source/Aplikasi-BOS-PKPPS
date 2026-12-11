@@ -227,7 +227,10 @@ def test_migrasi_skema_2():
                 f"WHERE {kolom} IS NOT NULL AND {kolom} <> CAST({kolom} AS INTEGER)"
             ).fetchone()[0]
             assert pecahan == 0, (tabel, kolom)
-        assert con.execute("SELECT v FROM meta WHERE k='skema'").fetchone()[0] == "2"
+        assert con.execute("SELECT v FROM meta WHERE k='skema'").fetchone()[0] == "3"
+        # Data honor lama: harga_satuan diturunkan dari bruto/volume (4000.5/2.5)
+        _hs = con.execute("SELECT harga_satuan FROM honor_penerima").fetchone()[0]
+        assert _hs == 1600, _hs
         assert con.execute("SELECT nilai FROM transaksi").fetchone()[0] == 1000
         assert con.execute("SELECT jumlah FROM pagu").fetchone()[0] == 2001
         assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"

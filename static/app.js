@@ -1082,7 +1082,7 @@ async function formTransaksi(id) {
           <div class="tabel-bungkus area-tabel">
             <table class="tabel compact tabel-penerima" id="tabel-honor">
               <thead><tr><th>Nama</th><th>Jabatan</th><th>Vol</th><th>Satuan</th>
-                <th>Bruto</th><th>Potongan</th><th class="n">Neto</th><th></th></tr></thead>
+                <th class="n">Harga Satuan</th><th class="n">Jumlah</th><th>Potongan</th><th class="n">Jumlah Total</th><th></th></tr></thead>
               <tbody></tbody>
             </table>
           </div>
@@ -1320,8 +1320,18 @@ function perbaruiRingkasan() {
   });
   let honor = 0;
   document.querySelectorAll("#tabel-honor tbody tr").forEach((tr) => {
-    honor += (Number(tr.querySelector(".hp-bruto").value) || 0) -
-      (Number(tr.querySelector(".hp-potongan").value) || 0);
+    const volEl = tr.querySelector(".hp-volume");
+    const hsEl = tr.querySelector(".hp-harga-satuan");
+    const jumEl = tr.querySelector(".hp-jumlah");
+    let bruto;
+    if (hsEl) {
+      bruto = Math.round((Number(volEl?.value) || 0) * (Number(hsEl.value) || 0));
+    } else if (jumEl?.dataset.bruto != null) {
+      bruto = Number(jumEl.dataset.bruto) || 0;
+    } else {
+      bruto = Number(tr.querySelector(".hp-bruto")?.value) || 0;
+    }
+    honor += bruto - (Number(tr.querySelector(".hp-potongan")?.value) || 0);
   });
   set("r-faktur", faktur);
   set("r-honor", honor);
@@ -1696,14 +1706,25 @@ function ambilFormTransaksi() {
       seksi: tr.querySelector(".sk-seksi").value.trim(),
     })).filter((x) => x.nama),
   }];
-  const honor = [...document.querySelectorAll("#tabel-honor tbody tr")].map((tr) => ({
-    nama: tr.querySelector(".hp-nama").value.trim(),
-    jabatan: tr.querySelector(".hp-jabatan").value.trim(),
-    volume: Number(tr.querySelector(".hp-volume").value) || 1,
-    satuan: tr.querySelector(".hp-satuan").value.trim() || "OB",
-    bruto: Number(tr.querySelector(".hp-bruto").value) || 0,
-    potongan: Number(tr.querySelector(".hp-potongan").value) || 0,
-  })).filter((x) => x.nama);
+  const honor = [...document.querySelectorAll("#tabel-honor tbody tr")].map((tr) => {
+    const volume = Number(tr.querySelector(".hp-volume")?.value) || 1;
+    const harga_satuan = Number(tr.querySelector(".hp-harga-satuan")?.value) || 0;
+    const brutoInput = tr.querySelector(".hp-bruto");
+    // Bila kolom harga satuan ada, bruto = vol x harga satuan. Bila tidak
+    // (tabel lama di DOM), pakai nilai bruto tersimpan apa adanya.
+    const bruto = tr.querySelector(".hp-harga-satuan")
+      ? Math.round(volume * harga_satuan)
+      : ((Number(brutoInput?.value) || 0));
+    return {
+      nama: tr.querySelector(".hp-nama").value.trim(),
+      jabatan: tr.querySelector(".hp-jabatan").value.trim(),
+      volume,
+      satuan: tr.querySelector(".hp-satuan").value.trim() || "OB",
+      harga_satuan,
+      bruto,
+      potongan: Number(tr.querySelector(".hp-potongan").value) || 0,
+    };
+  }).filter((x) => x.nama);
 
   const bayar = document.querySelector('input[name="t-bayar"]:checked')?.value || "Kas";
   let dari = "Kas";
@@ -1805,13 +1826,20 @@ function hitungFaktur() {
 function tambahHonor(x = {}) {
   const tb = document.querySelector("#tabel-honor tbody");
   if (!tb) return;
+  // Harga satuan awal: nilai tersimpan, atau turunan bruto/volume untuk data lama.
+  const volAwal = Number(x.volume) || 0;
+  let hargaAwal = x.harga_satuan ?? "";
+  if ((hargaAwal === "" || hargaAwal == null) && Number(x.bruto) > 0) {
+    hargaAwal = volAwal > 0 ? Math.round(Number(x.bruto) / volAwal) : Math.round(Number(x.bruto));
+  }
   const tr = document.createElement("tr");
   tr.innerHTML = `
     <td><input type="text" class="hp-nama" value="${esc(x.nama || "")}"></td>
     <td><input type="text" class="hp-jabatan" value="${esc(x.jabatan || "")}"></td>
     <td><input type="number" class="hp-volume" min="0" step="0.5" value="${x.volume ?? 1}"></td>
     <td><input type="text" class="hp-satuan" value="${esc(x.satuan || "OB")}"></td>
-    <td><input type="number" class="hp-bruto" min="0" step="1" value="${x.bruto ?? ""}"></td>
+    <td><input type="number" class="hp-harga-satuan" min="0" step="1" value="${hargaAwal}"></td>
+    <td class="n hp-jumlah">0</td>
     <td><input type="number" class="hp-potongan" min="0" step="1" value="${x.potongan ?? ""}"></td>
     <td class="n hp-neto">0</td>
     <td class="c"><button type="button" class="tautan hapus" onclick="this.closest('tr').remove(); hitungHonor()">✕</button></td>`;
@@ -1825,7 +1853,11 @@ function hitungHonor() {
   const tarif = TARIF_HONOR[kunci];
   let totalPot = 0;
   document.querySelectorAll("#tabel-honor tbody tr").forEach((tr) => {
-    const b = Number(tr.querySelector(".hp-bruto").value) || 0;
+    const vol = Number(tr.querySelector(".hp-volume")?.value) || 0;
+    const hs = Number(tr.querySelector(".hp-harga-satuan")?.value) || 0;
+    const b = Math.round(vol * hs);
+    const elJumlah = tr.querySelector(".hp-jumlah");
+    if (elJumlah) { elJumlah.textContent = num(b); elJumlah.dataset.bruto = String(b); }
     if (tarif) {
       tr.querySelector(".hp-potongan").value = Math.round(b * tarif.persen / 100);
     }

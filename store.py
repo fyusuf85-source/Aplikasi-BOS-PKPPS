@@ -229,6 +229,7 @@ CREATE TABLE IF NOT EXISTS honor_penerima (
     jabatan TEXT DEFAULT '',
     volume REAL NOT NULL DEFAULT 1,
     satuan TEXT DEFAULT 'OB',
+    harga_satuan REAL NOT NULL DEFAULT 0,
     bruto REAL NOT NULL DEFAULT 0,
     potongan REAL NOT NULL DEFAULT 0,
     urut INTEGER NOT NULL DEFAULT 0
@@ -323,13 +324,14 @@ CREATE INDEX IF NOT EXISTS ix_trx_kode ON transaksi (kode);
 CREATE INDEX IF NOT EXISTS ix_pagu_kode ON pagu (kode);
 """
 
-SKEMA_SAAT_INI = 2
+SKEMA_SAAT_INI = 3
 KOLOM_UANG = [
     ("pagu", "jumlah"),
     ("transaksi", "nilai"),
     ("transaksi", "ppn"),
     ("transaksi", "potongan"),
     ("faktur_item", "harga"),
+    ("honor_penerima", "harga_satuan"),
     ("honor_penerima", "bruto"),
     ("honor_penerima", "potongan"),
     ("aset", "harga"),
@@ -371,6 +373,32 @@ def migrasi_skema_2(con) -> bool:
         except (OSError, sqlite3.Error):
             pass
     jumlah = 0
+    # Skema 3: harga_satuan honor diturunkan dari bruto/volume untuk data lama
+    # yang belum punya harga satuan. Bruto TIDAK diubah agar total lama utuh.
+    if skema_tersimpan(con) < 3:
+        kolom_h = {r[1] for r in con.execute("PRAGMA table_info(honor_penerima)")}
+        if "harga_satuan" in kolom_h:
+            rows = con.execute(
+                "SELECT rowid AS _rid, volume, bruto, harga_satuan "
+                "FROM honor_penerima WHERE COALESCE(harga_satuan, 0) = 0 "
+                "AND COALESCE(bruto, 0) <> 0"
+            ).fetchall()
+            for row in rows:
+                hs = _nilai_data(row["harga_satuan"])
+                if hs <= 0:
+                    vol = 0.0
+                    try:
+                        vol = float(row["volume"] or 0)
+                    except (TypeError, ValueError):
+                        vol = 0.0
+                    bruto = _nilai_data(row["bruto"])
+                    hs = round(bruto / vol) if vol > 0 else bruto
+                    if hs > 0:
+                        con.execute(
+                            "UPDATE honor_penerima SET harga_satuan=? WHERE rowid=?",
+                            (hs, row["_rid"]),
+                        )
+                        jumlah += 1
     for tabel, kolom in KOLOM_UANG:
         for row in con.execute(
             f"SELECT rowid AS _rid, {kolom} AS _nilai FROM {tabel}"
@@ -452,6 +480,14 @@ def init_db() -> None:
         con.execute("ALTER TABLE honor_penerima ADD COLUMN volume REAL NOT NULL DEFAULT 1")
     if "satuan" not in kolom_honor:
         con.execute("ALTER TABLE honor_penerima ADD COLUMN satuan TEXT DEFAULT 'OB'")
+    if "harga_satuan" not in kolom_honor:
+        con.execute("ALTER TABLE honor_penerima ADD COLUMN harga_satuan REAL NOT NULL DEFAULT 0")
+        # Baris lama: harga satuan = bruto / volume (volume 0 -> bruto).
+        con.execute(
+            "UPDATE honor_penerima SET harga_satuan = "
+            "CASE WHEN COALESCE(volume, 0) > 0 THEN bruto / volume ELSE bruto END "
+            "WHERE COALESCE(harga_satuan, 0) = 0 AND COALESCE(bruto, 0) <> 0"
+        )
     # transaksi: data toko & nomor faktur (database lama)
     kolom_trx = {r[1] for r in con.execute("PRAGMA table_info(transaksi)")}
     for kolom, definisi in (("toko_alamat", "TEXT DEFAULT ''"),
@@ -1467,6 +1503,7 @@ def ambil_transaksi(con, tid: int) -> dict | None:
     for x in d["faktur_item"]:
         x["harga"] = _nilai_data(x.get("harga"))
     for x in d["honor_penerima"]:
+        x["harga_satuan"] = _nilai_data(x.get("harga_satuan"))
         x["bruto"] = _nilai_data(x.get("bruto"))
         x["potongan"] = _nilai_data(x.get("potongan"))
     return d
@@ -1726,13 +1763,22 @@ def _simpan_anak(con, tid: int, tabel: str, baris: list[dict]) -> None:
                 (tid, b.get("nama", ""), b.get("jabatan", ""), b.get("nip", ""), i),
             )
         else:
+            # Honor: harga_satuan disimpan agar form bisa menampilkan
+            # Vol x Harga Satuan. Bila payload lama tanpa harga_satuan,
+            # turunkan dari bruto/volume; bruto payload tetap dipakai apa
+            # adanya (sudah dihitung frontend / data impor lama).
+            vol = float(b.get("volume") or 1)
+            bruto = rupiah(b.get("bruto"))
+            harga_satuan = rupiah(b.get("harga_satuan"))
+            if harga_satuan <= 0 and bruto > 0:
+                harga_satuan = round(bruto / vol) if vol > 0 else bruto
             con.execute(
                 """INSERT INTO honor_penerima
-                   (transaksi_id, nama, jabatan, volume, satuan, bruto, potongan, urut)
-                   VALUES (?,?,?,?,?,?,?,?)""",
+                   (transaksi_id, nama, jabatan, volume, satuan, harga_satuan, bruto, potongan, urut)
+                   VALUES (?,?,?,?,?,?,?,?,?)""",
                 (tid, b.get("nama", ""), b.get("jabatan", ""),
-                 float(b.get("volume") or 1), b.get("satuan") or "OB",
-                 rupiah(b.get("bruto")), rupiah(b.get("potongan")), i),
+                 vol, b.get("satuan") or "OB",
+                 harga_satuan, bruto, rupiah(b.get("potongan")), i),
             )
 
 

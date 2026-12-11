@@ -1234,7 +1234,8 @@ def lap_honor(con, lembaga, p):
             bruto = float(h["bruto"] or 0)
             pot = float(h["potongan"] or 0)
             vol = float(h.get("volume") or 1)
-            harga_satuan = bruto / vol if vol else bruto
+            _hs = float(h.get("harga_satuan") or 0)
+            harga_satuan = _hs if _hs > 0 else (bruto / vol if vol else bruto)
             total_bruto += bruto
             total_pot += pot
             total_orang += 1
