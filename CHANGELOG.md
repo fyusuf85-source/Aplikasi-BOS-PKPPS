@@ -4,6 +4,25 @@ Semua perubahan signifikan pada aplikasi **BOS PKPPS** dicatat di file ini. Form
 
 ---
 
+## [1.2.3] — 2026-12-12
+
+### Laporan Daftar Penerima
+- **Baris Jumlah tanpa kolom Jumlah Satuan & Pajak** — penjumlahan kolom
+  "Jumlah Satuan (Rp)" dan "Pajak/PPh" dihilangkan; sel label digabung
+  (`colspan` 7, merge cell seperti Excel) menaungi kedua kolom tersebut,
+  sehingga total "Jumlah (Rp)" dan "Jumlah Terima (Rp)" tetap sejajar pada
+  kolomnya masing-masing dan tidak terdorong keluar tabel.
+- Perhitungan per baris penerima, struktur data, dan format laporan lain
+  tidak berubah.
+
+### Kompatibilitas Paket
+- Versi minimum paket tetap 1.1.0; skema database tetap 3.
+
+### Pengujian
+- **24 tes aplikasi + 11 tes pembaruan** — seluruhnya lulus.
+
+---
+
 ## [1.2.2] — 2026-12-12
 
 ### Tabel Honor Transaksi
