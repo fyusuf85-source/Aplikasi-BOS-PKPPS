@@ -716,7 +716,29 @@ TESTS = [
 
 
 if __name__ == "__main__":
-    for tes in TESTS:
-        tes()
-        print(f"  ok  {tes.__name__}")
-    print(f"Semua {len(TESTS)} tes berhasil!")
+    import shutil
+
+    # Tes opsional yang memang memeriksa database produksi dijalankan
+    # lebih dulu, sebelum semua path dialihkan ke database sementara.
+    test_database_produksi_opsional()
+    print(f"  ok  {test_database_produksi_opsional.__name__}")
+
+    # Semua tes lain WAJIB memakai database sementara. Tanpa pengalihan
+    # ini, tes seperti test_ledger_pajak_nilai_di_kolom_benar dan
+    # test_audit_trail akan menulis transaksi/log ke data/bos.db asli.
+    asli = (store.DATA_DIR, store.DB_PATH, store.BACKUP_DIR)
+    tmp = tempfile.mkdtemp(prefix="bos-tes-")
+    store.DATA_DIR = tmp
+    store.DB_PATH = os.path.join(tmp, "bos.db")
+    store.BACKUP_DIR = os.path.join(tmp, "backup")
+    try:
+        store.init_db()
+        for tes in TESTS:
+            if tes is test_database_produksi_opsional:
+                continue
+            tes()
+            print(f"  ok  {tes.__name__}")
+        print(f"Semua {len(TESTS)} tes berhasil!")
+    finally:
+        store.DATA_DIR, store.DB_PATH, store.BACKUP_DIR = asli
+        shutil.rmtree(tmp, ignore_errors=True)
