@@ -1082,7 +1082,7 @@ async function formTransaksi(id) {
           <div class="tabel-bungkus area-tabel">
             <table class="tabel compact tabel-penerima" id="tabel-honor">
               <thead><tr><th>Nama</th><th>Jabatan</th><th>Vol</th><th>Satuan</th>
-                <th class="n">Harga Satuan</th><th class="n">Jumlah</th><th>Potongan</th><th class="n">Jumlah Total</th><th></th></tr></thead>
+                <th class="n">Harga Satuan</th><th class="n">Jumlah</th><th class="n">Potongan</th><th class="n">Jumlah Total</th><th></th></tr></thead>
               <tbody></tbody>
             </table>
           </div>
