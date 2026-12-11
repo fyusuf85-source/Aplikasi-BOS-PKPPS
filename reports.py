@@ -1276,9 +1276,7 @@ def lap_honor(con, lembaga, p):
             <th style="width:22mm">Jumlah Terima (Rp)</th>
             <th style="width:28mm">Tanda Tangan</th></tr></thead>
             <tbody>{''.join(baris)}
-              <tr class="b"><td colspan="5" class="c">Jumlah</td>
-              <td class="n">{rp(total_bruto)}</td>
-              <td class="n">{rp(total_pot)}</td>
+              <tr class="b"><td colspan="7" class="c">Jumlah</td>
               <td class="n">{rp(total_bruto)}</td>
               <td class="n">{rp(total_bruto - total_pot)}</td>
               <td></td></tr>
