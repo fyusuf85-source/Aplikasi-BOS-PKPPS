@@ -664,13 +664,17 @@ def _ledger(con, lembaga, p, jenis: str) -> str:
     else:
         masuk_head = "Debet" if jenis == "bank" else "Pemasukan"
         keluar_head = "Kredit" if jenis == "bank" else "Pengeluaran"
-        kepala = ["Tanggal", "Kode", "Kode Rekening", "No. Bukti", "Kegiatan",
-                  "Uraian Transaksi", masuk_head, keluar_head, "Saldo"]
+        kepala = ["Tanggal", "Kode", "Kode Rekening", "No. Bukti"]
+        if jenis != "umum":
+            kepala.append("Kegiatan")
+        kepala += ["Uraian Transaksi", masuk_head, keluar_head, "Saldo"]
         th = "".join(f"<th>{k}</th>" for k in kepala)
         baris = []
+        sel_kegiatan_kosong = "" if jenis == "umum" else "<td></td>"
         baris.append(
             f"<tr><td class='k'>{tgl_id(f'{tahun}-{bulan:02d}-01')}</td>"
-            f"<td></td><td></td><td></td><td></td><td class='b'>{saldo_lalu}</td>"
+            f"<td></td><td></td><td></td>{sel_kegiatan_kosong}"
+            f"<td class='b'>{saldo_lalu}</td>"
             f"<td></td><td></td><td class='n b'>{rp(d['saldo_awal'])}</td></tr>"
         )
         for b in d["baris"]:
@@ -681,12 +685,15 @@ def _ledger(con, lembaga, p, jenis: str) -> str:
             # ke uraian agar tidak tampil sebagai pemasukan/pengeluaran.
             if jenis == "umum" and b.get("mutasi"):
                 uraian += f" — Mutasi {b.get('arah_mutasi', '')} Rp{rp(b['mutasi'])}"
+            sel_kegiatan = "" if jenis == "umum" else (
+                f"<td>{_esc(store.NAMA_KATEGORI.get(b.get('kategori') or '', ''))}</td>"
+            )
             baris.append(
                 f"<tr><td class='k'>{tgl_id(b['tanggal'])}</td>"
                 f"<td class='c'>{_esc(b.get('kategori') or '')}</td>"
                 f"<td class='k'>{_esc(b.get('kode') or '')}</td>"
                 f"<td class='k'>{_esc(b.get('no_bukti') or '')}</td>"
-                f"<td>{_esc(store.NAMA_KATEGORI.get(b.get('kategori') or '', ''))}</td>"
+                f"{sel_kegiatan}"
                 f"<td>{_esc(uraian)}</td>"
                 f"<td class='n'>{rp(b['masuk']) if b['masuk'] else ''}</td>"
                 f"<td class='n'>{rp(b['keluar']) if b['keluar'] else ''}</td>"
@@ -700,8 +707,9 @@ def _ledger(con, lembaga, p, jenis: str) -> str:
             for _ in range(kosong):
                 baris.append("<tr class='baris-kosong'>"
                              + "<td></td>" * len(kepala) + "</tr>")
+        kolom_label = 5 if jenis == "umum" else 6
         jumlah = (
-            f"<tr class='b'><td colspan='6' class='c'>Jumlah bulan ini</td>"
+            f"<tr class='b'><td colspan='{kolom_label}' class='c'>Jumlah bulan ini</td>"
             f"<td class='n'>{rp(d['jumlah_masuk'])}</td>"
             f"<td class='n'>{rp(d['jumlah_keluar'])}</td>"
             f"<td class='n'>{rp(d['saldo_akhir'])}</td></tr>"

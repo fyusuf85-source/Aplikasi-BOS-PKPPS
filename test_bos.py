@@ -126,6 +126,19 @@ def test_laporan_mutasi():
     con.close()
 
 
+def test_bku_tanpa_kolom_kegiatan():
+    con = _db_uji()
+    html = reports.lap_bku(con, {}, {"tahun": 2026, "bulan": 5})
+    assert "<th>Kegiatan</th>" not in html
+    assert "<th>Uraian Transaksi</th>" in html
+    # 8 kolom: Tanggal, Kode, Kode Rekening, No. Bukti, Uraian,
+    # Pemasukan, Pengeluaran, Saldo.
+    assert html.count("<th>") == 8
+    kas = reports.lap_bp_kas(con, {}, {"tahun": 2026, "bulan": 5})
+    assert "<th>Kegiatan</th>" in kas
+    con.close()
+
+
 def test_simpan_uang_dibulatkan():
     con = _db_uji()
     tid = store.simpan_transaksi(con, {
@@ -767,6 +780,7 @@ TESTS = [
     test_mutasi_internal,
     test_buku_bulanan_mutasi,
     test_laporan_mutasi,
+    test_bku_tanpa_kolom_kegiatan,
     test_simpan_uang_dibulatkan,
     test_pagu_dan_saldo_awal_dibulatkan,
     test_migrasi_skema_2,
