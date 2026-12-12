@@ -577,19 +577,19 @@ def _ledger(con, lembaga, p, jenis: str) -> str:
 
     if jenis == "pajak":
         th = """<tr>
-          <th rowspan="2">Tanggal</th>
-          <th rowspan="2">No. Bukti</th>
+          <th rowspan="2" style="width:20mm">Tanggal</th>
+          <th rowspan="2" style="width:18mm">No. Bukti</th>
           <th rowspan="2">Uraian</th>
           <th colspan="5">Penerimaan / Debit</th>
-          <th rowspan="2">Pengeluaran / Kredit</th>
-          <th rowspan="2">Saldo</th>
+          <th rowspan="2" style="width:26mm">Pengeluaran / Kredit</th>
+          <th rowspan="2" style="width:24mm">Saldo</th>
         </tr>
         <tr>
-          <th>PPN</th>
-          <th>PPh 21</th>
-          <th>PPh 23</th>
-          <th>PPh 4(2)</th>
-          <th>SSPD</th>
+          <th style="width:10mm">PPN</th>
+          <th style="width:14mm">PPh 21</th>
+          <th style="width:14mm">PPh 23</th>
+          <th style="width:16mm">PPh 4(2)</th>
+          <th style="width:18mm">SSPD</th>
         </tr>"""
         baris = []
         baris.append(
@@ -628,7 +628,7 @@ def _ledger(con, lembaga, p, jenis: str) -> str:
             sspd_val = b.get("no_sspd") if b.get("ke") == "Pajak" else ""
             baris.append(
                 f"<tr><td class='k'>{tgl_id(b['tanggal'])}</td>"
-                f"<td class='k'>{_esc(b.get('no_bukti') or '')}</td>"
+                f"<td></td>"
                 f"<td>{_esc(uraian)}</td>"
                 f"<td class='n'>{rp(kol['ppn']) if kol['ppn'] else ''}</td>"
                 f"<td class='n'>{rp(kol['pph21']) if kol['pph21'] else ''}</td>"

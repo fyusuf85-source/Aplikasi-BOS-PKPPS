@@ -535,14 +535,15 @@ def test_ledger_pajak_header_dan_struktur():
     # Dua baris thead: grouped header Penerimaan/Debit.
     assert "<th rowspan=\"2\">Uraian</th>" in html
     assert '<th colspan="5">Penerimaan / Debit</th>' in html
-    assert '<th colspan="5">Penerimaan / Debit</th>' in html
-    assert "<th>PPN</th>" in html
-    assert "<th>PPh 21</th>" in html
-    assert "<th>PPh 23</th>" in html
-    assert "<th>PPh 4(2)</th>" in html
-    assert "<th>SSPD</th>" in html
-    assert 'rowspan="2">Pengeluaran / Kredit</th>' in html
-    assert 'rowspan="2">Saldo</th>' in html
+    assert '<th style="width:10mm">PPN</th>' in html
+    assert '<th style="width:14mm">PPh 21</th>' in html
+    assert '<th style="width:14mm">PPh 23</th>' in html
+    assert '<th style="width:16mm">PPh 4(2)</th>' in html
+    assert '<th style="width:18mm">SSPD</th>' in html
+    assert 'style="width:26mm">Pengeluaran / Kredit</th>' in html
+    assert 'style="width:24mm">Saldo</th>' in html
+    # Kolom nomor bukti tetap ada, tetapi isinya dikosongkan.
+    assert '<th rowspan="2" style="width:18mm">No. Bukti</th>' in html
     # Tidak ada PPh 22 / PPh 26 di mana pun.
     assert "PPh 22" not in html
     assert "PPh 26" not in html
@@ -566,6 +567,8 @@ def test_ledger_pajak_nilai_di_kolom_benar():
     assert "110.000" in html  # PPN 110.000
     assert "50.000" in html   # PPh 21 50.000
     assert "950.000" not in html
+    # Nomor bukti transaksi tidak ikut tercetak di Buku Pembantu Pajak.
+    assert "BPU10" not in html
     # Simpan setor pajak: keluar di kolom Pengeluaran/Kredit, SSPD terisi.
     store.simpan_transaksi(con, {
         "tanggal": "2026-05-20", "no_bukti": "BPU20", "uraian": "Setor PPh 21",
@@ -576,6 +579,8 @@ def test_ledger_pajak_nilai_di_kolom_benar():
     html2 = reports._ledger(con, L, p, "pajak")
     assert "NTPN123456" in html2
     assert "50.000" in html2
+    assert "BPU10" not in html2
+    assert "BPU20" not in html2
     con.close()
 
 
