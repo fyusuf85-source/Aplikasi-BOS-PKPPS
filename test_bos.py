@@ -579,6 +579,71 @@ def test_ledger_pajak_nilai_di_kolom_benar():
     con.close()
 
 
+def test_setor_pajak_tanpa_nomor_bukti():
+    """Setor pajak tidak diberi nomor otomatis; nomor manual tetap dihormati."""
+    con = _db_uji()
+    tid = store.simpan_transaksi(con, {
+        "tanggal": "2026-05-20", "uraian": "Setor PPh 21",
+        "dari": "Kas", "ke": "Pajak", "nilai": 50_000,
+        "jenis_pajak": "PPh 21", "no_sspd": "NTPN1",
+    })
+    assert store.ambil_transaksi(con, tid)["no_bukti"] == ""
+    # Nomor BPU berikutnya tidak terpakai oleh transaksi pajak.
+    tid2 = store.simpan_transaksi(con, {
+        "tanggal": "2026-05-21", "uraian": "Belanja ATK 2",
+        "dari": "Kas", "ke": "Belanja", "nilai": 10_000,
+    })
+    assert store.ambil_transaksi(con, tid2)["no_bukti"] == "BPU02"
+    # Nomor manual pada transaksi pajak tetap tersimpan (opsional).
+    tid3 = store.simpan_transaksi(con, {
+        "tanggal": "2026-05-22", "no_bukti": "MANUAL-1",
+        "uraian": "Setor PPN", "dari": "Kas", "ke": "Pajak",
+        "nilai": 11_000, "jenis_pajak": "PPN", "no_sspd": "NTPN2",
+    })
+    assert store.ambil_transaksi(con, tid3)["no_bukti"] == "MANUAL-1"
+    con.close()
+
+
+def test_nomor_pajak_lama_dikosongkan_sekali():
+    """Nomor pajak lama dikosongkan sekali; isian manual sesudahnya bertahan."""
+    import shutil
+
+    tmp = tempfile.mkdtemp(prefix="bos-pajak-")
+    lama = (store.DATA_DIR, store.DB_PATH, store.BACKUP_DIR)
+    store.DATA_DIR = tmp
+    store.DB_PATH = os.path.join(tmp, "bos.db")
+    store.BACKUP_DIR = os.path.join(tmp, "backup")
+    try:
+        os.makedirs(tmp, exist_ok=True)
+        con = store.koneksi()
+        con.executescript(store.SKEMA)
+        con.execute(
+            "INSERT INTO transaksi (tanggal, no_bukti, uraian, dari, ke, nilai) "
+            "VALUES ('2026-01-01', 'BPU16', 'Setor pajak lama', 'Kas', 'Pajak', 1000)"
+        )
+        con.commit()
+        con.close()
+
+        store.init_db()  # pembersihan pertama
+        con = store.koneksi()
+        assert con.execute(
+            "SELECT no_bukti FROM transaksi WHERE ke='Pajak'"
+        ).fetchone()[0] == ""
+        con.execute("UPDATE transaksi SET no_bukti='MANUAL1' WHERE ke='Pajak'")
+        con.commit()
+        con.close()
+
+        store.init_db()  # penanda sekali jalan: isian manual tidak dihapus
+        con = store.koneksi()
+        assert con.execute(
+            "SELECT no_bukti FROM transaksi WHERE ke='Pajak'"
+        ).fetchone()[0] == "MANUAL1"
+        con.close()
+    finally:
+        store.DATA_DIR, store.DB_PATH, store.BACKUP_DIR = lama
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def test_log_api():
     con = store.koneksi()
     store.init_db()
@@ -714,6 +779,8 @@ TESTS = [
     test_kolom_pajak_tanpa_pph22_pph26,
     test_ledger_pajak_header_dan_struktur,
     test_ledger_pajak_nilai_di_kolom_benar,
+    test_setor_pajak_tanpa_nomor_bukti,
+    test_nomor_pajak_lama_dikosongkan_sekali,
     test_audit_trail,
 ]
 

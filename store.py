@@ -425,6 +425,33 @@ def migrasi_skema_2(con) -> bool:
     return True
 
 
+def _kosongkan_nomor_pajak(con) -> int:
+    """Sekali saja: kosongkan nomor bukti transaksi Pajak lama.
+
+    BKU dan Buku Pembantu Pajak resmi tidak memakai nomor bukti untuk baris
+    setor pajak. Penanda di ``meta`` membuat pembersihan hanya berjalan sekali,
+    sehingga nomor yang sengaja diisi manual setelah pembaruan tidak ikut
+    terhapus pada pemakaian berikutnya.
+    """
+    if con.execute(
+        "SELECT 1 FROM meta WHERE k='nomor_pajak_dikosongkan'"
+    ).fetchone():
+        return 0
+    cur = con.execute(
+        "UPDATE transaksi SET no_bukti='' "
+        "WHERE ke='Pajak' AND TRIM(COALESCE(no_bukti, '')) <> ''"
+    )
+    jumlah = cur.rowcount or 0
+    con.execute(
+        "INSERT INTO meta (k, v) VALUES ('nomor_pajak_dikosongkan', '1') "
+        "ON CONFLICT (k) DO UPDATE SET v=excluded.v"
+    )
+    if jumlah:
+        catat(con, "migrasi", f"Kosongkan nomor bukti {jumlah} transaksi pajak")
+    con.commit()
+    return jumlah
+
+
 def init_db() -> None:
     os.makedirs(DATA_DIR, exist_ok=True)
     os.makedirs(BACKUP_DIR, exist_ok=True)
@@ -548,6 +575,7 @@ def init_db() -> None:
             con.execute(f"ALTER TABLE log ADD COLUMN {kolom} TEXT")
     con.commit()
     migrasi_skema_2(con)
+    _kosongkan_nomor_pajak(con)
     # Buang tarif PPh 22/PPh 26 yang mungkin tersimpan di database lama.
     tarif_pajak(con)
     con.close()
@@ -1625,7 +1653,11 @@ def simpan_transaksi(con, d: dict, tid: int | None = None) -> int:
     for k in ("tahap_id", "sumber_id"):
         data[k] = int(data[k]) if data.get(k) else None
     if not data.get("no_bukti"):
-        data["no_bukti"] = nomor_bukti_berikut(con, data.get("ke") or "Belanja")
+        if (data.get("ke") or "") == "Pajak":
+            # BKU resmi tidak memakai nomor bukti untuk baris setor pajak.
+            data["no_bukti"] = ""
+        else:
+            data["no_bukti"] = nomor_bukti_berikut(con, data.get("ke") or "Belanja")
 
     # Tahun yang sudah ditutup tidak boleh diubah lagi. Periksa tahun baru
     # dan tahun lama (bila transaksi dipindah tanggalnya).

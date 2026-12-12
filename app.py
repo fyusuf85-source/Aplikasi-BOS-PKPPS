@@ -234,7 +234,11 @@ def api_transaksi(con, q, body, tid=None, metode="GET"):
 
 
 def api_nomor(con, q, body):
-    return {"no_bukti": store.nomor_bukti_berikut(con, _q(q, "ke") or "Belanja")}
+    ke = _q(q, "ke") or "Belanja"
+    if ke == "Pajak":
+        # Transaksi setor pajak tidak memakai nomor bukti (mengikuti BKU).
+        return {"no_bukti": ""}
+    return {"no_bukti": store.nomor_bukti_berikut(con, ke)}
 
 
 def api_validasi(con, q, body):

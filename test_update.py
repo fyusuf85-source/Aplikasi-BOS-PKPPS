@@ -169,7 +169,8 @@ def _isi_pembukuan_lengkap(con) -> None:
              "Kas", "Belanja", 2000000, 220000, 100000, "PPN", "Pungut"),
             ("2026-01-15", "BPU02", "Belanja honor", "1.1.1", 1, 1,
              "Bank", "Belanja", 3000000, 330000, 150000, "PPh 21", "Potong"),
-            ("2026-01-20", "SSPD01", "Setor pajak", "", None, None,
+            # Baris setor pajak mengikuti BKU resmi: tanpa nomor bukti.
+            ("2026-01-20", "", "Setor pajak", "", None, None,
              "Bank", "Pajak", 500000, 0, 0, "", ""),
         ],
     )

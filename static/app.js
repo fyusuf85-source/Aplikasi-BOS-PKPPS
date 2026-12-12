@@ -843,10 +843,10 @@ async function formTransaksi(id) {
         <div class="form-grid">
           <label class="lapangan"><span>Tanggal <i class="wajib">*</i></span>
             <input type="date" id="t-tanggal" value="${esc(t.tanggal)}"></label>
-          <label class="lapangan"><span>Nomor Bukti</span>
+          <label class="lapangan"><span id="t-no-label">Nomor Bukti</span>
             <div class="dua"><input type="text" id="t-no" value="${esc(t.no_bukti || "")}" placeholder="otomatis">
-            <button type="button" class="tbl putih kecil" style="flex:0 0 auto" onclick="nomorOtomatis()">↻</button></div>
-            <div class="bantu">Otomatis: BPU / BBU / BKM.</div></label>
+            <button type="button" id="t-no-refresh" class="tbl putih kecil" style="flex:0 0 auto" onclick="nomorOtomatis()">↻</button></div>
+            <div class="bantu" id="t-no-bantu">Otomatis: BPU / BBU / BKM.</div></label>
 
           <label class="lapangan penuh"><span>Uraian <i class="wajib">*</i></span>
             <input type="text" id="t-uraian" value="${esc(t.uraian || "")}"
@@ -1268,6 +1268,17 @@ function perbaruiFormTransaksi() {
       ? 'Nilai / DPP <i class="wajib">*</i>'
       : 'Jumlah uang <i class="wajib">*</i>';
   }
+  const pajak = formJenis === "pajak";
+  const labelNo = el("t-no-label");
+  if (labelNo) labelNo.textContent = pajak ? "Nomor Bukti (opsional)" : "Nomor Bukti";
+  const bantuNo = el("t-no-bantu");
+  if (bantuNo) {
+    bantuNo.textContent = pajak
+      ? "Opsional — transaksi pajak umumnya tanpa nomor bukti."
+      : "Otomatis: BPU / BBU / BKM.";
+  }
+  if (el("t-no")) el("t-no").placeholder = pajak ? "opsional" : "otomatis";
+  if (el("t-no-refresh")) el("t-no-refresh").style.display = pajak ? "none" : "";
   const labelBayar = el("t-bayar-label");
   if (labelBayar) {
     labelBayar.textContent = formJenis === "terima" ? "Masuk ke"
@@ -1566,7 +1577,14 @@ function updateST() {
 }
 function nomorOtomatis() {
   const ke = keDariJenis(formJenis);
+  if (ke === "Pajak") {
+    // Setor pajak tidak memakai nomor bukti otomatis (opsional/manual).
+    if (el("t-no")) el("t-no").value = "";
+    return;
+  }
   api("/nomor?ke=" + encodeURIComponent(ke)).then((d) => {
+    // Abaikan jawaban lama bila jenis transaksi berubah saat menunggu.
+    if (keDariJenis(formJenis) !== ke) return;
     if (el("t-no")) el("t-no").value = d.no_bukti;
   }).catch(() => {});
 }
