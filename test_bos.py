@@ -130,10 +130,10 @@ def test_bku_tanpa_kolom_kegiatan():
     con = _db_uji()
     html = reports.lap_bku(con, {}, {"tahun": 2026, "bulan": 5})
     assert "<th>Kegiatan</th>" not in html
+    assert '<th style="width:24mm">Kode Rekening</th>' in html
     assert "<th>Uraian Transaksi</th>" in html
-    # 8 kolom: Tanggal, Kode, Kode Rekening, No. Bukti, Uraian,
-    # Pemasukan, Pengeluaran, Saldo.
-    assert html.count("<th>") == 8
+    # 8 kolom: 7 header biasa + Kode Rekening berstyle lebar.
+    assert html.count("<th>") == 7
     kas = reports.lap_bp_kas(con, {}, {"tahun": 2026, "bulan": 5})
     assert "<th>Kegiatan</th>" in kas
     con.close()

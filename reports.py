@@ -668,7 +668,12 @@ def _ledger(con, lembaga, p, jenis: str) -> str:
         if jenis != "umum":
             kepala.append("Kegiatan")
         kepala += ["Uraian Transaksi", masuk_head, keluar_head, "Saldo"]
-        th = "".join(f"<th>{k}</th>" for k in kepala)
+        th = "".join(
+            f'<th style="width:24mm">{k}</th>'
+            if jenis == "umum" and k == "Kode Rekening"
+            else f"<th>{k}</th>"
+            for k in kepala
+        )
         baris = []
         sel_kegiatan_kosong = "" if jenis == "umum" else "<td></td>"
         baris.append(
