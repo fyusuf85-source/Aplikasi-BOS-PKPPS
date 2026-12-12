@@ -1015,7 +1015,7 @@ async function formTransaksi(id) {
               </div>
               <input type="hidden" id="t-rekanan-id" value="${t.rekanan_id || ""}">
               <datalist id="daftar-rekanan">
-                ${(S.rekanan || []).map((r) => `<option value="${esc(r.nama)}">${esc(r.nama_jenis || r.jenis)}${r.pkp ? " · PKP" : ""}</option>`).join("")}
+                ${(S.rekanan || []).map((r) => `<option value="${esc(r.nama)}">${esc(r.nama)} · ${esc(r.nama_jenis || r.jenis)}${r.pkp ? " · PKP" : ""}</option>`).join("")}
               </datalist>
               <div class="bantu" id="t-rekanan-info"></div>
             </div>
