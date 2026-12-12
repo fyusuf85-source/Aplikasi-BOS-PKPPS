@@ -4,6 +4,35 @@ Semua perubahan signifikan pada aplikasi **BOS PKPPS** dicatat di file ini. Form
 
 ---
 
+## [1.2.4] — 2026-12-12
+
+### Pajak
+- **Setor pajak tanpa nomor bukti** — transaksi setor pajak tidak lagi diberi
+  nomor bukti otomatis, mengikuti BKU dan Buku Pembantu Pajak resmi. Nomor tetap
+  dapat diisi manual bila diperlukan.
+- **Nomor pajak lama dikosongkan** — saat pembaruan, nomor bukti transaksi pajak
+  lama dibersihkan satu kali; isian manual sesudahnya tidak ikut terhapus.
+- **Buku Pembantu Pajak** — kolom No. Bukti tetap ada, tetapi nomor transaksi
+  tidak lagi dicetak; lebar kolom Pengeluaran/Kredit dan Saldo diseimbangkan.
+
+### Laporan Buku Kas Umum
+- **Tanpa kolom Kegiatan** — BKU kini 8 kolom: Tanggal, Kode, Kode Rekening,
+  No. Bukti, Uraian Transaksi, Pemasukan, Pengeluaran, Saldo.
+- **Kode Rekening lebih ringkas** — lebar kolom dipersempit agar tabel lebih
+  proporsional, tanpa mengubah isi.
+
+### Transaksi
+- **Pilihan rekanan lebih jelas** — popup nama toko pada Rincian Faktur kini
+  menampilkan nama toko diikuti jenis dan penanda PKP.
+
+### Kompatibilitas Paket
+- Versi minimum paket tetap 1.1.0; skema database tetap 3.
+
+### Pengujian
+- **27 tes aplikasi + 11 tes pembaruan** — seluruhnya lulus.
+
+---
+
 ## [1.2.3] — 2026-12-12
 
 ### Laporan Daftar Penerima

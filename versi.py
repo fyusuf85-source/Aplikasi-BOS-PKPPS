@@ -6,7 +6,7 @@ tidak ada angka versi yang tertulis ganda di beberapa tempat.
 from __future__ import annotations
 
 NAMA = "Pembukuan BOS PKPPS"
-VERSI = "1.2.3"
+VERSI = "1.2.4"
 TANGGAL_RILIS = "2026-12-12"
 
 
