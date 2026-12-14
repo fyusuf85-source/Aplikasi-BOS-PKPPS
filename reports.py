@@ -128,6 +128,9 @@ td.k { white-space: nowrap; }
   height: 10px; vertical-align: middle; }
 .pisah { border-top: 1px dashed #999; margin: 6mm 0; }
 .pagebreak { page-break-after: always; }
+/* -- paket SPJ: satu dokumen per halaman -- */
+.paket-halaman { page-break-after: always; }
+.paket-halaman:last-child { page-break-after: auto; }
 .faktur-kop { display: flex; justify-content: space-between; gap: 10mm; }
 .faktur-kop .toko { font-size: 12pt; font-weight: 700; }
 .faktur-kop .alamat { font-size: 9pt; max-width: 70mm; }
@@ -953,18 +956,8 @@ def lap_kuitansi_massal(con, lembaga, p):
                    f"{len(data)} kuitansi · Rp {rp(total)}")
 
 
-def lap_sk_panitia(con, lembaga, p):
-    tid = p.get("id")
-    if not tid:
-        return bungkus("SK Panitia", "<p>Pilih transaksi yang punya SK Panitia.</p>")
-    t = store.ambil_transaksi(con, int(tid))
-    if not t:
-        return bungkus("SK Panitia", "<p>Transaksi tidak ditemukan.</p>")
-    sk_list = t.get("sk_panitia") or []
-    if not sk_list:
-        return bungkus("SK Panitia", f"<p>Transaksi {t.get('no_bukti')} belum diaktifkan SK Panitianya.</p>")
-    
-    sk = sk_list[0] # Ambil SK pertama
+def _isi_sk_panitia(lembaga, p, t) -> str:
+    sk = (t.get("sk_panitia") or [{}])[0]  # Ambil SK pertama
     nomor = _esc(sk.get('nomor') or '...')
     tanggal = tgl_id(sk.get('tanggal')) if sk.get('tanggal') else '...'
     tentang = _esc(sk.get('tentang') or t.get('uraian') or '...')
@@ -1044,20 +1037,23 @@ def lap_sk_panitia(con, lembaga, p):
         <div style="clear:both"></div>
     </div>
     """
-    return bungkus("SK Panitia", isi)
+    return isi
 
 
-def lap_surat_tugas(con, lembaga, p):
+def lap_sk_panitia(con, lembaga, p):
     tid = p.get("id")
     if not tid:
-        return bungkus("Surat Tugas", "<p>Pilih transaksi yang punya surat tugas.</p>")
+        return bungkus("SK Panitia", "<p>Pilih transaksi yang punya SK Panitia.</p>")
     t = store.ambil_transaksi(con, int(tid))
     if not t:
-        return bungkus("Surat Tugas", "<p>Transaksi tidak ditemukan.</p>")
+        return bungkus("SK Panitia", "<p>Transaksi tidak ditemukan.</p>")
+    if not (t.get("sk_panitia") or []):
+        return bungkus("SK Panitia", f"<p>Transaksi {t.get('no_bukti')} belum diaktifkan SK Panitianya.</p>")
+    return bungkus("SK Panitia", _isi_sk_panitia(lembaga, p, t))
+
+
+def _isi_surat_tugas(lembaga, p, t) -> str:
     no_st = (t.get("no_surat_tugas") or "").strip()
-    if not no_st:
-        return bungkus("Surat Tugas", f"<p>Transaksi {t.get('no_bukti')} belum diaktifkan surat tugasnya.</p>")
-    
     tgl_st = (t.get("tgl_surat_tugas") or "").strip()
     keperluan = (t.get("st_keperluan") or "").strip() or (t.get("uraian") or "")
     hari = (t.get("st_hari") or "").strip() or (tgl_id(tgl_st) if tgl_st else "...")
@@ -1104,22 +1100,25 @@ def lap_surat_tugas(con, lembaga, p):
         <div style="clear:both"></div>
     </div>
     """
-    return bungkus("Surat Tugas", isi)
+    return isi
+
+
+def lap_surat_tugas(con, lembaga, p):
+    tid = p.get("id")
+    if not tid:
+        return bungkus("Surat Tugas", "<p>Pilih transaksi yang punya surat tugas.</p>")
+    t = store.ambil_transaksi(con, int(tid))
+    if not t:
+        return bungkus("Surat Tugas", "<p>Transaksi tidak ditemukan.</p>")
+    if not (t.get("no_surat_tugas") or "").strip():
+        return bungkus("Surat Tugas", f"<p>Transaksi {t.get('no_bukti')} belum diaktifkan surat tugasnya.</p>")
+    return bungkus("Surat Tugas", _isi_surat_tugas(lembaga, p, t))
 
 
 # ----------------------------------------------------------------- faktur ---
-def lap_faktur(con, lembaga, p):
-    tid = p.get("id")
-    if not tid:
-        return bungkus("Faktur", "<p>Pilih salah satu transaksi lebih dahulu.</p>")
-    t = store.ambil_transaksi(con, int(tid))
-    if not t:
-        return bungkus("Faktur", "<p>Transaksi tidak ditemukan.</p>")
+def _isi_faktur(lembaga, p, t, dengan_st: bool = True) -> str:
     item = t.get("faktur_item") or []
     no_st = (t.get("no_surat_tugas") or "").strip()
-    if not item:
-        return bungkus("Faktur", f"<p>Transaksi {t.get('no_bukti')} belum punya rincian faktur. "
-                                 "Isi dulu di form transaksi (bagian Faktur/Nota).</p>")
     total = sum(float(i["qty"]) * float(i["harga"]) for i in item)
     baris = "".join(
         f"<tr><td class='c'>{n}</td><td class='c'>{i['qty']:g}</td><td class='c'>{i['satuan']}</td>"
@@ -1136,7 +1135,7 @@ def lap_faktur(con, lembaga, p):
     
     # Fungsi cetak surat tugas
     def cetak_st():
-        if not no_st: return ""
+        if not dengan_st or not no_st: return ""
         keperluan = (t.get("st_keperluan") or "").strip() or (t.get("uraian") or "")
         hari = (t.get("st_hari") or "").strip() or (tgl_id(tgl_st) if tgl_st else "...")
         tempat = (t.get("st_tempat") or "").strip() or "..."
@@ -1190,12 +1189,13 @@ def lap_faktur(con, lembaga, p):
         <div><b>Kepada Yth.</b><br>{_esc(lembaga.get('nama') or '')}<br>
           {_esc(lembaga.get('alamat') or '')} {_esc(lembaga.get('desa') or '')}<br>
           {_esc(lembaga.get('kecamatan') or '')} — {_esc(lembaga.get('kabupaten') or '')}</div>
-        <div class="mt6">No. {_esc(no_faktur)}<br>
-          Tanggal: {tgl_id(t['tanggal'])}{st_info}</div>
       </div>
     </div>"""
 
+    nomor_faktur = f"""<div class="mt6">No. {_esc(no_faktur)}</div>"""
+
     isi = f"""{cetak_st()}{toko_kop}
+      {nomor_faktur}
       <h2 class="mt">FAKTUR / NOTA</h2>
       <table class="kecil mt">
         <thead><tr><th style="width:10mm">No.</th><th style="width:16mm">Banyaknya</th>
@@ -1210,10 +1210,89 @@ def lap_faktur(con, lembaga, p):
            jabatan_kiri=_esc(penyedia), nama_kiri='..........................',
            jabatan_kanan='Penerima,', nama_kanan=lembaga.get('bendahara') or '')}
       {""}"""
-    return bungkus("Faktur " + (t.get("no_bukti") or ""), isi, penyedia)
+    return isi
+
+
+def lap_faktur(con, lembaga, p):
+    tid = p.get("id")
+    if not tid:
+        return bungkus("Faktur", "<p>Pilih salah satu transaksi lebih dahulu.</p>")
+    t = store.ambil_transaksi(con, int(tid))
+    if not t:
+        return bungkus("Faktur", "<p>Transaksi tidak ditemukan.</p>")
+    if not (t.get("faktur_item") or []):
+        return bungkus("Faktur", f"<p>Transaksi {t.get('no_bukti')} belum punya rincian faktur. "
+                                 "Isi dulu di form transaksi (bagian Faktur/Nota).</p>")
+    penyedia = t.get("penyedia") or "..........................................."
+    return bungkus("Faktur " + (t.get("no_bukti") or ""), _isi_faktur(lembaga, p, t), penyedia)
 
 
 # ------------------------------------------------------------ daftar honor ---
+def _isi_honor(lembaga, p, t, tahun: int | None = None) -> str:
+    tahun = tahun or _tahun(lembaga, p)
+    penerima = t.get("honor_penerima") or [{
+        "nama": _penerima(t, lembaga), "jabatan": "",
+        "volume": 1, "satuan": "OB",
+        "bruto": t["bruto"], "potongan": t.get("potongan_hitung") or 0,
+    }]
+    baris = []
+    total_bruto = total_pot = 0.0
+    for n, h in enumerate(penerima, 1):
+        bruto = float(h["bruto"] or 0)
+        pot = float(h["potongan"] or 0)
+        vol = float(h.get("volume") or 1)
+        _hs = float(h.get("harga_satuan") or 0)
+        harga_satuan = _hs if _hs > 0 else (bruto / vol if vol else bruto)
+        total_bruto += bruto
+        total_pot += pot
+        baris.append(
+            f"<tr><td class='c'>{n}</td><td>{_esc(_nama_honor(t, h, lembaga))}</td>"
+            f"<td>{_esc(h.get('jabatan') or '')}</td>"
+            f"<td class='c'>{vol:g}</td>"
+            f"<td class='c'>{_esc(h.get('satuan') or 'OB')}</td>"
+            f"<td class='n'>{rp(harga_satuan)}</td>"
+            f"<td class='n'>{rp(pot) if pot else '-'}</td>"
+            f"<td class='n'>{rp(bruto)}</td>"
+            f"<td class='n b'>{rp(bruto - pot)}</td>"
+            f"<td style='height:14mm'></td></tr>"
+        )
+    label_pajak = t.get("jenis_pajak") or "Pajak"
+    uraian = (t.get("uraian") or "")
+    if t.get("rincian"):
+        uraian += " — " + str(t.get("rincian"))
+    ident = _identitas_laporan(
+        lembaga,
+        kanan=f"<div class='b'>TAHUN ANGGARAN {tahun}</div>",
+        dengan_npsn=False,
+        baris_tambahan=[
+            ("No. Bukti", t.get("no_bukti") or ""),
+            ("Kode Rekening", t.get("kode") or ""),
+            ("Uraian", uraian),
+        ],
+    )
+    return f"""<div class="honor-hal">
+          {ident}
+          <table class="kecil" style="margin-top:10px">
+            <thead><tr><th style="width:9mm">No.</th><th>Nama</th>
+            <th style="width:24mm">Jabatan</th><th style="width:12mm">Volume</th>
+            <th style="width:12mm">Satuan</th>
+            <th style="width:22mm">Jumlah Satuan (Rp)</th>
+            <th style="width:19mm">{_esc(label_pajak)} (Rp)</th>
+            <th style="width:22mm">Jumlah (Rp)</th>
+            <th style="width:22mm">Jumlah Terima (Rp)</th>
+            <th style="width:28mm">Tanda Tangan</th></tr></thead>
+            <tbody>{''.join(baris)}
+              <tr class="b"><td colspan="7" class="c">Jumlah</td>
+              <td class="n">{rp(total_bruto)}</td>
+              <td class="n">{rp(total_bruto - total_pot)}</td>
+              <td></td></tr>
+            </tbody></table>
+          {ttd(lembaga, _tempat_ttd(lembaga), tgl_id(t.get('tanggal')),
+               jabatan_kiri='Kepala ' + _esc(_lmbg(lembaga)), jabatan_kanan='Bendahara',
+               padding_kiri='150px')}
+        </div>"""
+
+
 def lap_honor(con, lembaga, p):
     tahun = _tahun(lembaga, p)
     tahap_id = p.get("tahap_id")
@@ -1236,72 +1315,57 @@ def lap_honor(con, lembaga, p):
     bagian = []
     total_orang = 0
     for t in data:
-        penerima = t.get("honor_penerima") or [{
-            "nama": _penerima(t, lembaga), "jabatan": "",
-            "volume": 1, "satuan": "OB",
-            "bruto": t["bruto"], "potongan": t.get("potongan_hitung") or 0,
-        }]
-        baris = []
-        total_bruto = total_pot = 0.0
-        for n, h in enumerate(penerima, 1):
-            bruto = float(h["bruto"] or 0)
-            pot = float(h["potongan"] or 0)
-            vol = float(h.get("volume") or 1)
-            _hs = float(h.get("harga_satuan") or 0)
-            harga_satuan = _hs if _hs > 0 else (bruto / vol if vol else bruto)
-            total_bruto += bruto
-            total_pot += pot
-            total_orang += 1
-            baris.append(
-                f"<tr><td class='c'>{n}</td><td>{_esc(_nama_honor(t, h, lembaga))}</td>"
-                f"<td>{_esc(h.get('jabatan') or '')}</td>"
-                f"<td class='c'>{vol:g}</td>"
-                f"<td class='c'>{_esc(h.get('satuan') or 'OB')}</td>"
-                f"<td class='n'>{rp(harga_satuan)}</td>"
-                f"<td class='n'>{rp(pot) if pot else '-'}</td>"
-                f"<td class='n'>{rp(bruto)}</td>"
-                f"<td class='n b'>{rp(bruto - pot)}</td>"
-                f"<td style='height:14mm'></td></tr>"
-            )
-        label_pajak = t.get("jenis_pajak") or "Pajak"
-        uraian = (t.get("uraian") or "")
-        if t.get("rincian"):
-            uraian += " — " + str(t.get("rincian"))
-        ident = _identitas_laporan(
-            lembaga,
-            kanan=f"<div class='b'>TAHUN ANGGARAN {tahun}</div>",
-            dengan_npsn=False,
-            baris_tambahan=[
-                ("No. Bukti", t.get("no_bukti") or ""),
-                ("Kode Rekening", t.get("kode") or ""),
-                ("Uraian", uraian),
-            ],
-        )
-        bagian.append(f"""<div class="honor-hal">
-          {ident}
-          <table class="kecil" style="margin-top:10px">
-            <thead><tr><th style="width:9mm">No.</th><th>Nama</th>
-            <th style="width:24mm">Jabatan</th><th style="width:12mm">Volume</th>
-            <th style="width:12mm">Satuan</th>
-            <th style="width:22mm">Jumlah Satuan (Rp)</th>
-            <th style="width:19mm">{_esc(label_pajak)} (Rp)</th>
-            <th style="width:22mm">Jumlah (Rp)</th>
-            <th style="width:22mm">Jumlah Terima (Rp)</th>
-            <th style="width:28mm">Tanda Tangan</th></tr></thead>
-            <tbody>{''.join(baris)}
-              <tr class="b"><td colspan="7" class="c">Jumlah</td>
-              <td class="n">{rp(total_bruto)}</td>
-              <td class="n">{rp(total_bruto - total_pot)}</td>
-              <td></td></tr>
-            </tbody></table>
-          {ttd(lembaga, _tempat_ttd(lembaga), tgl_id(t.get('tanggal')),
-               jabatan_kiri='Kepala ' + _esc(_lmbg(lembaga)), jabatan_kanan='Bendahara',
-               padding_kiri='150px')}
-        </div>""")
+        bagian.append(_isi_honor(lembaga, p, t, tahun))
+        total_orang += len(t.get("honor_penerima") or [1])
 
     isi = "".join(bagian)
     return bungkus("Daftar Penerima", isi,
                    f"{len(data)} transaksi · {total_orang} penerima")
+
+
+# ------------------------------------------------------------- paket SPJ ---
+def lap_paket(con, lembaga, p):
+    """Satu halaman cetak berisi semua dokumen SPJ yang tersedia.
+
+    Urutan: Surat Tugas, SK Panitia, Faktur/Nota, Daftar Penerima (honor),
+    lalu Kuitansi. Setiap dokumen dipisah dengan pemisah halaman.
+    """
+    tid = p.get("id")
+    if not tid:
+        return bungkus("Paket SPJ", "<p>Pilih salah satu transaksi lebih dahulu.</p>")
+    t = store.ambil_transaksi(con, int(tid))
+    if not t:
+        return bungkus("Paket SPJ", "<p>Transaksi tidak ditemukan.</p>")
+
+    dokumen = []
+    if (t.get("no_surat_tugas") or "").strip():
+        dokumen.append(_isi_surat_tugas(lembaga, p, t))
+    if t.get("sk_panitia"):
+        dokumen.append(_isi_sk_panitia(lembaga, p, t))
+    if t.get("faktur_item"):
+        dokumen.append(_isi_faktur(lembaga, p, t, dengan_st=False))
+    if t.get("honor"):
+        dokumen.append(_isi_honor(lembaga, p, t))
+    if t.get("kuitansi"):
+        dokumen.append(_satu_kuitansi(lembaga, p, t))
+
+    if not dokumen:
+        isi = (
+            f"<h2 class='mt'>PAKET SPJ</h2>"
+            f"<p class='tengah'>Transaksi {_esc(t.get('no_bukti') or '')} belum "
+            "memiliki dokumen yang siap dicetak.<br>"
+            "Tandai kuitansi, faktur/nota, surat tugas, atau daftar penerima "
+            "pada transaksi tersebut, lalu coba lagi.</p>"
+        )
+        return bungkus("Paket SPJ", isi, t.get("no_bukti") or "")
+
+    isi = "".join(
+        f'<div class="paket-halaman">{fragmen}</div>' for fragmen in dokumen
+    )
+    ket = f"{len(dokumen)} dokumen"
+    if t.get("no_bukti"):
+        ket += f" · {t['no_bukti']}"
+    return bungkus("Paket SPJ", isi, ket)
 
 
 # --------------------------------------------------------- buku aset/inven ---
@@ -1921,6 +1985,7 @@ RUTE = {
     "surat-tugas": lap_surat_tugas,
     "sk-panitia": lap_sk_panitia,
     "honor": lap_honor,
+    "paket": lap_paket,
     "aset": lap_aset,
     "checklist": lap_checklist,
     "rekap": lap_rekap,

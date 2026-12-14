@@ -126,6 +126,51 @@ def test_laporan_mutasi():
     con.close()
 
 
+def test_lap_paket_spj():
+    """Paket SPJ menggabungkan semua dokumen yang tersedia, satu per halaman."""
+    con = _db_uji()
+    tid = store.simpan_transaksi(con, {
+        "tanggal": "2026-06-10", "no_bukti": "BPU90", "uraian": "Belanja paket",
+        "dari": "Kas", "ke": "Belanja", "nilai": 200_000,
+        "no_surat_tugas": "ST-90/2026", "tgl_surat_tugas": "2026-06-10",
+        "st_keperluan": "Rapat", "st_hari": "Rabu", "st_tempat": "Sekolah",
+        "surat_tugas": 1, "kuitansi": 1,
+        "faktur_item": [{"nama": "Kertas", "qty": 2, "satuan": "Rim",
+                         "harga": 100_000}],
+    })
+    html = reports.lap_paket(con, {}, {"id": tid, "tahun": 2026})
+    assert "SURAT TUGAS" in html
+    assert "FAKTUR / NOTA" in html
+    assert "KUITANSI/" in html
+    assert html.count('class="paket-halaman"') == 3
+    # Surat tugas tidak boleh tercetak dua kali lewat faktur.
+    assert html.count("SURAT TUGAS") == 1
+    assert ".paket-halaman { page-break-after: always; }" in html
+    assert ".paket-halaman:last-child { page-break-after: auto; }" in html
+    assert html.count("<!doctype html>") == 1
+
+    # Transaksi biasa: hanya kuitansi.
+    tid2 = store.simpan_transaksi(con, {
+        "tanggal": "2026-06-11", "uraian": "Belanja biasa", "dari": "Kas",
+        "ke": "Belanja", "nilai": 25_000, "kuitansi": 1,
+    })
+    html2 = reports.lap_paket(con, {}, {"id": tid2, "tahun": 2026})
+    assert html2.count('class="paket-halaman"') == 1
+    assert "KUITANSI/" in html2
+    assert "SURAT TUGAS" not in html2
+    assert "FAKTUR / NOTA" not in html2
+
+    # Tanpa dokumen sama sekali: pesan ramah, bukan halaman kosong.
+    tid3 = store.simpan_transaksi(con, {
+        "tanggal": "2026-06-12", "uraian": "Tanpa dokumen", "dari": "Kas",
+        "ke": "Belanja", "nilai": 5_000,
+    })
+    html3 = reports.lap_paket(con, {}, {"id": tid3, "tahun": 2026})
+    assert 'class="paket-halaman"' not in html3
+    assert "belum memiliki dokumen" in html3
+    con.close()
+
+
 def test_bku_tanpa_kolom_kegiatan():
     con = _db_uji()
     html = reports.lap_bku(con, {}, {"tahun": 2026, "bulan": 5})
@@ -737,6 +782,7 @@ def test_server_lokal_http():
         assert minta("POST", "/api/validasi", {"X-BOS-API": "1", "Content-Type": "text/plain"}, b"{}")[0] == 415
         assert minta("GET", "/")[0] == 200
         assert minta("GET", "/cetak/bku?tahun=2026")[0] == 200
+        assert minta("GET", "/cetak/paket?tahun=2026")[0] == 200
         assert minta("GET", "/api/backup", {"X-BOS-API": "1"})[0] == 200
         assert minta("GET", "/api/backup/unduh?nama=../bos.db", {"X-BOS-API": "1"})[0] == 400
 
@@ -780,6 +826,7 @@ TESTS = [
     test_mutasi_internal,
     test_buku_bulanan_mutasi,
     test_laporan_mutasi,
+    test_lap_paket_spj,
     test_bku_tanpa_kolom_kegiatan,
     test_simpan_uang_dibulatkan,
     test_pagu_dan_saldo_awal_dibulatkan,

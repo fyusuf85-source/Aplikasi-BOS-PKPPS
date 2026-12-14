@@ -409,6 +409,7 @@ async function viewTransaksi() {
       <td class="n">${num(t.nilai)}</td>
       <td class="c k">
         <button class="tautan" title="Kuitansi" onclick="cetak('kuitansi',{id:${t.id}})">Kuitansi</button>
+        <button class="tautan" title="Cetak Paket SPJ" onclick="cetak('paket',{id:${t.id}})">Cetak Paket</button>
         [<button class="tautan" title="Edit" onclick="formTransaksi(${t.id})">Edit</button>]
         <button class="tautan hapus" title="Hapus" onclick="hapusTransaksi(${t.id})">Hapus</button>
       </td>
