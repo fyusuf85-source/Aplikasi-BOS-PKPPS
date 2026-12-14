@@ -1,6 +1,6 @@
 # Pembukuan BOS PKPPS
 
-**Versi 1.2.1** — lihat [CHANGELOG.md](CHANGELOG.md) untuk riwayat perubahan.
+**Versi 1.2.4** — lihat [CHANGELOG.md](CHANGELOG.md) untuk riwayat perubahan.
 
 Aplikasi web **offline** untuk pembukuan dan LPJ dana BOS PKPPS: mencatat penerimaan,
 belanja, potongan/setor pajak, menyusun laporan, mencetak lampiran SPJ, dan mengekspor
@@ -472,6 +472,27 @@ Ide dari contoh yang belum dibuat (bisa ditambahkan bila diperlukan):
   data yang sama dalam waktu bersamaan.
 - Simpan cadangan di lokasi terpisah (flashdisk/OneDrive) agar aman bila komputer
   bermasalah.
+
+### Bila folder aplikasi atau `data/` berada di folder sinkron
+
+SQLite memakai `data/bos.db` bersama file `bos.db-wal` dan `bos.db-shm`. Bila
+sinkronisasi cloud (OneDrive, Google Drive, Dropbox) aktif saat aplikasi sedang
+membuka atau menulis database, file bisa dikonflikkan atau diubah di tengah
+transaksi. Akibatnya tidak hanya cadangan yang terancam, tetapi database itu
+sendiri bisa rusak. Cara aman:
+
+- Jalankan aplikasi dari drive lokal (mis. `C:\BOS-PKPPS`), bukan langsung dari
+  folder sinkron. Kirim cadangan ke cloud/manual secara terpisah, jangan biarkan
+  sinkronisasi mengubah database yang sedang dipakai.
+- Bila folder tidak bisa dipindah, matikan sinkronisasi untuk folder tersebut
+  selama aplikasi berjalan. Jangan biarkan sinkronisasi menimpa/mengubah
+  `data/bos.db*`; setelah itu biarkan selesai sebelum aplikasi dibuka lagi.
+- Jangan menyalin `data/bos.db` saja saat aplikasi masih berjalan: tulisan
+  terakhir bisa masih berada di file `-wal`. Gunakan *Data & Cadangan → Buat
+  cadangan sekarang* atau tutup aplikasi dahulu, baru salin seluruh folder `data/`.
+- Bila muncul file konflik/cloud setelah sinkronisasi, jangan langsung memilih
+  versi itu. Buka aplikasi, cocokkan jumlah transaksi dan saldo dengan catatan,
+  dan bila ragu pulihkan dari cadangan `auto-…`/`sebelum-…` yang sudah terverifikasi.
 
 ---
 

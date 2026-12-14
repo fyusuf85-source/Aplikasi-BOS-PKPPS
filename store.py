@@ -322,6 +322,11 @@ CREATE TABLE IF NOT EXISTS riwayat_update (
 CREATE INDEX IF NOT EXISTS ix_trx_tgl ON transaksi (tanggal);
 CREATE INDEX IF NOT EXISTS ix_trx_kode ON transaksi (kode);
 CREATE INDEX IF NOT EXISTS ix_pagu_kode ON pagu (kode);
+CREATE INDEX IF NOT EXISTS ix_faktur_transaksi ON faktur_item (transaksi_id);
+CREATE INDEX IF NOT EXISTS ix_honor_transaksi ON honor_penerima (transaksi_id);
+CREATE INDEX IF NOT EXISTS ix_st_penerima_transaksi ON surat_tugas_penerima (transaksi_id);
+CREATE INDEX IF NOT EXISTS ix_lampiran_transaksi ON transaksi_lampiran (transaksi_id);
+CREATE INDEX IF NOT EXISTS ix_aset_transaksi ON aset (transaksi_id);
 """
 
 SKEMA_SAAT_INI = 3

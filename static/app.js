@@ -288,7 +288,7 @@ function viewDashboard() {
       <td class="n">${num(k.anggaran)}</td>
       <td class="n">${num(k.realisasi)}</td>
       <td class="n">${num(k.sisa)}</td>
-      <td class="c">${pct(k.persen)}</td>
+      <td class="c" style="text-align:center; vertical-align:middle">${pct(k.persen)}</td>
       <td style="width:110px"><div class="bar" style="margin:0"><span style="width:${Math.min(100, k.persen * 100)}%"></span></div></td>
     </tr>`).join("");
 
@@ -349,8 +349,8 @@ function viewDashboard() {
       <div class="badan tanpa">
         <div class="tabel-bungkus">
           <table class="tabel">
-            <thead><tr><th class="c">Kode</th><th>Komponen</th><th class="n">Anggaran</th>
-              <th class="n">Realisasi</th><th class="n">Sisa</th><th class="c">%</th><th></th></tr></thead>
+            <thead><tr><th class="c" style="text-align:center; vertical-align:middle">Kode</th><th>Komponen</th><th class="n">Anggaran</th>
+              <th class="n">Realisasi</th><th class="n">Sisa</th><th class="c" style="text-align:center; vertical-align:middle">%</th><th></th></tr></thead>
             <tbody>${komponen || `<tr><td colspan="7" class="kosong">Belum ada pagu.</td></tr>`}</tbody>
           </table>
         </div>
@@ -472,7 +472,7 @@ async function viewTransaksi() {
           <table class="tabel">
             <thead><tr><th>Tanggal</th><th>Bukti</th><th>Uraian</th><th>Rekening</th>
               <th>Tahap</th><th class="n">Penerimaan</th><th class="n">Pengeluaran</th>
-              <th class="n">Nilai</th><th class="c">Aksi</th></tr></thead>
+              <th class="n">Nilai</th><th class="c" style="text-align:center; vertical-align:middle">Aksi</th></tr></thead>
             <tbody>${baris || `<tr><td colspan="9" class="kosong"><b>Belum ada transaksi</b>
               Klik “+ Tambah” untuk mencatat penerimaan atau belanja.</td></tr>`}</tbody>
             <tfoot><tr><td colspan="5">Jumlah (${data.length} baris)</td>
@@ -528,7 +528,7 @@ async function viewRekanan() {
         <div class="tabel-bungkus">
           <table class="tabel">
             <thead><tr><th>Nama</th><th>Jenis</th><th>Alamat</th><th>Telepon</th>
-              <th>NPWP</th><th class="n">Transaksi</th><th class="c">Aksi</th></tr></thead>
+              <th>NPWP</th><th class="n">Transaksi</th><th class="c" style="text-align:center; vertical-align:middle">Aksi</th></tr></thead>
             <tbody>${baris || `<tr><td colspan="7" class="kosong"><b>Belum ada rekanan</b>
               Tambah toko/penyedia agar nama dan alamat tidak diketik berulang.</td></tr>`}</tbody>
           </table>
@@ -1052,13 +1052,13 @@ async function formTransaksi(id) {
           </div>
           <div class="tabel-bungkus area-tabel">
             <table class="tabel compact" id="tabel-faktur">
-              <thead><tr><th>Nama Barang</th><th style="width:70px">Qty</th>
-                <th style="width:80px">Satuan</th><th style="width:110px">Harga</th>
-                <th style="width:70px" class="c">Aset</th>
-                <th style="width:110px" class="n">Jumlah</th><th style="width:40px"></th></tr></thead>
+              <thead><tr><th style="text-align:center; vertical-align:middle;">Nama Barang</th><th style="width:70px; text-align:center; vertical-align:middle;">Qty</th>
+                <th style="width:80px; text-align:center; vertical-align:middle;">Satuan</th><th style="width:110px; text-align:center; vertical-align:middle;">Harga</th>
+                <th style="width:110px; text-align:center; vertical-align:middle;">Jumlah</th>
+                <th style="width:100px; text-align:right; vertical-align:middle;">Aset</th><th style="width:40px; text-align:center; vertical-align:middle;"></th></tr></thead>
               <tbody></tbody>
-              <tfoot><tr><td colspan="5" class="n">Total</td>
-                <td class="n" id="total-faktur">0</td><td></td></tr></tfoot>
+              <tfoot><tr><td colspan="4" class="n">Total</td>
+                <td class="n" id="total-faktur">0</td><td></td><td></td></tr></tfoot>
             </table>
           </div>
         </div>
@@ -1083,7 +1083,7 @@ async function formTransaksi(id) {
           <div class="tabel-bungkus area-tabel">
             <table class="tabel compact tabel-penerima" id="tabel-honor">
               <thead><tr><th>Nama</th><th>Jabatan</th><th>Vol</th><th>Satuan</th>
-                <th class="n">Harga Satuan</th><th class="n">Jumlah</th><th class="n">Potongan</th><th class="n">Jumlah Total</th><th></th></tr></thead>
+                <th class="n">Harga Satuan</th><th class="n">Potongan</th><th class="n">Jumlah Total</th><th></th></tr></thead>
               <tbody></tbody>
             </table>
           </div>
@@ -1814,9 +1814,9 @@ function tambahItemFaktur(x = {}) {
     <td><input type="number" class="fi-qty" min="0" step="1" value="${x.qty ?? 1}"></td>
     <td><input type="text" class="fi-satuan" value="${esc(x.satuan || "Pcs")}"></td>
     <td><input type="number" class="fi-harga" min="0" step="1" value="${x.harga ?? ""}"></td>
-    <td class="c"><label style="display:flex; align-items:center; justify-content:center; gap:4px">
-      <input type="checkbox" class="fi-aset" ${x.is_aset ? "checked" : ""}> Aset</label></td>
     <td class="n fi-total">0</td>
+    <td class="c" style="vertical-align:middle"><label style="display:flex; align-items:center; justify-content:flex-end; gap:4px">
+      <input type="checkbox" class="fi-aset" ${x.is_aset ? "checked" : ""}> Aset</label></td>
     <td class="c"><button type="button" class="tautan hapus" onclick="this.closest('tr').remove(); hitungFaktur()">✕</button></td>`;
   tb.appendChild(tr);
   tr.querySelectorAll("input").forEach((i) => i.addEventListener("input", hitungFaktur));

@@ -4,6 +4,17 @@ Semua perubahan signifikan pada aplikasi **BOS PKPPS** dicatat di file ini. Form
 
 ---
 
+## Unreleased
+
+### Laporan Faktur / Nota
+- Tabel faktur saat cetak memakai label **Kuantitas** (dahulu “Banyaknya”) dan
+  kolom **Jumlah** hasil hitung otomatis dipindahkan sebelum kolom **Aset**;
+  total tidak lagi diketik manual.
+- Penyelarasan header dan tata letak tabel faktur agar rapi saat dicetak atau
+  disimpan sebagai PDF.
+
+---
+
 ## [1.2.4] — 2026-12-12
 
 ### Pajak

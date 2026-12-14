@@ -1121,9 +1121,14 @@ def _isi_faktur(lembaga, p, t, dengan_st: bool = True) -> str:
     no_st = (t.get("no_surat_tugas") or "").strip()
     total = sum(float(i["qty"]) * float(i["harga"]) for i in item)
     baris = "".join(
-        f"<tr><td class='c'>{n}</td><td class='c'>{i['qty']:g}</td><td class='c'>{i['satuan']}</td>"
-        f"<td>{_esc(i['nama'])}</td><td class='n'>{rp(i['harga'])}</td>"
-        f"<td class='n'>{rp(float(i['qty']) * float(i['harga']))}</td></tr>"
+        f"<tr>"
+        f"  <td class='c' style='text-align:center'>{n}</td>"
+        f"  <td class='c' style='text-align:left'>{_esc(i['nama'])}</td>"
+        f"  <td class='c' style='text-align:center'>{i['qty']:g}</td>"
+        f"  <td class='c' style='text-align:center'>{i['satuan']}</td>"
+        f"  <td class='n' style='text-align:right'>{rp(i['harga'])}</td>"
+        f"  <td class='n' style='text-align:right'>{rp(float(i['qty']) * float(i['harga']))}</td>"
+        f"</tr>"
         for n, i in enumerate(item, 1)
     )
     penyedia = t.get("penyedia") or "..........................................."
@@ -1197,12 +1202,17 @@ def _isi_faktur(lembaga, p, t, dengan_st: bool = True) -> str:
     isi = f"""{cetak_st()}{toko_kop}
       {nomor_faktur}
       <h2 class="mt">FAKTUR / NOTA</h2>
-      <table class="kecil mt">
-        <thead><tr><th style="width:10mm">No.</th><th style="width:16mm">Banyaknya</th>
-        <th style="width:16mm">Satuan</th><th>Nama Barang</th>
-        <th style="width:26mm">Harga Satuan</th><th style="width:28mm">Jumlah (Rp)</th></tr></thead>
+      <table class="kecil mt" style="table-layout:fixed;">
+        <thead><tr>
+          <th style="width:6mm; text-align:center; vertical-align:middle;">No.</th>
+          <th style="width:34mm; text-align:center; vertical-align:middle;">Nama Barang</th>
+          <th style="width:10mm; text-align:center; vertical-align:middle;">Kuantitas</th>
+          <th style="width:10mm; text-align:center; vertical-align:middle;">Satuan</th>
+          <th style="width:14mm; text-align:center; vertical-align:middle;">Harga Satuan<br>(Rp)</th>
+          <th style="width:14mm; text-align:center; vertical-align:middle;">Jumlah<br>(Rp)</th>
+        </tr></thead>
         <tbody>{baris}
-          <tr class="b"><td colspan="5" class="c">Jumlah</td><td class="n">{rp(total)}</td></tr>
+          <tr class="b"><td colspan="5" style="text-align:right; padding-right:8px;">Total</td><td class="n">{rp(total)}</td></tr>
         </tbody>
       </table>
       <div class="mt small">Terbilang: <i>{store.terbilang(total)}</i></div>
