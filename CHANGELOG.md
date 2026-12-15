@@ -4,7 +4,7 @@ Semua perubahan signifikan pada aplikasi **BOS PKPPS** dicatat di file ini. Form
 
 ---
 
-## Unreleased
+## [1.2.5] — 2026-12-14
 
 ### Laporan Faktur / Nota
 - Tabel faktur saat cetak memakai label **Kuantitas** (dahulu “Banyaknya”) dan
@@ -12,6 +12,11 @@ Semua perubahan signifikan pada aplikasi **BOS PKPPS** dicatat di file ini. Form
   total tidak lagi diketik manual.
 - Penyelarasan header dan tata letak tabel faktur agar rapi saat dicetak atau
   disimpan sebagai PDF.
+
+### Lainnya
+- Indeks database pada tabel anak (`faktur_item`, `honor_penerima`,
+  `surat_tugas_penerima`, `transaksi_lampiran`, `aset`) untuk mempercepat
+  pencarian detail per transaksi.
 
 ---
 
