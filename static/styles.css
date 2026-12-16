@@ -195,7 +195,7 @@ table.tabel.compact td.fi-total {
 table.tabel.tabel-penerima { table-layout: fixed; width: 100%; min-width: 0; }
 table.tabel.tabel-penerima th {
   white-space: normal; vertical-align: middle; line-height: 1.3;
-  text-align: center; letter-spacing: .02em;
+  text-align: center; letter-spacing: .02em; font-size: 11.5px;
 }
 table.tabel.tabel-penerima th:nth-child(1) { width: 16%; }
 table.tabel.tabel-penerima th:nth-child(2) { width: 12%; }
