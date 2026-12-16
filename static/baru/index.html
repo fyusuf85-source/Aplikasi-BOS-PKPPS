@@ -6,7 +6,7 @@
 <title>Pembukuan BOS PKPPS</title>
 <script src="/tampilan.js"></script>
 <link rel="stylesheet" href="styles.css">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2314442f'/><text x='16' y='22' font-size='14' font-family='Arial' font-weight='bold' fill='%23d9a800' text-anchor='middle'>BOS</text></svg>">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2312352D'/><text x='16' y='22' font-size='14' font-family='Arial' font-weight='bold' fill='%23C6A46A' text-anchor='middle'>BOS</text></svg>">
 </head>
 <body>
 <div id="app">
@@ -17,26 +17,64 @@
         <div class="nama" id="merek-nama">Pembukuan BOS</div>
         <div class="ket" id="merek-ket">PKPPS · Tahun 2026</div>
       </div>
-      <button type="button" class="ciut" id="btn-ciut" title="Ciutkan menu samping" aria-label="Ciutkan menu samping">‹</button>
+      <button type="button" class="ciut" id="btn-ciut" title="Ciutkan menu samping" aria-label="Ciutkan menu samping">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
+      </button>
     </div>
     <nav class="nav" id="nav">
       <div class="grup">Ringkasan</div>
-      <button data-view="dashboard" class="aktif" title="Dashboard"><span class="ikon">▦</span><span class="nav-teks">Dashboard</span></button>
+      <button data-view="dashboard" class="aktif" title="Dashboard">
+        <span class="ikon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span>
+        <span class="nav-teks">Dashboard</span>
+      </button>
       <div class="grup">Keuangan</div>
-      <button data-view="transaksi" title="Transaksi"><span class="ikon">≡</span><span class="nav-teks">Transaksi</span></button>
-      <button data-view="anggaran" title="Anggaran &amp; Realisasi"><span class="ikon">▤</span><span class="nav-teks">Anggaran &amp; Realisasi</span></button>
-      <button data-view="pajak" title="Pajak &amp; SSPD"><span class="ikon">▣</span><span class="nav-teks">Pajak &amp; SSPD</span></button>
+      <button data-view="transaksi" title="Transaksi">
+        <span class="ikon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h15M15 3l4 4-4 4M20 17H5M9 13l-4 4 4 4"/></svg></span>
+        <span class="nav-teks">Transaksi</span>
+      </button>
+      <button data-view="anggaran" title="Anggaran &amp; Realisasi">
+        <span class="ikon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M2 20h20"/></svg></span>
+        <span class="nav-teks">Anggaran &amp; Realisasi</span>
+      </button>
+      <button data-view="pajak" title="Pajak &amp; SSPD">
+        <span class="ikon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3z"/><path d="M9 8h6M9 12h6"/></svg></span>
+        <span class="nav-teks">Pajak &amp; SSPD</span>
+      </button>
       <div class="grup">Referensi</div>
-      <button data-view="rekening" title="Kode Rekening"><span class="ikon">⌗</span><span class="nav-teks">Kode Rekening</span></button>
-      <button data-view="rekanan" title="Rekanan &amp; Toko"><span class="ikon">⌂</span><span class="nav-teks">Rekanan &amp; Toko</span></button>
-      <button data-view="aset" title="Aset &amp; Inventaris"><span class="ikon">▣</span><span class="nav-teks">Aset &amp; Inventaris</span></button>
-      <button data-view="tahap" title="Tahap &amp; Sumber Dana"><span class="ikon">⇶</span><span class="nav-teks">Tahap &amp; Sumber Dana</span></button>
+      <button data-view="rekening" title="Kode Rekening">
+        <span class="ikon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 7 20M17 4l-2 16M4 9h16M3 15h16"/></svg></span>
+        <span class="nav-teks">Kode Rekening</span>
+      </button>
+      <button data-view="rekanan" title="Rekanan &amp; Toko">
+        <span class="ikon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v10h16V10M3 10l2-6h14l2 6a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"/><path d="M9 20v-5h6v5"/></svg></span>
+        <span class="nav-teks">Rekanan &amp; Toko</span>
+      </button>
+      <button data-view="aset" title="Aset &amp; Inventaris">
+        <span class="ikon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 7.5v9L12 21l9-4.5v-9L12 3z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/></svg></span>
+        <span class="nav-teks">Aset &amp; Inventaris</span>
+      </button>
+      <button data-view="tahap" title="Tahap &amp; Sumber Dana">
+        <span class="ikon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5z"/><path d="m3 13 9 5 9-5"/></svg></span>
+        <span class="nav-teks">Tahap &amp; Sumber Dana</span>
+      </button>
       <div class="grup">Laporan</div>
-      <button data-view="laporan" title="Laporan &amp; Cetak"><span class="ikon">⎙</span><span class="nav-teks">Laporan &amp; Cetak</span></button>
+      <button data-view="laporan" title="Laporan &amp; Cetak">
+        <span class="ikon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a1 1 0 0 1-1 1h-2"/><rect x="6" y="14" width="12" height="7" rx="1"/></svg></span>
+        <span class="nav-teks">Laporan &amp; Cetak</span>
+      </button>
       <div class="grup">Data &amp; Pengaturan</div>
-      <button data-view="lembaga" title="Identitas Lembaga"><span class="ikon">⌂</span><span class="nav-teks">Identitas Lembaga</span></button>
-      <button data-view="data" title="Data &amp; Cadangan"><span class="ikon">⛁</span><span class="nav-teks">Data &amp; Cadangan</span></button>
-      <button data-view="pembaruan" title="Pembaruan Aplikasi"><span class="ikon">↻</span><span class="nav-teks">Pembaruan Aplikasi</span></button>
+      <button data-view="lembaga" title="Identitas Lembaga">
+        <span class="ikon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V5l8-3 8 3v16M2 21h20M8 9h2M14 9h2M8 13h2M14 13h2M8 17h2M14 17h2"/></svg></span>
+        <span class="nav-teks">Identitas Lembaga</span>
+      </button>
+      <button data-view="data" title="Data &amp; Cadangan">
+        <span class="ikon"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12v7c0 1.7 3.6 3 8 3s8-1.3 8-3v-7"/></svg></span>
+        <span class="nav-teks">Data &amp; Cadangan</span>
+      </button>
+      <button data-view="pembaruan" title="Pembaruan Aplikasi">
+        <span class="ikon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg></span>
+        <span class="nav-teks">Pembaruan Aplikasi</span>
+      </button>
     </nav>
     <div class="kaki">Data tersimpan lokal di komputer ini.<br>Tanpa internet, tanpa server luar.</div>
   </aside>
@@ -45,7 +83,9 @@
   <main>
     <header class="topbar">
       <div class="topbar-kiri">
-        <button type="button" class="menu-mobile" id="btn-menu" title="Buka menu" aria-label="Buka menu">☰</button>
+        <button type="button" class="menu-mobile" id="btn-menu" title="Buka menu" aria-label="Buka menu">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
         <div class="topbar-judul">
           <h1 id="judul">Dashboard</h1>
           <div class="sub" id="subjudul">Ringkasan keuangan BOS</div>
@@ -56,7 +96,7 @@
           <span>Tahun</span>
           <select id="pilih-tahun" title="Tahun anggaran"></select>
         </label>
-        <select id="pilih-masa" title="Periode grafik arus kas" aria-label="Periode grafik arus kas">
+        <select id="pilih-masa" title="Periode grafik saldo" aria-label="Periode grafik saldo">
           <option value="3">3 Bulan</option>
           <option value="6" selected>6 Bulan</option>
           <option value="12">12 Bulan</option>

@@ -188,13 +188,26 @@ async function render() {
 }
 
 /* ------------------------------------------------------------- dashboard -- */
+function ikon(nama) {
+  const isi = {
+    peringatan: `<path d="M12 3 2.8 19a1.4 1.4 0 0 0 1.2 2h16a1.4 1.4 0 0 0 1.2-2L12 3z"/><path d="M12 9v5M12 17.5h.01"/>`,
+    centang: `<path d="m4.5 12.5 5 5L19.5 6.5"/>`,
+    terima: `<path d="M12 4v14M6 12l6 6 6-6"/>`,
+    belanja: `<path d="M4 7h16l-1.5 12h-13L4 7z"/><path d="M8 7V5a4 4 0 0 1 8 0v2"/>`,
+    mutasi: `<path d="M4 8h16M16 4l4 4-4 4M20 16H4M8 12l-4 4 4 4"/>`,
+    pajak: `<path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3z"/><path d="M9 8h6M9 12h6"/>`,
+    segarkan: `<path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/>`,
+  }[nama] || "";
+  return `<svg viewBox="0 0 24 24" aria-hidden="true">${isi}</svg>`;
+}
+
 function svgDoughnut(percent, color = "var(--hijau3)") {
   const r = 18;
   const c = 2 * Math.PI * r;
   const offset = c - (Math.min(100, Math.max(0, percent)) / 100) * c;
   return `
-    <svg width="44" height="44" viewBox="0 0 44 44" style="transform:rotate(-90deg)">
-      <circle cx="22" cy="22" r="${r}" fill="none" stroke="#e8ede9" stroke-width="5" />
+    <svg width="46" height="46" viewBox="0 0 44 44" style="transform:rotate(-90deg);flex:none">
+      <circle cx="22" cy="22" r="${r}" fill="none" stroke="var(--garis)" stroke-width="5" />
       <circle cx="22" cy="22" r="${r}" fill="none" stroke="${color}" stroke-width="5" 
               stroke-dasharray="${c}" stroke-dashoffset="${offset}" stroke-linecap="round" />
       <text x="22" y="22" font-size="10" font-weight="700" fill="var(--teks)" 
@@ -204,6 +217,16 @@ function svgDoughnut(percent, color = "var(--hijau3)") {
     </svg>`;
 }
 
+function rpRingkas(n) {
+  const v = Number(n) || 0;
+  const a = Math.abs(v);
+  const fmt = (x, d) => x.toLocaleString("id-ID", { maximumFractionDigits: d });
+  if (a >= 1e9) return `Rp ${fmt(v / 1e9, 1)} M`;
+  if (a >= 1e6) return `Rp ${fmt(v / 1e6, 1)} jt`;
+  if (a >= 1e3) return `Rp ${fmt(v / 1e3, 0)} rb`;
+  return rp(v);
+}
+
 function mutasiInternal(t) {
   const dari = String(t?.dari || "").trim();
   const ke = String(t?.ke || "").trim();
@@ -211,55 +234,149 @@ function mutasiInternal(t) {
     (ke === "Kas" || ke === "Bank") && dari !== ke;
 }
 
-function grafikAliran(S, masa = S.masaGrafik) {
-  const trxDates = S.trx.map((t) => new Date(t.tanggal)).filter((d) => !isNaN(d.getTime()));
-  const terbaru = trxDates.length ? new Date(Math.max(...trxDates.map((d) => d.getTime()))) : new Date();
-  const d = new Date(terbaru.getFullYear(), terbaru.getMonth() - (masa - 1), 1);
-  const labels = [];
+function grafikPaguRealisasi(data) {
+  const daftar = (data || [])
+    .filter((k) => (Number(k.anggaran) || 0) > 0 || (Number(k.realisasi) || 0) > 0)
+    .sort((a, b) => (Number(b.anggaran) || 0) - (Number(a.anggaran) || 0))
+    .slice(0, 8);
+  if (!daftar.length) return `<div class="chart-kosong">Belum ada pagu atau realisasi.</div>`;
+  const max = Math.max(1, ...daftar.map((k) => Math.max(Number(k.anggaran) || 0, Number(k.realisasi) || 0)));
+  const baris = daftar.map((k) => {
+    const pagu = Number(k.anggaran) || 0;
+    const real = Number(k.realisasi) || 0;
+    const wPagu = Math.max(0, Math.min(100, (pagu / max) * 100));
+    const wReal = Math.max(0, Math.min(100, (real / max) * 100));
+    const lewat = pagu > 0 && real > pagu;
+    return `
+      <div class="graf-hbar-baris">
+        <div class="graf-hbar-label">
+          <b>${esc(k.kode || "")}</b>
+          <span title="${esc(k.nama || "")}">${esc(k.nama || "-")}</span>
+        </div>
+        <div class="graf-hbar-batang">
+          <div class="graf-hbar-track" title="Pagu ${rp(pagu)}">
+            <div class="graf-hbar-fill pagu" style="width:${wPagu}%"></div>
+          </div>
+          <div class="graf-hbar-track" title="Realisasi ${rp(real)}">
+            <div class="graf-hbar-fill ${lewat ? "lewat" : "realisasi"}" style="width:${wReal}%"></div>
+          </div>
+          <div class="graf-hbar-nilai">
+            <span class="v-pagu">Pagu ${rp(pagu)}</span>
+            <span class="v-realisasi">Realisasi ${rp(real)} (${pct(k.persen)})</span>
+          </div>
+        </div>
+      </div>`;
+  }).join("");
+  return `<div class="graf-hbar" role="img" aria-label="Perbandingan pagu dan realisasi per komponen">${baris}</div>
+    <div class="chart-legend">
+      <span><span class="titik" style="background:#8FB0C0"></span>Pagu</span>
+      <span><span class="titik" style="background:var(--hijau2)"></span>Realisasi</span>
+    </div>`;
+}
+
+function grafikTahapBertumpuk(tahap) {
+  const daftar = (tahap || []).filter((t) => (Number(t.realisasi) || 0) > 0);
+  if (!daftar.length) return "";
+  const totalPagu = daftar.reduce((a, t) => a + (Number(t.anggaran) || 0), 0);
+  const totalReal = daftar.reduce((a, t) => a + (Number(t.realisasi) || 0), 0);
+  const acuan = Math.max(totalPagu, totalReal, 1);
+  const warna = ["#176B56", "#4C7F99", "#C6A46A", "#7FB5A3", "#8FB0C0", "#D8BE91"];
+  const segs = daftar.map((t, i) => {
+    const w = Math.max(0, Math.min(100, ((Number(t.realisasi) || 0) / acuan) * 100));
+    const w2 = warna[i % warna.length];
+    return `<div class="graf-stack-seg" style="width:${w}%;background:${w2}" title="${esc(t.nama)}: ${rp(t.realisasi)} (${pct(t.persen)})"></div>`;
+  }).join("");
+  const legenda = daftar.map((t, i) => {
+    const w2 = warna[i % warna.length];
+    return `<span><i style="background:${w2}"></i>${esc(t.nama)} <b>${rp(t.realisasi)}</b></span>`;
+  }).join("");
+  return `<div class="graf-stack" role="img" aria-label="Realisasi per tahap">${segs}</div>
+    <div class="graf-stack-legenda">${legenda}</div>`;
+}
+
+function grafikSaldo(S, masa = S.masaGrafik) {
+  const trx = [...S.trx]
+    .filter((t) => t.tanggal && !isNaN(new Date(t.tanggal).getTime()))
+    .sort((a, b) => String(a.tanggal).localeCompare(String(b.tanggal)));
+  let anchor;
+  if (trx.length) {
+    anchor = new Date(Math.max(...trx.map((t) => new Date(t.tanggal).getTime())));
+  } else if (S.tahun && Number(S.tahun) !== new Date().getFullYear()) {
+    anchor = new Date(Number(S.tahun), 11, 0);
+  } else {
+    anchor = new Date();
+  }
+  const r = S.ringkasan || {};
+  const awalKas = Number(r.saldo_awal_kas) || 0;
+  const awalBank = Number(r.saldo_awal_bank) || 0;
+  const pendek = ["", "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
   const data = [];
   for (let i = masa - 1; i >= 0; i--) {
-    const cur = new Date(d.getFullYear(), d.getMonth() + i, 1);
+    const cur = new Date(anchor.getFullYear(), anchor.getMonth() - i, 1);
     const y = cur.getFullYear();
     const m = cur.getMonth();
-    const awal = new Date(y, m, 1).toISOString().slice(0, 10);
-    const akhir = new Date(y, m + 1, 0).toISOString().slice(0, 10);
-    const trx = S.trx.filter((t) => t.tanggal >= awal && t.tanggal <= akhir && !mutasiInternal(t));
-    const masuk = trx.reduce((a, t) => a + (t.masuk_kas + t.masuk_bank || 0), 0);
-    const keluar = trx.reduce((a, t) => a + (t.keluar_kas + t.keluar_bank || 0), 0);
-    // Hanya tampilkan label bulan jika ada data (masuk atau keluar > 0), else "-"
-    labels.push((masuk > 0 || keluar > 0) ? BULAN[m + 1] : "-");
-    data.push({ masuk, keluar });
+    const akhirHari = new Date(y, m + 1, 0).getDate();
+    const akhir = `${y}-${String(m + 1).padStart(2, "0")}-${String(akhirHari).padStart(2, "0")}`;
+    let kas = awalKas, bank = awalBank;
+    for (const t of trx) {
+      if (String(t.tanggal) > akhir) break;
+      kas += (Number(t.masuk_kas) || 0) - (Number(t.keluar_kas) || 0);
+      bank += (Number(t.masuk_bank) || 0) - (Number(t.keluar_bank) || 0);
+    }
+    data.push({ label: pendek[m + 1], kas, bank, akhir });
   }
-  const max = Math.max(1, ...data.map((d) => Math.max(d.masuk, d.keluar)));
-  const lebar = 420;
-  const tinggi = 170;
-  const step = lebar / data.length;
-  const bw = step * 0.3;
-  const sumbuY = tinggi - 20;
-
-  const bars = data.map((d, i) => {
-    const x = i * step + step / 2;
-    const m = (d.masuk / max) * (tinggi - 30);
-    const k = (d.keluar / max) * (tinggi - 30);
-    return `
-      <rect x="${x - bw - 2}" y="${sumbuY - m}" width="${bw}" height="${m}" fill="var(--hijau3)" rx="3">
-        <title>Masuk ${rp(d.masuk)}</title></rect>
-      <rect x="${x + 2}" y="${sumbuY - k}" width="${bw}" height="${k}" fill="var(--emas)" rx="3">
-        <title>Keluar ${rp(d.keluar)}</title></rect>
-      <text x="${x}" y="${tinggi - 4}" text-anchor="middle" font-size="11" fill="var(--redup)">${labels[i]}</text>`;
-  }).join("");
-
-  return `<svg viewBox="0 0 ${lebar} ${tinggi}" style="width:100%; height:auto">${bars}</svg>
-    <div class="info-kecil" style="display:flex;gap:16px;justify-content:center;margin-top:6px">
-      <span><span style="display:inline-block;width:10px;height:10px;background:var(--hijau3);border-radius:2px"></span> Dana Masuk</span>
-      <span><span style="display:inline-block;width:10px;height:10px;background:var(--emas);border-radius:2px"></span> Dana Keluar</span>
+  if (!trx.length && !awalKas && !awalBank) {
+    return `<div class="chart-kosong">Belum ada saldo atau transaksi untuk ditampilkan.</div>`;
+  }
+  const semua = data.flatMap((d) => [d.kas, d.bank]);
+  const minV = Math.min(...semua);
+  const maxV = Math.max(...semua);
+  const pad = Math.max(1, (maxV - minV) * 0.15 || maxV * 0.1);
+  const lo = minV - pad;
+  const hi = maxV + pad;
+  const W = 640, H = 214, kiri = 68, kanan = 14, atas = 20, bawah = 172;
+  const plotW = W - kiri - kanan;
+  const plotH = bawah - atas;
+  const xAt = (i) => data.length === 1 ? kiri + plotW / 2 : kiri + (i / (data.length - 1)) * plotW;
+  const yAt = (v) => atas + ((hi - v) / (hi - lo || 1)) * plotH;
+  const garisY = [hi, (hi + lo) / 2, lo].map((v) => `
+    <line x1="${kiri}" y1="${yAt(v)}" x2="${W - kanan}" y2="${yAt(v)}" stroke="#E2E9E4" stroke-width="1"/>
+    <text x="${kiri - 8}" y="${yAt(v) + 3.5}" text-anchor="end" font-size="10" fill="var(--redup)">${rpRingkas(v)}</text>`).join("");
+  const labelX = data.map((d, i) => `
+    <text x="${xAt(i)}" y="${bawah + 20}" text-anchor="middle" font-size="10.5" fill="var(--redup)">${d.label}</text>`).join("");
+  const seri = (kunci, warna, offsetLabel) => {
+    const titik = data.map((d, i) => `${xAt(i)},${yAt(d[kunci])}`).join(" ");
+    const dots = data.map((d, i) => `
+      <circle cx="${xAt(i)}" cy="${yAt(d[kunci])}" r="3" fill="#FBFCFA" stroke="${warna}" stroke-width="1.8">
+        <title>${d.label} ${d.akhir}: ${rp(d[kunci])}</title>
+      </circle>`).join("");
+    const akhirIdx = data.length - 1;
+    const lx = xAt(akhirIdx);
+    const ly = yAt(data[akhirIdx][kunci]) + offsetLabel;
+    const labelAkhir = `<text x="${Math.min(W - 4, lx)}" y="${ly}" text-anchor="end" font-size="10.5" font-weight="650" fill="${warna}">${rpRingkas(data[akhirIdx][kunci])}</text>`;
+    return `<polyline points="${titik}" fill="none" stroke="${warna}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>${dots}${labelAkhir}`;
+  };
+  const akhir = data[data.length - 1];
+  const kasWarna = "#176B56", bankWarna = "#4C7F99";
+  const dekat = Math.abs(yAt(akhir.kas) - yAt(akhir.bank)) < 14;
+  const html = `
+    <div class="chart-wrap">
+      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Tren saldo kas dan bank">
+        ${garisY}${labelX}
+        ${seri("bank", bankWarna, dekat ? 13 : -6)}
+        ${seri("kas", kasWarna, -6)}
+      </svg>
+      <div class="chart-nilai">
+        <span><i style="background:${kasWarna}"></i>Saldo Kas <b>${rp(akhir.kas)}</b></span>
+        <span><i style="background:${bankWarna}"></i>Saldo Bank <b>${rp(akhir.bank)}</b></span>
+      </div>
     </div>`;
+  return html;
 }
 
 function viewDashboard() {
   const r = S.ringkasan;
   const realisasiPersen = r.total_pagu ? (r.total_realisasi / r.total_pagu) * 100 : 0;
-  const sisaPersen = r.total_pagu ? Math.max(0, r.sisa_pagu / r.total_pagu) * 100 : 0;
   const tanpaKuitansi = S.trx.filter((t) => t.ke === "Belanja" && !t.kuitansi);
   const tanpaFaktur = S.trx.filter((t) => t.ke === "Belanja" && !t.honor && !t.faktur);
   const tanpaFoto = S.trx.filter((t) => t.ke === "Belanja" && !t.foto);
@@ -267,12 +384,14 @@ function viewDashboard() {
   const sisaTahap = S.rekapTahap.filter((t) => t.sisa > 0.5);
 
   const kartu = [
-    ["Saldo Kas", rp(r.saldo_kas), "Saldo tunai di kas", ""],
-    ["Saldo Bank", rp(r.saldo_bank), "Saldo rekening bank", ""],
-    ["Realisasi dibanding Pagu", rp(r.total_realisasi),
-      `${pct(realisasiPersen / 100)} dari pagu ${rp(r.total_pagu)}`, realisasiPersen > 100 ? "merah" : "hijau", realisasiPersen],
-    ["Pajak Terutang", rp(terutang),
-      terutang > 0 ? "Belum disetor" : "Semua sudah disetor", terutang > 0 ? "merah" : ""],
+    { label: "Saldo Kas", nilai: rp(r.saldo_kas), sub: "Saldo tunai di kas", besar: true },
+    { label: "Saldo Bank", nilai: rp(r.saldo_bank), sub: "Saldo rekening bank", besar: true },
+    { label: "Realisasi dibanding Pagu", nilai: rp(r.total_realisasi),
+      sub: `${pct(realisasiPersen / 100)} dari pagu ${rp(r.total_pagu)} · sisa ${rp(r.sisa_pagu)}`,
+      tone: realisasiPersen > 100 ? "merah" : "hijau", doughnut: realisasiPersen },
+    { label: "Pajak Terutang", nilai: rp(terutang),
+      sub: terutang > 0 ? "Belum disetor" : "Semua sudah disetor",
+      tone: terutang > 0 ? "merah" : "" },
   ];
 
   const tahapBar = S.rekapTahap.map((t) => {
@@ -339,31 +458,31 @@ function viewDashboard() {
     aksi: "gantiView('pajak')", label: "Buka pajak",
   });
   if (sisaTahap.length) tindak.push({
-    teks: `Sisa anggaran belum terserap: ${sisaTahap.map((t) => `${t.nama} ${rp(t.sisa)}`).join(", ")}.`,
+    teks: `Sisa anggaran belum terserap: ${sisaTahap.map((t) => `${esc(t.nama)} ${rp(t.sisa)}`).join(", ")}.`,
     aksi: "gantiView('anggaran')", label: "Lihat anggaran",
   });
 
   const perhatian = tindak.length
     ? tindak.map((x) => `
         <div class="tindak-item">
-          <span class="tindak-ikon ${x.tone || ""}">!</span>
+          <span class="tindak-ikon ${x.tone || ""}">${ikon("peringatan")}</span>
           <div class="tindak-teks">${x.teks}</div>
           <button type="button" class="tbl putih kecil" onclick="${x.aksi}">${x.label}</button>
         </div>`).join("")
-    : `<div class="tindak-kosong"><span class="tindak-ikon hijau">✓</span>
+    : `<div class="tindak-kosong"><span class="tindak-ikon hijau">${ikon("centang")}</span>
         Tidak ada administrasi yang perlu ditindaklanjuti.</div>`;
 
   el("isi").innerHTML = `
     <div class="grid k4">
-      ${kartu.map(([l, v, s, k, p]) => `
-        <div class="stat ${k || ""}">
-          <div style="display:flex; justify-content:space-between; align-items:start">
-             <div>
-               <div class="label">${l}</div>
-               <div class="nilai" style="font-size:20px">${v}</div>
-               <div class="sub" style="font-size:11.5px">${s}</div>
+      ${kartu.map((k) => `
+        <div class="stat ${k.tone || ""}">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px">
+             <div style="min-width:0">
+               <div class="label">${k.label}</div>
+               <div class="nilai ${k.besar ? "nilai-besar" : ""}">${k.nilai}</div>
+               <div class="sub">${k.sub}</div>
              </div>
-             ${p !== undefined ? svgDoughnut(p, k === 'hijau' ? 'var(--hijau3)' : k === 'merah' ? 'var(--merah)' : 'var(--emas)') : ''}
+             ${k.doughnut !== undefined ? svgDoughnut(k.doughnut, k.tone === "hijau" ? "var(--hijau2)" : k.tone === "merah" ? "var(--merah)" : "var(--emas)") : ""}
           </div>
         </div>`).join("")}
     </div>
@@ -381,12 +500,24 @@ function viewDashboard() {
         <div class="kepala"><h2>Realisasi per Tahap</h2>
           <div class="kanan"><button class="tautan" onclick="gantiView('anggaran')">Lihat rincian →</button></div>
         </div>
-        <div class="badan">${tahapBar}</div>
+        <div class="badan">
+          ${grafikTahapBertumpuk(S.rekapTahap)}
+          ${tahapBar}
+        </div>
       </div>
       <div class="kartu">
-        <div class="kepala"><h2>Grafik Arus Kas ${S.masaGrafik} Bulan Terakhir</h2></div>
-        <div class="badan" style="text-align:center">${grafikAliran(S, S.masaGrafik)}</div>
+        <div class="kepala"><h2>Tren Saldo Kas &amp; Bank ${S.masaGrafik} Bulan</h2></div>
+        <div class="badan">${grafikSaldo(S, S.masaGrafik)}</div>
       </div>
+    </div>
+
+    <div class="kartu" style="margin-top:18px">
+      <div class="kepala">
+        <h2>Pagu vs Realisasi per Komponen</h2>
+        <span class="ket">Komponen dengan pagu terbesar</span>
+        <div class="kanan"><button class="tautan" onclick="gantiView('anggaran')">Buka anggaran →</button></div>
+      </div>
+      <div class="badan">${grafikPaguRealisasi(S.rekapKategori)}</div>
     </div>
 
     <div class="kartu" style="margin-top:18px">
@@ -817,10 +948,10 @@ const TARIF_HONOR = {
 
 /* ------------------------------------------------------ form transaksi --- */
 const JENIS_TRX = {
-  terima: { label: "Terima Dana", ikon: "↓", ket: "Dana masuk dari pemerintah" },
-  belanja: { label: "Belanja", ikon: "▤", ket: "Pembelian barang atau jasa" },
-  mutasi: { label: "Mutasi Kas/Bank", ikon: "⇄", ket: "Pindah dana kas ↔ bank" },
-  pajak: { label: "Setor Pajak", ikon: "▣", ket: "Setor pajak ke kas negara" },
+  terima: { label: "Terima Dana", ikon: ikon("terima"), ket: "Dana masuk dari pemerintah" },
+  belanja: { label: "Belanja", ikon: ikon("belanja"), ket: "Pembelian barang atau jasa" },
+  mutasi: { label: "Mutasi Kas/Bank", ikon: ikon("mutasi"), ket: "Pindah dana kas ↔ bank" },
+  pajak: { label: "Setor Pajak", ikon: ikon("pajak"), ket: "Setor pajak ke kas negara" },
 };
 
 let formJenis = "belanja";
@@ -907,7 +1038,7 @@ async function formTransaksi(id) {
             <input type="date" id="t-tanggal" value="${esc(t.tanggal)}"></label>
           <label class="lapangan"><span id="t-no-label">Nomor Bukti</span>
             <div class="dua"><input type="text" id="t-no" value="${esc(t.no_bukti || "")}" placeholder="otomatis">
-            <button type="button" id="t-no-refresh" class="tbl putih kecil" style="flex:0 0 auto" onclick="nomorOtomatis()">↻</button></div>
+            <button type="button" id="t-no-refresh" class="tbl putih kecil" style="flex:0 0 auto" onclick="nomorOtomatis()">${ikon("segarkan")}</button></div>
             <div class="bantu" id="t-no-bantu">Otomatis: BPU / BBU / BKM.</div></label>
 
           <label class="lapangan penuh"><span>Uraian <i class="wajib">*</i></span>
