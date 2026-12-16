@@ -79,6 +79,41 @@ def _db_uji():
     return con
 
 
+def test_validasi_dari_ke():
+    con = _db_uji()
+    try:
+        dasar = {"nilai": 1000, "tanggal": "2026-05-06", "dari": "Bank", "ke": "Kas"}
+        assert not [m for m in store.cek_validasi(con, dasar) if m["level"] == "error"]
+        salah_ke = dict(dasar, ke="Entah")
+        assert any("Tujuan dana" in m["pesan"]
+                   for m in store.cek_validasi(con, salah_ke))
+        salah_dari = dict(dasar, dari="Entah")
+        assert any("Asal dana" in m["pesan"]
+                   for m in store.cek_validasi(con, salah_dari))
+        salah_kombinasi = dict(dasar, dari="Pemerintah", ke="Belanja")
+        assert any("pemerintah" in m["pesan"].lower()
+                   for m in store.cek_validasi(con, salah_kombinasi))
+    finally:
+        con.close()
+
+
+def test_ekspor_teks_formula_aman():
+    import excel_export
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    ws = wb.active
+    excel_export.isi_baris(ws, 1, ["=1+1", "+1+1", "biasa"])
+    assert ws.cell(1, 1).data_type == "s"
+    assert ws.cell(1, 1).value == "=1+1"
+    assert ws.cell(1, 2).data_type == "s"
+    assert ws.cell(1, 3).data_type == "s"
+
+    excel_export.ttd_excel(ws, 2, 8, {"kepala": "=1+1", "bendahara": "=2+2"})
+    assert ws.cell(7, 2).data_type == "s"
+    assert ws.cell(7, 2).value == "=1+1"
+
+
 def test_buku_bulanan_mutasi():
     con = _db_uji()
 
@@ -824,6 +859,8 @@ TESTS = [
     test_rupiah,
     test_aliran,
     test_mutasi_internal,
+    test_validasi_dari_ke,
+    test_ekspor_teks_formula_aman,
     test_buku_bulanan_mutasi,
     test_laporan_mutasi,
     test_lap_paket_spj,

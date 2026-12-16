@@ -26,6 +26,11 @@ BATAS_BACKUP = {"bos": 40, "auto": 40, "sebelum-pulih": 10,
                 "sebelum-buka-kunci": 10, "pindah": 10, "sebelum-update": 30}
 JEDA_BACKUP_OTOMATIS = 120  # detik; hindari puluhan salinan saat menyimpan beruntun
 
+# Nilai asal/tujuan dana yang dikenal aplikasi. Kombinasi yang sah tetap
+# diperiksa di cek_validasi (Pemerintah hanya ke Bank/Kas, asal != tujuan).
+DARI_SAH = {"Pemerintah", "Kas", "Bank"}
+KE_SAH = {"Belanja", "Pajak", "Kas", "Bank"}
+
 
 # ---------------------------------------------------------------- koneksi ---
 def koneksi() -> sqlite3.Connection:
@@ -2166,6 +2171,13 @@ def cek_validasi(con, d: dict, tid: int | None = None) -> list[dict]:
     # Honor bukan pembelian barang/jasa dari rekanan, jadi tidak wajib
     # punya rekanan, faktur toko, atau PPN.
     is_honor = bool(d.get("honor")) or bool(d.get("honor_penerima"))
+
+    if dari not in DARI_SAH:
+        hasil.append({"level": "error",
+                      "pesan": "Asal dana harus Pemerintah, Kas, atau Bank."})
+    if ke not in KE_SAH:
+        hasil.append({"level": "error",
+                      "pesan": "Tujuan dana harus Belanja, Pajak, Kas, atau Bank."})
 
     reks = {r["kode"]: r for r in daftar_rekening(con)}
     if ke == "Belanja":

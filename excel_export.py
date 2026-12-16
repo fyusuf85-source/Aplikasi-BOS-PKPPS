@@ -55,10 +55,18 @@ def kepala(ws, baris: int, kolom: list[str]) -> None:
     ws.row_dimensions[baris].height = 30
 
 
+def _tulis_sel(ws, baris: int, kolom: int, nilai):
+    """Tulis sel; teks pengguna berawalan '=' dipaksa sebagai teks, bukan rumus."""
+    c = ws.cell(baris, kolom, nilai)
+    if isinstance(nilai, str) and nilai.startswith("="):
+        c.data_type = "s"
+    return c
+
+
 def isi_baris(ws, baris: int, nilai: list, format_uang=(), tebal=False,
               isi_warna: str | None = None, rata=None) -> None:
     for i, v in enumerate(nilai, 1):
-        c = ws.cell(baris, i, v)
+        c = _tulis_sel(ws, baris, i, v)
         c.font = Font(name=HURUF, size=9, bold=tebal)
         c.border = BORDER
         if i in format_uang:
@@ -105,7 +113,7 @@ def ttd_excel(ws, baris: int, lebar_kolom: int, lembaga: dict,
 
     def tulis(r: int, c1: int, c2: int, teks: str, tebal=False, garis=False) -> None:
         ws.merge_cells(start_row=r, start_column=c1, end_row=r, end_column=c2)
-        c = ws.cell(r, c1, teks)
+        c = _tulis_sel(ws, r, c1, teks)
         c.font = Font(name=HURUF, size=9, bold=tebal,
                       underline="single" if garis else None)
         c.alignment = Alignment(horizontal="center", vertical="bottom")

@@ -132,6 +132,14 @@ folder `runtime/`, dan berkas pribadi **tidak pernah** disertakan atau ditimpa.
    ```
    Bandingkan hasilnya dengan isi berkas `.sha256`.
 
+> **Catatan keamanan**: checksum `.sha256` dan `checksum_isi` di dalam paket
+> hanya mendeteksi kerusakan berkas atau perubahan yang tidak disengaja. Karena
+> keduanya ikut berada di dalam paket, checksum **bukan bukti penerbit** — pihak
+> yang dapat mengubah ZIP juga dapat menghitung ulang hash-nya. Selalu peroleh
+> paket dari sumber tepercaya (pembuat aplikasi/operator sekolah). Tanda tangan
+> digital dengan kunci publik yang tertanam di aplikasi adalah peningkatan
+> keamanan yang mungkin ditambahkan pada rilis mendatang.
+
 ### 4.6 Audit dan pengujian rilis
 - Laporan audit tersedia di `docs/AUDIT_SISTEM_PEMBARUAN.md`.
 - Jalankan `jalankan-tes.bat` sebelum membuat paket. Tes regresi dan tes pembaruan
