@@ -206,7 +206,7 @@ table.tabel.tabel-penerima th:nth-child(6) { width: 12%; }
 table.tabel.tabel-penerima th:nth-child(7) { width: 12%; }
 table.tabel.tabel-penerima th:nth-child(8) { width: 14%; }
 table.tabel.tabel-penerima th:nth-child(9) { width: 5%; }
-table.tabel.tabel-penerima th, table.tabel.tabel-penerima td { padding: 6px 4px; vertical-align: middle; }
+table.tabel.tabel-penerima th, table.tabel.tabel-penerima td { padding: 6px 5px; vertical-align: middle; }
 table.tabel.tabel-penerima td input[type="number"],
 table.tabel.tabel-penerima td input[type="text"] {
   width: 100%; min-width: 0; padding: 6px 5px; font-size: 12.5px;
