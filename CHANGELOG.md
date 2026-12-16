@@ -4,6 +4,20 @@ Semua perubahan signifikan pada aplikasi **BOS PKPPS** dicatat di file ini. Form
 
 ---
 
+## [1.2.6] — 2026-12-16
+
+### Keamanan
+- **Validasi asal/tujuan dana** — server menolak nilai asal/tujuan transaksi
+  yang tidak dikenal sehingga hanya kombinasi transaksi sah yang dapat
+  disimpan.
+- **Ekspor Excel aman dari formula** — teks pengguna yang diawali `=` ditulis
+  sebagai teks biasa, bukan rumus.
+- **Catatan keamanan paket pembaruan** — panduan menegaskan checksum hanya
+  mendeteksi kerusakan/perubahan tak sengaja; paket harus diperoleh dari
+  sumber tepercaya.
+
+---
+
 ## [1.2.5] — 2026-12-14
 
 ### Laporan Faktur / Nota
