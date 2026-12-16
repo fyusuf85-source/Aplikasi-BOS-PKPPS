@@ -1261,8 +1261,8 @@ def _isi_honor(lembaga, p, t, tahun: int | None = None) -> str:
             f"<td class='c'>{vol:g}</td>"
             f"<td class='c'>{_esc(h.get('satuan') or 'OB')}</td>"
             f"<td class='n'>{rp(harga_satuan)}</td>"
-            f"<td class='n'>{rp(pot) if pot else '-'}</td>"
             f"<td class='n'>{rp(bruto)}</td>"
+            f"<td class='n'>{rp(pot) if pot else '-'}</td>"
             f"<td class='n b'>{rp(bruto - pot)}</td>"
             f"<td style='height:14mm'></td></tr>"
         )
@@ -1287,13 +1287,14 @@ def _isi_honor(lembaga, p, t, tahun: int | None = None) -> str:
             <th style="width:24mm">Jabatan</th><th style="width:12mm">Volume</th>
             <th style="width:12mm">Satuan</th>
             <th style="width:22mm">Jumlah Satuan (Rp)</th>
-            <th style="width:19mm">{_esc(label_pajak)} (Rp)</th>
             <th style="width:22mm">Jumlah (Rp)</th>
+            <th style="width:19mm">{_esc(label_pajak)} (Rp)</th>
             <th style="width:22mm">Jumlah Terima (Rp)</th>
             <th style="width:28mm">Tanda Tangan</th></tr></thead>
             <tbody>{''.join(baris)}
-              <tr class="b"><td colspan="7" class="c">Jumlah</td>
+              <tr class="b"><td colspan="6" class="c">Jumlah</td>
               <td class="n">{rp(total_bruto)}</td>
+              <td class="n">{rp(total_pot)}</td>
               <td class="n">{rp(total_bruto - total_pot)}</td>
               <td></td></tr>
             </tbody></table>
