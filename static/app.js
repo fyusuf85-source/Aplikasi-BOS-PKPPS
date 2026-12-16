@@ -1066,9 +1066,9 @@ async function formTransaksi(id) {
         <div data-panel="honor" id="kotak-honor" style="display:none">
           <div class="judul-bagian" style="display:flex;align-items:center;gap:12px;margin-top:0;flex-wrap:wrap">
             DAFTAR PENERIMA
-            <label style="display:flex;align-items:center;gap:6px;font-weight:400;font-size:12px">
+            <label style="display:flex;align-items:center;gap:6px;margin-left:auto;font-weight:600;font-size:11.5px;letter-spacing:normal;text-transform:none;color:#40514a">
               Potongan pajak
-              <select id="t-honor-pajak" style="padding:4px 8px">
+              <select id="t-honor-pajak" style="padding:6px 8px;font-size:12px">
                 <option value="">Tanpa potongan</option>
                 <option value="pph21">PPh 21 — 5%</option>
                 <option value="pph23">PPh 23 — 2%</option>
@@ -1077,7 +1077,7 @@ async function formTransaksi(id) {
                 <option value="manual">Manual</option>
               </select>
             </label>
-            <button type="button" class="tbl putih kecil" style="margin-left:auto"
+            <button type="button" class="tbl putih kecil"
               onclick="tambahHonor()">+ Baris</button>
           </div>
           <div class="tabel-bungkus area-tabel">
