@@ -27,6 +27,28 @@ const tgl = (iso) => {
 const BULAN = ["", "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli",
   "Agustus", "September", "Oktober", "November", "Desember"];
 
+/* Saring baris tabel berdasarkan atribut data-cari dan tampilkan jumlah hasil. */
+function pasangSaringTabel(inputId, hasilId, tabelSelector, label) {
+  const inp = el(inputId);
+  const tabel = document.querySelector(tabelSelector);
+  if (!inp || !tabel) return null;
+  const baris = [...tabel.querySelectorAll("tbody tr[data-cari]")];
+  const hasil = el(hasilId);
+  const terapkan = () => {
+    const q = inp.value.trim().toLowerCase();
+    let tampil = 0;
+    baris.forEach((tr) => {
+      const cocok = !q || (tr.dataset.cari || "").includes(q);
+      tr.hidden = !cocok;
+      if (cocok) tampil += 1;
+    });
+    if (hasil) hasil.textContent = `Menampilkan ${tampil} dari ${baris.length} ${label}`;
+  };
+  inp.addEventListener("input", terapkan);
+  terapkan();
+  return terapkan;
+}
+
 async function api(jalur, opsi = {}) {
   const r = await fetch("/api" + jalur, {
     ...opsi,
@@ -106,6 +128,7 @@ async function boot() {
     const tahunAda = [...new Set([...(S.tahunTersedia || []).map(String), String(S.tahun)])].sort();
     pt.innerHTML = tahunAda.map((t) => `<option value="${t}">${t}</option>`).join("");
     pt.value = String(S.tahun);
+    perbaruiTombolTambah();
     const pesanUpdate = sessionStorage.getItem("bos-update-berhasil");
     if (pesanUpdate) {
       sessionStorage.removeItem("bos-update-berhasil");
@@ -143,13 +166,56 @@ const JUDUL = {
   data: ["Data & Cadangan", "Backup, ekspor, dan riwayat perubahan"],
 };
 
+function bukaDataSaldo() {
+  S.dataTab = "saldo";
+  gantiView("data");
+}
+
+function perbaruiInfoTahun() {
+  const box = el("info-tahun");
+  if (!box) return;
+  if (!S.tahunTerkunci) {
+    box.hidden = true;
+    box.innerHTML = "";
+    return;
+  }
+  box.hidden = false;
+  box.innerHTML = `
+    <div class="info-tahun-isi">
+      <span class="info-tahun-ikon">${ikon("peringatan")}</span>
+      <div class="info-tahun-teks">
+        <b>Tahun anggaran ${esc(S.tahun)} sudah ditutup.</b>
+        <span>Transaksi baru tidak dapat ditambahkan. Buka kembali lewat Data &amp; Cadangan → Saldo &amp; Tutup Tahun bila diperlukan.</span>
+      </div>
+      <button type="button" class="tbl putih kecil" onclick="bukaDataSaldo()">Buka pengaturan tahun</button>
+    </div>`;
+}
+
+function perbaruiTombolTambah() {
+  const b = el("btn-tambah");
+  if (!b) return;
+  b.disabled = !!S.tahunTerkunci;
+  b.title = S.tahunTerkunci
+    ? "Tahun ini sudah ditutup, tidak bisa tambah transaksi."
+    : "Tambah transaksi baru";
+  perbaruiInfoTahun();
+}
+
 async function gantiView(v) {
   S.view = v;
-  document.querySelectorAll("#nav button").forEach((b) =>
-    b.classList.toggle("aktif", b.dataset.view === v));
+  document.querySelectorAll("#nav button").forEach((b) => {
+    const aktif = b.dataset.view === v;
+    b.classList.toggle("aktif", aktif);
+    if (aktif) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  });
   const [j, sub] = JUDUL[v] || ["", ""];
   el("judul").textContent = j;
   el("subjudul").textContent = sub;
+  el("pilih-masa").hidden = v !== "dashboard";
+  document.getElementById("app")?.classList.remove("menu-terbuka");
+  el("btn-menu")?.setAttribute("aria-expanded", "false");
+  perbaruiTombolTambah();
   el("isi").innerHTML = `<div class="kosong">Memuat…</div>`;
   try {
     await muatData();
@@ -177,6 +243,13 @@ async function render() {
 /* ------------------------------------------------------------- dashboard -- */
 function ikon(nama) {
   const isi = {
+    peringatan: `<path d="M12 3 2.8 19a1.4 1.4 0 0 0 1.2 2h16a1.4 1.4 0 0 0 1.2-2L12 3z"/><path d="M12 9v5M12 17.5h.01"/>`,
+    centang: `<path d="m4.5 12.5 5 5L19.5 6.5"/>`,
+    terima: `<path d="M12 4v14M6 12l6 6 6-6"/>`,
+    belanja: `<path d="M4 7h16l-1.5 12h-13L4 7z"/><path d="M8 7V5a4 4 0 0 1 8 0v2"/>`,
+    mutasi: `<path d="M4 8h16M16 4l4 4-4 4M20 16H4M8 12l-4 4 4 4"/>`,
+    pajak: `<path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3z"/><path d="M9 8h6M9 12h6"/>`,
+    segarkan: `<path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/>`,
     kuitansi: `<path d="M6 3h12v18l-2.5-1.5L13 21l-2.5-1.5L8 21l-2-1.5V3z"/><path d="M9 8h6M9 12h6M9 16h4"/>`,
     printer: `<path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="7" rx="1"/>`,
     pensil: `<path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z"/><path d="M13.5 6.5l4 4"/>`,
@@ -190,8 +263,8 @@ function svgDoughnut(percent, color = "var(--hijau3)") {
   const c = 2 * Math.PI * r;
   const offset = c - (Math.min(100, Math.max(0, percent)) / 100) * c;
   return `
-    <svg width="44" height="44" viewBox="0 0 44 44" style="transform:rotate(-90deg)">
-      <circle cx="22" cy="22" r="${r}" fill="none" stroke="#e8ede9" stroke-width="5" />
+    <svg width="46" height="46" viewBox="0 0 44 44" aria-hidden="true" style="transform:rotate(-90deg);flex:none">
+      <circle cx="22" cy="22" r="${r}" fill="none" stroke="var(--garis)" stroke-width="5" />
       <circle cx="22" cy="22" r="${r}" fill="none" stroke="${color}" stroke-width="5" 
               stroke-dasharray="${c}" stroke-dashoffset="${offset}" stroke-linecap="round" />
       <text x="22" y="22" font-size="10" font-weight="700" fill="var(--teks)" 
@@ -201,6 +274,16 @@ function svgDoughnut(percent, color = "var(--hijau3)") {
     </svg>`;
 }
 
+function rpRingkas(n) {
+  const v = Number(n) || 0;
+  const a = Math.abs(v);
+  const fmt = (x, d) => x.toLocaleString("id-ID", { maximumFractionDigits: d });
+  if (a >= 1e9) return `Rp ${fmt(v / 1e9, 1)} M`;
+  if (a >= 1e6) return `Rp ${fmt(v / 1e6, 1)} jt`;
+  if (a >= 1e3) return `Rp ${fmt(v / 1e3, 0)} rb`;
+  return rp(v);
+}
+
 function mutasiInternal(t) {
   const dari = String(t?.dari || "").trim();
   const ke = String(t?.ke || "").trim();
@@ -208,55 +291,152 @@ function mutasiInternal(t) {
     (ke === "Kas" || ke === "Bank") && dari !== ke;
 }
 
-function grafikAliran(S, masa = S.masaGrafik) {
-  const trxDates = S.trx.map((t) => new Date(t.tanggal)).filter((d) => !isNaN(d.getTime()));
-  const terbaru = trxDates.length ? new Date(Math.max(...trxDates.map((d) => d.getTime()))) : new Date();
-  const d = new Date(terbaru.getFullYear(), terbaru.getMonth() - (masa - 1), 1);
-  const labels = [];
+function grafikPaguRealisasi(data) {
+  const daftar = (data || [])
+    .filter((k) => (Number(k.anggaran) || 0) > 0 || (Number(k.realisasi) || 0) > 0)
+    .sort((a, b) => (Number(b.anggaran) || 0) - (Number(a.anggaran) || 0))
+    .slice(0, 8);
+  if (!daftar.length) return `<div class="chart-kosong">Belum ada pagu atau realisasi.</div>`;
+  const max = Math.max(1, ...daftar.map((k) => Math.max(Number(k.anggaran) || 0, Number(k.realisasi) || 0)));
+  const baris = daftar.map((k) => {
+    const pagu = Number(k.anggaran) || 0;
+    const real = Number(k.realisasi) || 0;
+    const wPagu = Math.max(0, Math.min(100, (pagu / max) * 100));
+    const wReal = Math.max(0, Math.min(100, (real / max) * 100));
+    const lewat = pagu > 0 && real > pagu;
+    return `
+      <div class="graf-hbar-baris">
+        <div class="graf-hbar-label">
+          <b>${esc(k.kode || "")}</b>
+          <span title="${esc(k.nama || "")}">${esc(k.nama || "-")}</span>
+        </div>
+        <div class="graf-hbar-batang">
+          <div class="graf-hbar-track" title="Pagu ${rp(pagu)}">
+            <div class="graf-hbar-fill pagu" style="width:${wPagu}%"></div>
+          </div>
+          <div class="graf-hbar-track" title="Realisasi ${rp(real)}">
+            <div class="graf-hbar-fill ${lewat ? "lewat" : "realisasi"}" style="width:${wReal}%"></div>
+          </div>
+          <div class="graf-hbar-nilai">
+            <span class="v-pagu">Pagu ${rp(pagu)}</span>
+            <span class="v-realisasi">Realisasi ${rp(real)} (${pct(k.persen)})</span>
+          </div>
+        </div>
+      </div>`;
+  }).join("");
+  const ringkas = daftar.map((k) => `${k.nama}: pagu ${rp(k.anggaran)}, realisasi ${rp(k.realisasi)}`).join(". ");
+  return `<div class="graf-hbar" role="img" aria-label="Perbandingan pagu dan realisasi ${daftar.length} komponen terbesar. ${esc(ringkas)}">${baris}</div>
+    <div class="chart-legend">
+      <span><span class="titik" style="background:#8FB0C0"></span>Pagu</span>
+      <span><span class="titik" style="background:var(--hijau2)"></span>Realisasi</span>
+    </div>`;
+}
+
+function grafikTahapBertumpuk(tahap) {
+  const daftar = (tahap || []).filter((t) => (Number(t.realisasi) || 0) > 0);
+  if (!daftar.length) return "";
+  const totalPagu = daftar.reduce((a, t) => a + (Number(t.anggaran) || 0), 0);
+  const totalReal = daftar.reduce((a, t) => a + (Number(t.realisasi) || 0), 0);
+  const acuan = Math.max(totalPagu, totalReal, 1);
+  const warna = ["#176B56", "#4C7F99", "#C6A46A", "#7FB5A3", "#8FB0C0", "#D8BE91"];
+  const segs = daftar.map((t, i) => {
+    const w = Math.max(0, Math.min(100, ((Number(t.realisasi) || 0) / acuan) * 100));
+    const w2 = warna[i % warna.length];
+    return `<div class="graf-stack-seg" style="width:${w}%;background:${w2}" title="${esc(t.nama)}: ${rp(t.realisasi)} (${pct(t.persen)})"></div>`;
+  }).join("");
+  const legenda = daftar.map((t, i) => {
+    const w2 = warna[i % warna.length];
+    return `<span><i style="background:${w2}"></i>${esc(t.nama)} <b>${rp(t.realisasi)}</b></span>`;
+  }).join("");
+  const ringkas = daftar.map((t) => `${t.nama}: ${rp(t.realisasi)} (${pct(t.persen)})`).join(". ");
+  return `<div class="graf-stack" role="img" aria-label="Realisasi per tahap. ${esc(ringkas)}">${segs}</div>
+    <div class="graf-stack-legenda">${legenda}</div>`;
+}
+
+function grafikSaldo(S, masa = S.masaGrafik) {
+  const trx = [...S.trx]
+    .filter((t) => t.tanggal && !isNaN(new Date(t.tanggal).getTime()))
+    .sort((a, b) => String(a.tanggal).localeCompare(String(b.tanggal)));
+  let anchor;
+  if (trx.length) {
+    anchor = new Date(Math.max(...trx.map((t) => new Date(t.tanggal).getTime())));
+  } else if (S.tahun && Number(S.tahun) !== new Date().getFullYear()) {
+    anchor = new Date(Number(S.tahun), 11, 0);
+  } else {
+    anchor = new Date();
+  }
+  const r = S.ringkasan || {};
+  const awalKas = Number(r.saldo_awal_kas) || 0;
+  const awalBank = Number(r.saldo_awal_bank) || 0;
+  const pendek = ["", "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
   const data = [];
   for (let i = masa - 1; i >= 0; i--) {
-    const cur = new Date(d.getFullYear(), d.getMonth() + i, 1);
+    const cur = new Date(anchor.getFullYear(), anchor.getMonth() - i, 1);
     const y = cur.getFullYear();
     const m = cur.getMonth();
-    const awal = new Date(y, m, 1).toISOString().slice(0, 10);
-    const akhir = new Date(y, m + 1, 0).toISOString().slice(0, 10);
-    const trx = S.trx.filter((t) => t.tanggal >= awal && t.tanggal <= akhir && !mutasiInternal(t));
-    const masuk = trx.reduce((a, t) => a + (t.masuk_kas + t.masuk_bank || 0), 0);
-    const keluar = trx.reduce((a, t) => a + (t.keluar_kas + t.keluar_bank || 0), 0);
-    // Hanya tampilkan label bulan jika ada data (masuk atau keluar > 0), else "-"
-    labels.push((masuk > 0 || keluar > 0) ? BULAN[m + 1] : "-");
-    data.push({ masuk, keluar });
+    const akhirHari = new Date(y, m + 1, 0).getDate();
+    const akhir = `${y}-${String(m + 1).padStart(2, "0")}-${String(akhirHari).padStart(2, "0")}`;
+    let kas = awalKas, bank = awalBank;
+    for (const t of trx) {
+      if (String(t.tanggal) > akhir) break;
+      kas += (Number(t.masuk_kas) || 0) - (Number(t.keluar_kas) || 0);
+      bank += (Number(t.masuk_bank) || 0) - (Number(t.keluar_bank) || 0);
+    }
+    data.push({ label: pendek[m + 1], kas, bank, akhir });
   }
-  const max = Math.max(1, ...data.map((d) => Math.max(d.masuk, d.keluar)));
-  const lebar = 420;
-  const tinggi = 170;
-  const step = lebar / data.length;
-  const bw = step * 0.3;
-  const sumbuY = tinggi - 20;
-
-  const bars = data.map((d, i) => {
-    const x = i * step + step / 2;
-    const m = (d.masuk / max) * (tinggi - 30);
-    const k = (d.keluar / max) * (tinggi - 30);
-    return `
-      <rect x="${x - bw - 2}" y="${sumbuY - m}" width="${bw}" height="${m}" fill="var(--hijau3)" rx="3">
-        <title>Masuk ${rp(d.masuk)}</title></rect>
-      <rect x="${x + 2}" y="${sumbuY - k}" width="${bw}" height="${k}" fill="var(--emas)" rx="3">
-        <title>Keluar ${rp(d.keluar)}</title></rect>
-      <text x="${x}" y="${tinggi - 4}" text-anchor="middle" font-size="11" fill="var(--redup)">${labels[i]}</text>`;
-  }).join("");
-
-  return `<svg viewBox="0 0 ${lebar} ${tinggi}" style="width:100%; height:auto">${bars}</svg>
-    <div class="info-kecil" style="display:flex;gap:16px;justify-content:center;margin-top:6px">
-      <span><span style="display:inline-block;width:10px;height:10px;background:var(--hijau3);border-radius:2px"></span> Dana Masuk</span>
-      <span><span style="display:inline-block;width:10px;height:10px;background:var(--emas);border-radius:2px"></span> Dana Keluar</span>
+  if (!trx.length && !awalKas && !awalBank) {
+    return `<div class="chart-kosong">Belum ada saldo atau transaksi untuk ditampilkan.</div>`;
+  }
+  const semua = data.flatMap((d) => [d.kas, d.bank]);
+  const minV = Math.min(...semua);
+  const maxV = Math.max(...semua);
+  const pad = Math.max(1, (maxV - minV) * 0.15 || maxV * 0.1);
+  const lo = minV - pad;
+  const hi = maxV + pad;
+  const W = 640, H = 214, kiri = 68, kanan = 14, atas = 20, bawah = 172;
+  const plotW = W - kiri - kanan;
+  const plotH = bawah - atas;
+  const xAt = (i) => data.length === 1 ? kiri + plotW / 2 : kiri + (i / (data.length - 1)) * plotW;
+  const yAt = (v) => atas + ((hi - v) / (hi - lo || 1)) * plotH;
+  const garisY = [hi, (hi + lo) / 2, lo].map((v) => `
+    <line x1="${kiri}" y1="${yAt(v)}" x2="${W - kanan}" y2="${yAt(v)}" stroke="#E2E9E4" stroke-width="1"/>
+    <text x="${kiri - 8}" y="${yAt(v) + 3.5}" text-anchor="end" font-size="10" fill="var(--redup)">${rpRingkas(v)}</text>`).join("");
+  const labelX = data.map((d, i) => `
+    <text x="${xAt(i)}" y="${bawah + 20}" text-anchor="middle" font-size="10.5" fill="var(--redup)">${d.label}</text>`).join("");
+  const seri = (kunci, warna, offsetLabel) => {
+    const titik = data.map((d, i) => `${xAt(i)},${yAt(d[kunci])}`).join(" ");
+    const dots = data.map((d, i) => `
+      <circle cx="${xAt(i)}" cy="${yAt(d[kunci])}" r="3" fill="#FBFCFA" stroke="${warna}" stroke-width="1.8">
+        <title>${d.label} ${d.akhir}: ${rp(d[kunci])}</title>
+      </circle>`).join("");
+    const akhirIdx = data.length - 1;
+    const lx = xAt(akhirIdx);
+    const ly = yAt(data[akhirIdx][kunci]) + offsetLabel;
+    const labelAkhir = `<text x="${Math.min(W - 4, lx)}" y="${ly}" text-anchor="end" font-size="10.5" font-weight="650" fill="${warna}">${rpRingkas(data[akhirIdx][kunci])}</text>`;
+    return `<polyline points="${titik}" fill="none" stroke="${warna}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>${dots}${labelAkhir}`;
+  };
+  const akhir = data[data.length - 1];
+  const kasWarna = "#176B56", bankWarna = "#4C7F99";
+  const dekat = Math.abs(yAt(akhir.kas) - yAt(akhir.bank)) < 14;
+  const html = `
+    <div class="chart-wrap">
+      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Tren saldo kas dan bank ${masa} bulan terakhir. Saldo kas ${rp(akhir.kas)}, saldo bank ${rp(akhir.bank)}.">
+        ${garisY}${labelX}
+        ${seri("bank", bankWarna, dekat ? 13 : -6)}
+        ${seri("kas", kasWarna, -6)}
+      </svg>
+      <p class="sr-only">${data.map((d) => `${d.label}: saldo kas ${rp(d.kas)}, saldo bank ${rp(d.bank)}`).join(". ")}</p>
+      <div class="chart-nilai">
+        <span><i style="background:${kasWarna}"></i>Saldo Kas <b>${rp(akhir.kas)}</b></span>
+        <span><i style="background:${bankWarna}"></i>Saldo Bank <b>${rp(akhir.bank)}</b></span>
+      </div>
     </div>`;
+  return html;
 }
 
 function viewDashboard() {
   const r = S.ringkasan;
   const realisasiPersen = r.total_pagu ? (r.total_realisasi / r.total_pagu) * 100 : 0;
-  const sisaPersen = r.total_pagu ? Math.max(0, r.sisa_pagu / r.total_pagu) * 100 : 0;
   const tanpaKuitansi = S.trx.filter((t) => t.ke === "Belanja" && !t.kuitansi);
   const tanpaFaktur = S.trx.filter((t) => t.ke === "Belanja" && !t.honor && !t.faktur);
   const tanpaFoto = S.trx.filter((t) => t.ke === "Belanja" && !t.foto);
@@ -264,25 +444,28 @@ function viewDashboard() {
   const sisaTahap = S.rekapTahap.filter((t) => t.sisa > 0.5);
 
   const kartu = [
-    ["Realisasi Belanja", rp(r.total_realisasi), pct(realisasiPersen/100) + " dari pagu", "hijau", realisasiPersen],
-    ["Saldo Kas & Bank", rp(r.saldo_kas + r.saldo_bank),
-      `Awal ${rp(r.saldo_awal_total || 0)} · Kas ${rp(r.saldo_kas)} · Bank ${rp(r.saldo_bank)}`, ""],
-    ["Sisa Anggaran", rp(r.sisa_pagu), pct(sisaPersen/100) + " belum terserap", "emas", sisaPersen],
-    ["Pajak Terutang", rp(terutang), terutang > 0 ? "belum disetor" : "semua lunas", terutang > 0 ? "merah" : ""],
+    { label: "Saldo Kas", nilai: rp(r.saldo_kas), sub: "Saldo tunai di kas", besar: true },
+    { label: "Saldo Bank", nilai: rp(r.saldo_bank), sub: "Saldo rekening bank", besar: true },
+    { label: "Realisasi dibanding Pagu", nilai: rp(r.total_realisasi),
+      sub: `${pct(realisasiPersen / 100)} dari pagu ${rp(r.total_pagu)} · sisa ${rp(r.sisa_pagu)}`,
+      tone: realisasiPersen > 100 ? "merah" : "hijau", doughnut: realisasiPersen },
+    { label: "Pajak Terutang", nilai: rp(terutang),
+      sub: terutang > 0 ? "Belum disetor" : "Semua sudah disetor",
+      tone: terutang > 0 ? "merah" : "" },
   ];
 
   const tahapBar = S.rekapTahap.map((t) => {
     const urut = S.tahap.findIndex((x) => x.id === t.id);
     const next = S.tahap[urut + 1];
     return `
-    <div style="margin-bottom:14px">
-      <div style="display:flex;gap:10px;align-items:baseline">
+    <div class="tahap-baris">
+      <div class="tahap-kepala">
         <b>${esc(t.nama)}</b>
         <span class="info-kecil">${rp(t.realisasi)} / ${rp(t.anggaran)}</span>
-        <span class="kanan" style="margin-left:auto;font-weight:600">${pct(t.persen)}</span>
+        <span class="kanan">${pct(t.persen)}</span>
       </div>
       <div class="bar"><span style="width:${Math.min(100, t.persen * 100)}%"></span></div>
-      <div style="display:flex;align-items:center;gap:10px;margin-top:3px">
+      <div class="tahap-kaki">
         <span class="info-kecil">Sisa ${rp(t.sisa)}</span>
         ${t.sisa > 0.5 && next ? `<button class="tautan" style="font-size:11px"
           onclick="lanjutkanSisa(${t.id}, ${next.id})"
@@ -316,27 +499,110 @@ function viewDashboard() {
     </tr>`;
   }).join("");
 
-  const perhatian = [];
-  if (tanpaKuitansi.length) perhatian.push(`${tanpaKuitansi.length} transaksi belanja belum ditandai punya kuitansi.`);
-  if (tanpaFaktur.length) perhatian.push(`${tanpaFaktur.length} transaksi belum punya faktur/nota.`);
-  if (tanpaFoto.length) perhatian.push(`${tanpaFoto.length} transaksi belum ada dokumentasi foto.`);
-  if (terutang > 0) perhatian.push(`Pajak terutang ${rp(terutang)} belum disetor.`);
-  if (sisaTahap.length) perhatian.push(
-    `Sisa anggaran belum terserap: ${sisaTahap.map((t) => `${t.nama} ${rp(t.sisa)}`).join(", ")}.`);
+  const tindak = [];
+  if (tanpaKuitansi.length) tindak.push({
+    teks: `${tanpaKuitansi.length} transaksi belanja belum ditandai punya kuitansi.`,
+    aksi: "gantiView('transaksi')", label: "Periksa transaksi",
+  });
+  if (tanpaFaktur.length) tindak.push({
+    teks: `${tanpaFaktur.length} transaksi belum punya faktur/nota.`,
+    aksi: "gantiView('transaksi')", label: "Periksa transaksi",
+  });
+  if (tanpaFoto.length) tindak.push({
+    teks: `${tanpaFoto.length} transaksi belum ada dokumentasi foto.`,
+    aksi: "gantiView('transaksi')", label: "Periksa transaksi",
+  });
+  if (terutang > 0) tindak.push({
+    tone: "merah",
+    teks: `Pajak terutang ${rp(terutang)} belum disetor.`,
+    aksi: "gantiView('pajak')", label: "Buka pajak",
+  });
+  if (sisaTahap.length) tindak.push({
+    teks: `Sisa anggaran belum terserap: ${sisaTahap.map((t) => `${esc(t.nama)} ${rp(t.sisa)}`).join(", ")}.`,
+    aksi: "gantiView('anggaran')", label: "Lihat anggaran",
+  });
+
+  const perhatian = tindak.length
+    ? tindak.map((x) => `
+        <div class="tindak-item">
+          <span class="tindak-ikon ${x.tone || ""}">${ikon("peringatan")}</span>
+          <div class="tindak-teks">${x.teks}</div>
+          <button type="button" class="tbl putih kecil" onclick="${x.aksi}">${x.label}</button>
+        </div>`).join("")
+    : `<div class="tindak-kosong"><span class="tindak-ikon hijau">${ikon("centang")}</span>
+        Tidak ada administrasi yang perlu ditindaklanjuti.</div>`;
+
+  const l = S.lembaga || {};
+  const terisi = (v) => String(v ?? "").trim() !== "";
+  const tugas = [
+    { judul: "Identitas lembaga", ket: "Nama, NPSN, alamat, kepala, dan bendahara",
+      selesai: ["nama", "npsn", "alamat", "kepala", "bendahara"].every((k) => terisi(l[k])),
+      aksi: "gantiView('lembaga')", label: "Lengkapi" },
+    { judul: "Rekening bank", ket: "Bank, nomor rekening, dan nama pemilik",
+      selesai: ["bank", "no_rekening", "nama_rekening"].every((k) => terisi(l[k])),
+      aksi: "gantiView('lembaga')", label: "Lengkapi" },
+    { judul: "Saldo awal", ket: "Saldo kas/bank awal tahun",
+      selesai: !!(S.saldoAwal && (Number(S.saldoAwal.kas) || Number(S.saldoAwal.bank))),
+      aksi: "bukaDataSaldo()", label: "Atur saldo" },
+    { judul: "Pagu anggaran", ket: "Pagu per kode rekening",
+      selesai: Number(r.total_pagu) > 0,
+      aksi: "gantiView('anggaran')", label: "Isi pagu" },
+    { judul: "Tahap penyaluran", ket: "Tahap penerimaan dana",
+      selesai: (S.tahap || []).length > 0,
+      aksi: "gantiView('tahap')", label: "Atur tahap" },
+    { judul: "Sumber dana", ket: "Sumber penerimaan BOS",
+      selesai: (S.sumber || []).length > 0,
+      aksi: "gantiView('tahap')", label: "Atur sumber" },
+    { judul: "Rekanan & toko", ket: "Penyedia barang/jasa",
+      selesai: (S.rekanan || []).length > 0,
+      aksi: "gantiView('rekanan')", label: "Tambah rekanan" },
+  ];
+  const selesaiTugas = tugas.filter((t) => t.selesai).length;
+  const persenTugas = Math.round((selesaiTugas / tugas.length) * 100);
+  const daftarTugas = tugas.map((t) => `
+    <div class="tugas-item ${t.selesai ? "selesai" : "belum"}">
+      <span class="tugas-ikon">${t.selesai ? ikon("centang") : ikon("peringatan")}</span>
+      <div class="tugas-teks"><b>${t.judul}</b><span>${t.ket}</span></div>
+      ${t.selesai
+        ? `<span class="lencana hijau">Lengkap</span>`
+        : `<button type="button" class="tbl putih kecil" onclick="${t.aksi}">${t.label}</button>`}
+    </div>`).join("");
 
   el("isi").innerHTML = `
     <div class="grid k4">
-      ${kartu.map(([l, v, s, k, p]) => `
-        <div class="stat ${k || ""}">
-          <div style="display:flex; justify-content:space-between; align-items:start">
-             <div>
-               <div class="label">${l}</div>
-               <div class="nilai" style="font-size:20px">${v}</div>
-               <div class="sub" style="font-size:11.5px">${s}</div>
+      ${kartu.map((k) => `
+        <div class="stat ${k.tone || ""}">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px">
+             <div style="min-width:0">
+               <div class="label">${k.label}</div>
+               <div class="nilai ${k.besar ? "nilai-besar" : ""}">${k.nilai}</div>
+               <div class="sub">${k.sub}</div>
              </div>
-             ${p !== undefined ? svgDoughnut(p, k === 'hijau' ? 'var(--hijau3)' : k === 'merah' ? 'var(--merah)' : 'var(--emas)') : ''}
+             ${k.doughnut !== undefined ? svgDoughnut(k.doughnut, k.tone === "hijau" ? "var(--hijau2)" : k.tone === "merah" ? "var(--merah)" : "var(--emas)") : ""}
           </div>
         </div>`).join("")}
+    </div>
+
+    <div class="kartu kartu-tindak tindak-lanjut">
+      <div class="kepala">
+        <h2>Perlu ditindaklanjuti</h2>
+        ${tindak.length ? `<span class="lencana kuning">${tindak.length} hal</span>` : ""}
+      </div>
+      <div class="badan">${perhatian}</div>
+    </div>
+
+    <div class="kartu tugas-kartu" style="margin-top:18px">
+      <div class="kepala">
+        <h2>Kelengkapan administrasi</h2>
+        <span class="lencana ${selesaiTugas === tugas.length ? "hijau" : "kuning"}">${selesaiTugas}/${tugas.length} lengkap</span>
+      </div>
+      <div class="badan">
+        <div class="tugas-kemajuan">
+          <div class="bar"><span style="width:${persenTugas}%"></span></div>
+          <span class="info-kecil">${persenTugas}% administrasi dasar siap</span>
+        </div>
+        <div class="tugas-daftar">${daftarTugas}</div>
+      </div>
     </div>
 
     <div class="grid k2" style="margin-top:18px">
@@ -344,12 +610,24 @@ function viewDashboard() {
         <div class="kepala"><h2>Realisasi per Tahap</h2>
           <div class="kanan"><button class="tautan" onclick="gantiView('anggaran')">Lihat rincian →</button></div>
         </div>
-        <div class="badan">${tahapBar}</div>
+        <div class="badan">
+          ${grafikTahapBertumpuk(S.rekapTahap)}
+          ${tahapBar}
+        </div>
       </div>
       <div class="kartu">
-        <div class="kepala"><h2>Grafik Arus Kas ${S.masaGrafik} Bulan Terakhir</h2></div>
-        <div class="badan" style="text-align:center">${grafikAliran(S, S.masaGrafik)}</div>
+        <div class="kepala"><h2>Tren Saldo Kas &amp; Bank ${S.masaGrafik} Bulan</h2></div>
+        <div class="badan">${grafikSaldo(S, S.masaGrafik)}</div>
       </div>
+    </div>
+
+    <div class="kartu" style="margin-top:18px">
+      <div class="kepala">
+        <h2>Pagu vs Realisasi per Komponen</h2>
+        <span class="ket">Komponen dengan pagu terbesar</span>
+        <div class="kanan"><button class="tautan" onclick="gantiView('anggaran')">Buka anggaran →</button></div>
+      </div>
+      <div class="badan">${grafikPaguRealisasi(S.rekapKategori)}</div>
     </div>
 
     <div class="kartu" style="margin-top:18px">
@@ -519,7 +797,7 @@ function bersihkanSaring() {
 async function viewRekanan() {
   const data = await api("/rekanan");
   S.rekanan = data;
-  const baris = data.map((r) => `<tr>
+  const baris = data.map((r) => `<tr data-cari="${esc([r.nama, r.nama_jenis || r.jenis, r.alamat, r.telepon, r.npwp].filter(Boolean).join(" ").toLowerCase())}">
     <td><b>${esc(r.nama)}</b>${r.pkp ? ' <span class="lencana hijau">PKP</span>' : ""}</td>
     <td>${esc(r.nama_jenis || r.jenis)}</td>
     <td>${esc(r.alamat || "-")}</td>
@@ -542,6 +820,13 @@ async function viewRekanan() {
           <button class="tbl kecil" onclick="formRekanan()">+ Tambah Rekanan</button>
         </div>
       </div>
+      <div class="saring">
+        <div class="cari">
+          <label for="f-rek-cari">Cari rekanan</label>
+          <input type="text" id="f-rek-cari" placeholder="Nama, jenis, alamat, NPWP…">
+        </div>
+        <div class="hasil-cari" id="hasil-rek" aria-live="polite"></div>
+      </div>
       <div class="badan tanpa">
         <div class="tabel-bungkus">
           <table class="tabel">
@@ -553,6 +838,8 @@ async function viewRekanan() {
         </div>
       </div>
     </div>`;
+
+  pasangSaringTabel("f-rek-cari", "hasil-rek", "#isi table", "rekanan");
 }
 
 function formRekanan(id) {
@@ -667,7 +954,7 @@ async function viewPajak() {
       </div>
     </div>
 
-    <div class="grid" style="display:grid; grid-template-columns: 2fr 1fr; gap: 20px; margin-top:20px">
+    <div class="grid k21 k21-berjarak">
       <div class="kartu">
         <div class="kepala">
           <h2>Rekapitulasi Kewajiban Pajak</h2>
@@ -774,10 +1061,10 @@ const TARIF_HONOR = {
 
 /* ------------------------------------------------------ form transaksi --- */
 const JENIS_TRX = {
-  terima: { label: "Terima Dana", ikon: "↓", ket: "Dana masuk dari pemerintah" },
-  belanja: { label: "Belanja", ikon: "▤", ket: "Pembelian barang atau jasa" },
-  mutasi: { label: "Mutasi Kas/Bank", ikon: "⇄", ket: "Pindah dana kas ↔ bank" },
-  pajak: { label: "Setor Pajak", ikon: "▣", ket: "Setor pajak ke kas negara" },
+  terima: { label: "Terima Dana", ikon: ikon("terima"), ket: "Dana masuk dari pemerintah" },
+  belanja: { label: "Belanja", ikon: ikon("belanja"), ket: "Pembelian barang atau jasa" },
+  mutasi: { label: "Mutasi Kas/Bank", ikon: ikon("mutasi"), ket: "Pindah dana kas ↔ bank" },
+  pajak: { label: "Setor Pajak", ikon: ikon("pajak"), ket: "Setor pajak ke kas negara" },
 };
 
 let formJenis = "belanja";
@@ -864,7 +1151,7 @@ async function formTransaksi(id) {
             <input type="date" id="t-tanggal" value="${esc(t.tanggal)}"></label>
           <label class="lapangan"><span id="t-no-label">Nomor Bukti</span>
             <div class="dua"><input type="text" id="t-no" value="${esc(t.no_bukti || "")}" placeholder="otomatis">
-            <button type="button" id="t-no-refresh" class="tbl putih kecil" style="flex:0 0 auto" onclick="nomorOtomatis()">↻</button></div>
+            <button type="button" id="t-no-refresh" class="tbl putih kecil" style="flex:0 0 auto" onclick="nomorOtomatis()">${ikon("segarkan")}</button></div>
             <div class="bantu" id="t-no-bantu">Otomatis: BPU / BBU / BKM.</div></label>
 
           <label class="lapangan penuh"><span>Uraian <i class="wajib">*</i></span>
@@ -1961,7 +2248,8 @@ async function viewAnggaran() {
     const inp = kelompok ? `<span class="info-kecil">${num(b.anggaran)}</span>` : `
       <input type="number" min="0" step="1" value="${Math.round(b.anggaran)}" data-kode="${esc(b.kode)}"
         class="pagu-in" style="text-align:right">`;
-    return `<tr class="${kelompok ? "kelompok" : ""}">
+    return `<tr class="${kelompok ? "kelompok" : ""}" data-level="${b.level}"
+      data-cari="${esc((b.kode + " " + b.nama).toLowerCase())}">
       <td class="kode">${esc(b.kode)}</td>
       <td style="padding-left:${pad + 11}px">${esc(b.nama)}</td>
       <td class="n">${inp}</td>
@@ -2011,6 +2299,13 @@ async function viewAnggaran() {
           <button class="tbl" style="padding:9px 14px; font-size:13.5px; border-radius:8px" id="btn-simpan-pagu" disabled>Simpan Perubahan</button>
         </div>
       </div>
+      <div class="saring">
+        <div class="cari">
+          <label for="f-pagu-cari">Cari kode atau uraian</label>
+          <input type="text" id="f-pagu-cari" placeholder="Kode rekening atau nama…">
+        </div>
+        <div class="hasil-cari" id="hasil-pagu" aria-live="polite"></div>
+      </div>
       <div class="badan">
         <div class="peringatan info">Ubah angka pada kolom <b>Anggaran</b> lalu klik
           <b>Simpan Perubahan</b>. Nilai kelompok dihitung otomatis dari rekening di bawahnya.</div>
@@ -2029,6 +2324,29 @@ async function viewAnggaran() {
     </div>`;
 
   el("pilih-tahap-anggaran").onchange = (e) => { S.paguTahap = e.target.value; viewAnggaran(); };
+  const cariPagu = el("f-pagu-cari");
+  if (cariPagu) {
+    const terapkanPagu = () => {
+      const q = cariPagu.value.trim().toLowerCase();
+      const rows = [...document.querySelectorAll("#tabel-anggaran tbody tr[data-level]")];
+      const cocok = rows.map((tr) => !q || tr.dataset.cari.includes(q));
+      rows.forEach((tr, i) => {
+        if (!q || cocok[i]) { tr.hidden = false; return; }
+        const level = Number(tr.dataset.level);
+        let ada = false;
+        for (let j = i + 1; j < rows.length; j++) {
+          if (Number(rows[j].dataset.level) <= level) break;
+          if (cocok[j]) { ada = true; break; }
+        }
+        tr.hidden = !(tr.classList.contains("kelompok") && ada);
+      });
+      const tampil = rows.filter((tr) => !tr.hidden).length;
+      const hasil = el("hasil-pagu");
+      if (hasil) hasil.textContent = `Menampilkan ${tampil} dari ${rows.length} baris`;
+    };
+    cariPagu.oninput = terapkanPagu;
+    terapkanPagu();
+  }
   document.querySelectorAll(".pagu-in").forEach((i) => {
     i.addEventListener("input", () => {
       S.paguEdit[i.dataset.kode] = Number(i.value) || 0;
@@ -2245,16 +2563,7 @@ async function viewRekening() {
     </div>`).join("");
 
   el("isi").innerHTML = `
-    <div class="lap-hero">
-      <div class="lap-hero-isi">
-        <div class="lap-eyebrow">Data master</div>
-        <h1>Kode Rekening &amp; struktur anggaran</h1>
-        <p>Kelola daftar kode, lihat ringkasan tiap komponen, lalu salin atau ekspor hasil filter.</p>
-      </div>
-      <div class="lap-hero-meta"><span>Total entri</span><strong>${semua.length}</strong></div>
-    </div>
-
-    <div class="grid k4 rek-stat" style="margin-top:14px">
+    <div class="grid k4 rek-stat">
       <div class="stat"><div class="label">Total entri</div><div class="nilai">${semua.length}</div>
         <div class="sub">seluruh kode terdaftar</div></div>
       <div class="stat emas"><div class="label">Rekening</div><div class="nilai">${jmlRekening}</div>
@@ -2659,7 +2968,7 @@ async function viewAset() {
   S.asetData = data;
   const total = data.reduce((a, x) => a + Number(x.jumlah) * Number(x.harga), 0);
   const baris = data.map((a) => `
-    <tr>
+    <tr data-cari="${esc([a.tanggal, a.kode, a.nama, a.lokasi, a.kondisi, a.satuan].filter(Boolean).join(" ").toLowerCase())}">
       <td class="k">${tgl(a.tanggal)}</td>
       <td class="kode">${esc(a.kode || "")}</td>
       <td>${esc(a.nama)}</td>
@@ -2684,6 +2993,13 @@ async function viewAset() {
           <button class="tbl kecil" onclick="formAset()">+ Aset</button>
         </div>
       </div>
+      <div class="saring">
+        <div class="cari">
+          <label for="f-aset-cari">Cari aset</label>
+          <input type="text" id="f-aset-cari" placeholder="Nama barang, kode, lokasi, kondisi…">
+        </div>
+        <div class="hasil-cari" id="hasil-aset" aria-live="polite"></div>
+      </div>
       <div class="badan tanpa">
         <div class="tabel-bungkus">
           <table class="tabel">
@@ -2698,6 +3014,8 @@ async function viewAset() {
         </div>
       </div>
     </div>`;
+
+  pasangSaringTabel("f-aset-cari", "hasil-aset", "#isi table", "aset");
 }
 
 function formAset(a) {
@@ -2785,15 +3103,6 @@ async function viewLaporan() {
       aria-selected="${aktif === i}">${label}</button>`;
 
   el("isi").innerHTML = `
-    <div class="lap-hero">
-      <div class="lap-hero-isi">
-        <div class="lap-eyebrow">Laporan &amp; Cetak</div>
-        <h1>Dokumen LPJ &amp; lampiran SPJ</h1>
-        <p>Atur parameter sesuai dokumen yang ingin dicetak. Parameter yang tidak relevan bisa diabaikan.</p>
-      </div>
-      <div class="lap-hero-meta"><span>Tahun anggaran</span><strong>${S.tahun}</strong></div>
-    </div>
-
     <div class="kartu lap-parameter">
       <div class="kepala">
         <div><h2>Parameter Laporan</h2>
@@ -3417,7 +3726,7 @@ async function viewData() {
   const barisCadangan = cadangan.map((b) => {
     const jenis = b.keamanan ? "sebelum pulih" : (b.otomatis ? "otomatis" : "manual");
     const warna = b.keamanan ? "merah" : (b.otomatis ? "abu" : "hijau");
-    return `<tr>
+    return `<tr data-cari="${esc([b.waktu, jenis, b.berkas].filter(Boolean).join(" ").toLowerCase())}">
       <td class="k">${esc(b.waktu)}</td>
       <td><span class="lencana ${warna}">${jenis}</span> ${esc(b.berkas)}</td>
       <td class="n">${ukuranBerkas(b.ukuran)}</td>
@@ -3434,7 +3743,7 @@ async function viewData() {
     const btnLihat = (x.objek || x.sebelum || x.sesudah)
       ? `<td class="n"><button class="tbl putih kecil" onclick="lihatDetailLog(${id})">Lihat</button></td>`
       : "";
-    return `<tr class="tabel compact${diffClass}"><td class="k">${esc(x.waktu)}</td>
+    return `<tr class="tabel compact${diffClass}" data-cari="${esc([x.waktu, x.aksi, x.detail].filter(Boolean).join(" ").toLowerCase())}"><td class="k">${esc(x.waktu)}</td>
       <td><span class="lencana abu">${esc(x.aksi)}</span></td><td>${esc(x.detail || "")}</td>${btnLihat}</tr>`;
   }).join("");
 
@@ -3470,7 +3779,7 @@ async function viewData() {
 
     <!-- Tab 1: Cadangan & Pindah -->
     <div id="tab-pane-cadangan" class="hal-panel ${tab === 'cadangan' ? 'aktif' : ''}" data-dpanel="cadangan" style="margin-top:12px">
-      <div class="grid" style="display:grid;grid-template-columns: 2fr 1fr; gap: 18px">
+      <div class="grid k21">
         <div class="kartu">
           <div class="kepala"><h2>Cadangan (backup)</h2>
             <div class="ket">${cadangan.length} berkas cadangan</div></div>
@@ -3486,8 +3795,15 @@ async function viewData() {
               <button class="tbl putih" onclick="viewData()">Muat ulang daftar</button>
             </div>
           </div>
+          <div class="saring">
+            <div class="cari">
+              <label for="f-backup-cari">Cari cadangan</label>
+              <input type="text" id="f-backup-cari" placeholder="Waktu, jenis, atau nama berkas…">
+            </div>
+            <div class="hasil-cari" id="hasil-backup" aria-live="polite"></div>
+          </div>
           <div class="badan tanpa"><div class="tabel-bungkus">
-            <table class="tabel compact">
+            <table class="tabel compact" id="tabel-cadangan">
               <thead><tr><th style="width:160px">Waktu</th><th>Berkas</th>
                 <th style="width:90px" class="n">Ukuran</th><th style="width:180px"></th></tr></thead>
               <tbody>${barisCadangan || `<tr><td colspan="4" class="kosong">Belum ada cadangan.</td></tr>`}</tbody>
@@ -3521,7 +3837,7 @@ async function viewData() {
 
     <!-- Tab 2: Saldo & Tutup Tahun -->
     <div id="tab-pane-saldo" class="hal-panel ${tab === 'saldo' ? 'aktif' : ''}" data-dpanel="saldo" style="margin-top:12px">
-      <div class="grid" style="display:grid;grid-template-columns: 3fr 2fr; gap: 18px">
+      <div class="grid k32">
         <div class="kartu">
           <div class="kepala"><h2>Saldo Awal Tahun ${S.tahun}</h2></div>
           <div class="badan">
@@ -3560,7 +3876,7 @@ async function viewData() {
 
     <!-- Tab 3: Ekspor & Log -->
     <div id="tab-pane-ekspor" class="hal-panel ${tab === 'ekspor' ? 'aktif' : ''}" data-dpanel="ekspor" style="margin-top:12px">
-      <div class="grid" style="display:grid;grid-template-columns: 1fr 2fr; gap: 18px">
+      <div class="grid k12">
         <div class="kartu">
           <div class="kepala"><h2>Ekspor Data Excel</h2></div>
           <div class="badan">
@@ -3572,8 +3888,15 @@ async function viewData() {
         </div>
         <div class="kartu">
           <div class="kepala"><h2>Riwayat Perubahan (Log)</h2><div class="ket">200 aktivitas terakhir</div></div>
+          <div class="saring">
+            <div class="cari">
+              <label for="f-log-cari">Cari aktivitas</label>
+              <input type="text" id="f-log-cari" placeholder="Waktu, aksi, atau detail…">
+            </div>
+            <div class="hasil-cari" id="hasil-log" aria-live="polite"></div>
+          </div>
           <div class="badan tanpa"><div class="tabel-bungkus" style="max-height: 400px; overflow-y: auto">
-            <table class="tabel compact">
+            <table class="tabel compact" id="tabel-log">
               <thead><tr><th style="width:140px">Waktu</th><th style="width:100px">Aksi</th><th>Detail</th></tr></thead>
               <tbody>${barisLog || `<tr><td colspan="3" class="kosong">Belum ada aktivitas.</td></tr>`}</tbody>
             </table>
@@ -3582,6 +3905,8 @@ async function viewData() {
       </div>
     </div>
   `;
+  pasangSaringTabel("f-backup-cari", "hasil-backup", "#tabel-cadangan", "cadangan");
+  pasangSaringTabel("f-log-cari", "hasil-log", "#tabel-log", "aktivitas");
 }
 
 async function buatBackup() {
@@ -3641,7 +3966,7 @@ async function viewPembaruan() {
   const baris = riwayat.map((r) => {
     const warna = r.status === "berhasil" ? "hijau"
       : (r.status === "rollback" || r.status === "gagal" ? "merah" : "abu");
-    return `<tr>
+    return `<tr data-cari="${esc([r.waktu, r.versi_asal, r.versi_tujuan, r.status, r.pesan].filter(Boolean).join(" ").toLowerCase())}">
       <td class="k">${esc(r.waktu || "")}</td>
       <td>${esc(r.versi_asal || "?")} → <b>${esc(r.versi_tujuan || "?")}</b></td>
       <td><span class="lencana ${warna}">${esc(r.status || "")}</span></td>
@@ -3651,7 +3976,7 @@ async function viewPembaruan() {
   }).join("");
 
   el("isi").innerHTML = `
-    <div class="grid" style="display:grid;grid-template-columns: 1fr 1.2fr;gap:18px">
+    <div class="grid k11">
       <div class="kartu">
         <div class="kepala"><h2>Versi Aplikasi</h2>
           <div class="ket">Terpasang saat ini</div></div>
@@ -3691,8 +4016,15 @@ async function viewPembaruan() {
     <div class="kartu" style="margin-top:18px">
       <div class="kepala"><h2>Riwayat Pembaruan</h2>
         <div class="ket">${riwayat.length} catatan terakhir</div></div>
+      <div class="saring">
+        <div class="cari">
+          <label for="f-update-cari">Cari riwayat</label>
+          <input type="text" id="f-update-cari" placeholder="Waktu, versi, status, atau keterangan…">
+        </div>
+        <div class="hasil-cari" id="hasil-update" aria-live="polite"></div>
+      </div>
       <div class="badan tanpa"><div class="tabel-bungkus">
-        <table class="tabel compact">
+        <table class="tabel compact" id="tabel-update">
           <thead><tr><th style="width:150px">Waktu</th><th style="width:180px">Versi</th>
             <th style="width:100px">Status</th><th>Keterangan</th></tr></thead>
           <tbody>${baris || `<tr><td colspan="4" class="kosong">Belum ada riwayat pembaruan.</td></tr>`}</tbody>
@@ -3711,6 +4043,7 @@ async function viewPembaruan() {
         </ul>
       </div>
     </div>`;
+  pasangSaringTabel("f-update-cari", "hasil-update", "#tabel-update", "riwayat");
   PAKET_UPDATE = null;
 }
 
@@ -3941,12 +4274,18 @@ async function pulihkanBackup(berkas) {
 }
 
 /* ----------------------------------------------------------------- modal -- */
+let fokusSebelumModal = null;
+
 function bukaModal(judul, isi, opsi = {}) {
   const m = el("modal");
+  fokusSebelumModal = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   m.className = "modal" + (opsi.lebar ? " lebar" : "");
+  m.setAttribute("role", "dialog");
+  m.setAttribute("aria-modal", "true");
+  m.setAttribute("aria-labelledby", "judul-modal");
   m.innerHTML = `
     <div class="kotak">
-      <div class="kepala"><h3>${esc(judul)}</h3>
+      <div class="kepala"><h3 id="judul-modal">${esc(judul)}</h3>
         <button class="tutup" onclick="tutupModal()" aria-label="Tutup">×</button></div>
       <div class="badan">${isi}</div>
       <div class="kaki">
@@ -3955,6 +4294,22 @@ function bukaModal(judul, isi, opsi = {}) {
       </div>
     </div>`;
   m.onclick = (e) => { if (e.target === m) tutupModal(); };
+  m.onkeydown = (e) => {
+    if (e.key !== "Tab") return;
+    const fokus = [...m.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+      .filter((x) => !x.disabled && x.offsetParent !== null);
+    if (!fokus.length) return;
+    const pertama = fokus[0], terakhir = fokus[fokus.length - 1];
+    if (e.shiftKey && document.activeElement === pertama) {
+      e.preventDefault(); terakhir.focus();
+    } else if (!e.shiftKey && document.activeElement === terakhir) {
+      e.preventDefault(); pertama.focus();
+    }
+  };
+  requestAnimationFrame(() => {
+    const target = m.querySelector(".badan input:not([type=hidden]), .badan select, .badan textarea, .badan button, .kaki button");
+    target?.focus();
+  });
   const btn = el("btn-modal-simpan");
   if (btn && opsi.simpan) {
     btn.onclick = async () => {
@@ -3977,15 +4332,58 @@ function bukaModal(judul, isi, opsi = {}) {
 
 function tutupModal() {
   const m = el("modal");
+  if (!m) return;
   m.className = "modal-tutup";
   m.innerHTML = "";
+  m.removeAttribute("role");
+  m.removeAttribute("aria-modal");
+  m.removeAttribute("aria-labelledby");
+  if (fokusSebelumModal && document.contains(fokusSebelumModal)) {
+    try { fokusSebelumModal.focus(); } catch (e) { /* abaikan */ }
+  }
+  fokusSebelumModal = null;
 }
 
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && el("modal").className.includes("modal")) tutupModal();
+  if (e.key === "Escape") {
+    if (el("modal").classList.contains("modal")) tutupModal();
+    document.getElementById("app")?.classList.remove("menu-terbuka");
+    el("btn-menu")?.setAttribute("aria-expanded", "false");
+  }
 });
 
 /* ------------------------------------------------------------------ init -- */
+const appEl = document.getElementById("app");
+let ciutAwal = false;
+try { ciutAwal = localStorage.getItem("bos-sidebar-ciut") === "1"; } catch (e) { /* abaikan */ }
+if (ciutAwal) appEl.classList.add("sidebar-ciut");
+
+function aturCiut(ciut) {
+  appEl.classList.toggle("sidebar-ciut", ciut);
+  const b = el("btn-ciut");
+  if (b) {
+    const teks = ciut ? "Buka menu samping" : "Ciutkan menu samping";
+    b.setAttribute("aria-expanded", String(!ciut));
+    b.setAttribute("aria-label", teks);
+    b.title = teks;
+  }
+  try { localStorage.setItem("bos-sidebar-ciut", ciut ? "1" : "0"); } catch (e) { /* abaikan */ }
+}
+
+function aturMenu(buka) {
+  appEl.classList.toggle("menu-terbuka", buka);
+  el("btn-menu")?.setAttribute("aria-expanded", String(buka));
+}
+
+aturCiut(ciutAwal);
+aturMenu(false);
+el("btn-ciut")?.addEventListener("click", () => aturCiut(!appEl.classList.contains("sidebar-ciut")));
+el("btn-menu")?.addEventListener("click", () => aturMenu(!appEl.classList.contains("menu-terbuka")));
+el("tirai")?.addEventListener("click", () => aturMenu(false));
+el("nav")?.addEventListener("click", (e) => {
+  if (e.target.closest("button[data-view]")) aturMenu(false);
+});
+
 document.querySelectorAll("#nav button").forEach((b) => {
   b.onclick = () => gantiView(b.dataset.view);
 });
@@ -3999,14 +4397,8 @@ el("pilih-tahun").onchange = async (e) => {
   await boot();
   await gantiView(S.view);
 };
-  if (S.tahunTerkunci) {
-    el("btn-tambah").disabled = true;
-    el("btn-tambah").title = "Tahun ini sudah ditutup, tidak bisa tambah transaksi.";
-  } else {
-    el("btn-tambah").disabled = false;
-    el("btn-tambah").title = "Tambah transaksi baru";
-  }
-  el("btn-tambah").onclick = () => formTransaksi();
+el("btn-tambah").onclick = () => formTransaksi();
+perbaruiTombolTambah();
 
 const viewAwal = new URLSearchParams(location.search).get("view");
 boot().then(() => gantiView(JUDUL[viewAwal] ? viewAwal : "dashboard"));
