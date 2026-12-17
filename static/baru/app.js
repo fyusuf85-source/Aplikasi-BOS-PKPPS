@@ -27,6 +27,28 @@ const tgl = (iso) => {
 const BULAN = ["", "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli",
   "Agustus", "September", "Oktober", "November", "Desember"];
 
+/* Saring baris tabel berdasarkan atribut data-cari dan tampilkan jumlah hasil. */
+function pasangSaringTabel(inputId, hasilId, tabelSelector, label) {
+  const inp = el(inputId);
+  const tabel = document.querySelector(tabelSelector);
+  if (!inp || !tabel) return null;
+  const baris = [...tabel.querySelectorAll("tbody tr[data-cari]")];
+  const hasil = el(hasilId);
+  const terapkan = () => {
+    const q = inp.value.trim().toLowerCase();
+    let tampil = 0;
+    baris.forEach((tr) => {
+      const cocok = !q || (tr.dataset.cari || "").includes(q);
+      tr.hidden = !cocok;
+      if (cocok) tampil += 1;
+    });
+    if (hasil) hasil.textContent = `Menampilkan ${tampil} dari ${baris.length} ${label}`;
+  };
+  inp.addEventListener("input", terapkan);
+  terapkan();
+  return terapkan;
+}
+
 async function api(jalur, opsi = {}) {
   const r = await fetch("/api" + jalur, {
     ...opsi,
@@ -144,6 +166,31 @@ const JUDUL = {
   data: ["Data & Cadangan", "Backup, ekspor, dan riwayat perubahan"],
 };
 
+function bukaDataSaldo() {
+  S.dataTab = "saldo";
+  gantiView("data");
+}
+
+function perbaruiInfoTahun() {
+  const box = el("info-tahun");
+  if (!box) return;
+  if (!S.tahunTerkunci) {
+    box.hidden = true;
+    box.innerHTML = "";
+    return;
+  }
+  box.hidden = false;
+  box.innerHTML = `
+    <div class="info-tahun-isi">
+      <span class="info-tahun-ikon">${ikon("peringatan")}</span>
+      <div class="info-tahun-teks">
+        <b>Tahun anggaran ${esc(S.tahun)} sudah ditutup.</b>
+        <span>Transaksi baru tidak dapat ditambahkan. Buka kembali lewat Data &amp; Cadangan → Saldo &amp; Tutup Tahun bila diperlukan.</span>
+      </div>
+      <button type="button" class="tbl putih kecil" onclick="bukaDataSaldo()">Buka pengaturan tahun</button>
+    </div>`;
+}
+
 function perbaruiTombolTambah() {
   const b = el("btn-tambah");
   if (!b) return;
@@ -151,17 +198,23 @@ function perbaruiTombolTambah() {
   b.title = S.tahunTerkunci
     ? "Tahun ini sudah ditutup, tidak bisa tambah transaksi."
     : "Tambah transaksi baru";
+  perbaruiInfoTahun();
 }
 
 async function gantiView(v) {
   S.view = v;
-  document.querySelectorAll("#nav button").forEach((b) =>
-    b.classList.toggle("aktif", b.dataset.view === v));
+  document.querySelectorAll("#nav button").forEach((b) => {
+    const aktif = b.dataset.view === v;
+    b.classList.toggle("aktif", aktif);
+    if (aktif) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  });
   const [j, sub] = JUDUL[v] || ["", ""];
   el("judul").textContent = j;
   el("subjudul").textContent = sub;
   el("pilih-masa").hidden = v !== "dashboard";
   document.getElementById("app")?.classList.remove("menu-terbuka");
+  el("btn-menu")?.setAttribute("aria-expanded", "false");
   perbaruiTombolTambah();
   el("isi").innerHTML = `<div class="kosong">Memuat…</div>`;
   try {
@@ -206,7 +259,7 @@ function svgDoughnut(percent, color = "var(--hijau3)") {
   const c = 2 * Math.PI * r;
   const offset = c - (Math.min(100, Math.max(0, percent)) / 100) * c;
   return `
-    <svg width="46" height="46" viewBox="0 0 44 44" style="transform:rotate(-90deg);flex:none">
+    <svg width="46" height="46" viewBox="0 0 44 44" aria-hidden="true" style="transform:rotate(-90deg);flex:none">
       <circle cx="22" cy="22" r="${r}" fill="none" stroke="var(--garis)" stroke-width="5" />
       <circle cx="22" cy="22" r="${r}" fill="none" stroke="${color}" stroke-width="5" 
               stroke-dasharray="${c}" stroke-dashoffset="${offset}" stroke-linecap="round" />
@@ -267,7 +320,8 @@ function grafikPaguRealisasi(data) {
         </div>
       </div>`;
   }).join("");
-  return `<div class="graf-hbar" role="img" aria-label="Perbandingan pagu dan realisasi per komponen">${baris}</div>
+  const ringkas = daftar.map((k) => `${k.nama}: pagu ${rp(k.anggaran)}, realisasi ${rp(k.realisasi)}`).join(". ");
+  return `<div class="graf-hbar" role="img" aria-label="Perbandingan pagu dan realisasi ${daftar.length} komponen terbesar. ${esc(ringkas)}">${baris}</div>
     <div class="chart-legend">
       <span><span class="titik" style="background:#8FB0C0"></span>Pagu</span>
       <span><span class="titik" style="background:var(--hijau2)"></span>Realisasi</span>
@@ -290,7 +344,8 @@ function grafikTahapBertumpuk(tahap) {
     const w2 = warna[i % warna.length];
     return `<span><i style="background:${w2}"></i>${esc(t.nama)} <b>${rp(t.realisasi)}</b></span>`;
   }).join("");
-  return `<div class="graf-stack" role="img" aria-label="Realisasi per tahap">${segs}</div>
+  const ringkas = daftar.map((t) => `${t.nama}: ${rp(t.realisasi)} (${pct(t.persen)})`).join(". ");
+  return `<div class="graf-stack" role="img" aria-label="Realisasi per tahap. ${esc(ringkas)}">${segs}</div>
     <div class="graf-stack-legenda">${legenda}</div>`;
 }
 
@@ -361,11 +416,12 @@ function grafikSaldo(S, masa = S.masaGrafik) {
   const dekat = Math.abs(yAt(akhir.kas) - yAt(akhir.bank)) < 14;
   const html = `
     <div class="chart-wrap">
-      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Tren saldo kas dan bank">
+      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Tren saldo kas dan bank ${masa} bulan terakhir. Saldo kas ${rp(akhir.kas)}, saldo bank ${rp(akhir.bank)}.">
         ${garisY}${labelX}
         ${seri("bank", bankWarna, dekat ? 13 : -6)}
         ${seri("kas", kasWarna, -6)}
       </svg>
+      <p class="sr-only">${data.map((d) => `${d.label}: saldo kas ${rp(d.kas)}, saldo bank ${rp(d.bank)}`).join(". ")}</p>
       <div class="chart-nilai">
         <span><i style="background:${kasWarna}"></i>Saldo Kas <b>${rp(akhir.kas)}</b></span>
         <span><i style="background:${bankWarna}"></i>Saldo Bank <b>${rp(akhir.bank)}</b></span>
@@ -472,6 +528,42 @@ function viewDashboard() {
     : `<div class="tindak-kosong"><span class="tindak-ikon hijau">${ikon("centang")}</span>
         Tidak ada administrasi yang perlu ditindaklanjuti.</div>`;
 
+  const l = S.lembaga || {};
+  const terisi = (v) => String(v ?? "").trim() !== "";
+  const tugas = [
+    { judul: "Identitas lembaga", ket: "Nama, NPSN, alamat, kepala, dan bendahara",
+      selesai: ["nama", "npsn", "alamat", "kepala", "bendahara"].every((k) => terisi(l[k])),
+      aksi: "gantiView('lembaga')", label: "Lengkapi" },
+    { judul: "Rekening bank", ket: "Bank, nomor rekening, dan nama pemilik",
+      selesai: ["bank", "no_rekening", "nama_rekening"].every((k) => terisi(l[k])),
+      aksi: "gantiView('lembaga')", label: "Lengkapi" },
+    { judul: "Saldo awal", ket: "Saldo kas/bank awal tahun",
+      selesai: !!(S.saldoAwal && (Number(S.saldoAwal.kas) || Number(S.saldoAwal.bank))),
+      aksi: "bukaDataSaldo()", label: "Atur saldo" },
+    { judul: "Pagu anggaran", ket: "Pagu per kode rekening",
+      selesai: Number(r.total_pagu) > 0,
+      aksi: "gantiView('anggaran')", label: "Isi pagu" },
+    { judul: "Tahap penyaluran", ket: "Tahap penerimaan dana",
+      selesai: (S.tahap || []).length > 0,
+      aksi: "gantiView('tahap')", label: "Atur tahap" },
+    { judul: "Sumber dana", ket: "Sumber penerimaan BOS",
+      selesai: (S.sumber || []).length > 0,
+      aksi: "gantiView('tahap')", label: "Atur sumber" },
+    { judul: "Rekanan & toko", ket: "Penyedia barang/jasa",
+      selesai: (S.rekanan || []).length > 0,
+      aksi: "gantiView('rekanan')", label: "Tambah rekanan" },
+  ];
+  const selesaiTugas = tugas.filter((t) => t.selesai).length;
+  const persenTugas = Math.round((selesaiTugas / tugas.length) * 100);
+  const daftarTugas = tugas.map((t) => `
+    <div class="tugas-item ${t.selesai ? "selesai" : "belum"}">
+      <span class="tugas-ikon">${t.selesai ? ikon("centang") : ikon("peringatan")}</span>
+      <div class="tugas-teks"><b>${t.judul}</b><span>${t.ket}</span></div>
+      ${t.selesai
+        ? `<span class="lencana hijau">Lengkap</span>`
+        : `<button type="button" class="tbl putih kecil" onclick="${t.aksi}">${t.label}</button>`}
+    </div>`).join("");
+
   el("isi").innerHTML = `
     <div class="grid k4">
       ${kartu.map((k) => `
@@ -493,6 +585,20 @@ function viewDashboard() {
         ${tindak.length ? `<span class="lencana kuning">${tindak.length} hal</span>` : ""}
       </div>
       <div class="badan">${perhatian}</div>
+    </div>
+
+    <div class="kartu tugas-kartu" style="margin-top:18px">
+      <div class="kepala">
+        <h2>Kelengkapan administrasi</h2>
+        <span class="lencana ${selesaiTugas === tugas.length ? "hijau" : "kuning"}">${selesaiTugas}/${tugas.length} lengkap</span>
+      </div>
+      <div class="badan">
+        <div class="tugas-kemajuan">
+          <div class="bar"><span style="width:${persenTugas}%"></span></div>
+          <span class="info-kecil">${persenTugas}% administrasi dasar siap</span>
+        </div>
+        <div class="tugas-daftar">${daftarTugas}</div>
+      </div>
     </div>
 
     <div class="grid k2" style="margin-top:18px">
@@ -707,6 +813,7 @@ async function viewRekanan() {
           <label for="f-rek-cari">Cari rekanan</label>
           <input type="text" id="f-rek-cari" placeholder="Nama, jenis, alamat, NPWP…">
         </div>
+        <div class="hasil-cari" id="hasil-rek" aria-live="polite"></div>
       </div>
       <div class="badan tanpa">
         <div class="tabel-bungkus">
@@ -720,13 +827,7 @@ async function viewRekanan() {
       </div>
     </div>`;
 
-  const cariRek = el("f-rek-cari");
-  if (cariRek) cariRek.oninput = () => {
-    const q = cariRek.value.trim().toLowerCase();
-    document.querySelectorAll("#isi tbody tr[data-cari]").forEach((tr) => {
-      tr.hidden = !!q && !tr.dataset.cari.includes(q);
-    });
-  };
+  pasangSaringTabel("f-rek-cari", "hasil-rek", "#isi table", "rekanan");
 }
 
 function formRekanan(id) {
@@ -2189,6 +2290,7 @@ async function viewAnggaran() {
           <label for="f-pagu-cari">Cari kode atau uraian</label>
           <input type="text" id="f-pagu-cari" placeholder="Kode rekening atau nama…">
         </div>
+        <div class="hasil-cari" id="hasil-pagu" aria-live="polite"></div>
       </div>
       <div class="badan">
         <div class="peringatan info">Ubah angka pada kolom <b>Anggaran</b> lalu klik
@@ -2209,21 +2311,28 @@ async function viewAnggaran() {
 
   el("pilih-tahap-anggaran").onchange = (e) => { S.paguTahap = e.target.value; viewAnggaran(); };
   const cariPagu = el("f-pagu-cari");
-  if (cariPagu) cariPagu.oninput = () => {
-    const q = cariPagu.value.trim().toLowerCase();
-    const rows = [...document.querySelectorAll("#tabel-anggaran tbody tr[data-level]")];
-    const cocok = rows.map((tr) => !q || tr.dataset.cari.includes(q));
-    rows.forEach((tr, i) => {
-      if (!q || cocok[i]) { tr.hidden = false; return; }
-      const level = Number(tr.dataset.level);
-      let ada = false;
-      for (let j = i + 1; j < rows.length; j++) {
-        if (Number(rows[j].dataset.level) <= level) break;
-        if (cocok[j]) { ada = true; break; }
-      }
-      tr.hidden = !(tr.classList.contains("kelompok") && ada);
-    });
-  };
+  if (cariPagu) {
+    const terapkanPagu = () => {
+      const q = cariPagu.value.trim().toLowerCase();
+      const rows = [...document.querySelectorAll("#tabel-anggaran tbody tr[data-level]")];
+      const cocok = rows.map((tr) => !q || tr.dataset.cari.includes(q));
+      rows.forEach((tr, i) => {
+        if (!q || cocok[i]) { tr.hidden = false; return; }
+        const level = Number(tr.dataset.level);
+        let ada = false;
+        for (let j = i + 1; j < rows.length; j++) {
+          if (Number(rows[j].dataset.level) <= level) break;
+          if (cocok[j]) { ada = true; break; }
+        }
+        tr.hidden = !(tr.classList.contains("kelompok") && ada);
+      });
+      const tampil = rows.filter((tr) => !tr.hidden).length;
+      const hasil = el("hasil-pagu");
+      if (hasil) hasil.textContent = `Menampilkan ${tampil} dari ${rows.length} baris`;
+    };
+    cariPagu.oninput = terapkanPagu;
+    terapkanPagu();
+  }
   document.querySelectorAll(".pagu-in").forEach((i) => {
     i.addEventListener("input", () => {
       S.paguEdit[i.dataset.kode] = Number(i.value) || 0;
@@ -2871,6 +2980,7 @@ async function viewAset() {
           <label for="f-aset-cari">Cari aset</label>
           <input type="text" id="f-aset-cari" placeholder="Nama barang, kode, lokasi, kondisi…">
         </div>
+        <div class="hasil-cari" id="hasil-aset" aria-live="polite"></div>
       </div>
       <div class="badan tanpa">
         <div class="tabel-bungkus">
@@ -2887,13 +2997,7 @@ async function viewAset() {
       </div>
     </div>`;
 
-  const cariAset = el("f-aset-cari");
-  if (cariAset) cariAset.oninput = () => {
-    const q = cariAset.value.trim().toLowerCase();
-    document.querySelectorAll("#isi tbody tr[data-cari]").forEach((tr) => {
-      tr.hidden = !!q && !tr.dataset.cari.includes(q);
-    });
-  };
+  pasangSaringTabel("f-aset-cari", "hasil-aset", "#isi table", "aset");
 }
 
 function formAset(a) {
@@ -3600,7 +3704,7 @@ async function viewData() {
   const barisCadangan = cadangan.map((b) => {
     const jenis = b.keamanan ? "sebelum pulih" : (b.otomatis ? "otomatis" : "manual");
     const warna = b.keamanan ? "merah" : (b.otomatis ? "abu" : "hijau");
-    return `<tr>
+    return `<tr data-cari="${esc([b.waktu, jenis, b.berkas].filter(Boolean).join(" ").toLowerCase())}">
       <td class="k">${esc(b.waktu)}</td>
       <td><span class="lencana ${warna}">${jenis}</span> ${esc(b.berkas)}</td>
       <td class="n">${ukuranBerkas(b.ukuran)}</td>
@@ -3617,7 +3721,7 @@ async function viewData() {
     const btnLihat = (x.objek || x.sebelum || x.sesudah)
       ? `<td class="n"><button class="tbl putih kecil" onclick="lihatDetailLog(${id})">Lihat</button></td>`
       : "";
-    return `<tr class="tabel compact${diffClass}"><td class="k">${esc(x.waktu)}</td>
+    return `<tr class="tabel compact${diffClass}" data-cari="${esc([x.waktu, x.aksi, x.detail].filter(Boolean).join(" ").toLowerCase())}"><td class="k">${esc(x.waktu)}</td>
       <td><span class="lencana abu">${esc(x.aksi)}</span></td><td>${esc(x.detail || "")}</td>${btnLihat}</tr>`;
   }).join("");
 
@@ -3669,8 +3773,15 @@ async function viewData() {
               <button class="tbl putih" onclick="viewData()">Muat ulang daftar</button>
             </div>
           </div>
+          <div class="saring">
+            <div class="cari">
+              <label for="f-backup-cari">Cari cadangan</label>
+              <input type="text" id="f-backup-cari" placeholder="Waktu, jenis, atau nama berkas…">
+            </div>
+            <div class="hasil-cari" id="hasil-backup" aria-live="polite"></div>
+          </div>
           <div class="badan tanpa"><div class="tabel-bungkus">
-            <table class="tabel compact">
+            <table class="tabel compact" id="tabel-cadangan">
               <thead><tr><th style="width:160px">Waktu</th><th>Berkas</th>
                 <th style="width:90px" class="n">Ukuran</th><th style="width:180px"></th></tr></thead>
               <tbody>${barisCadangan || `<tr><td colspan="4" class="kosong">Belum ada cadangan.</td></tr>`}</tbody>
@@ -3755,8 +3866,15 @@ async function viewData() {
         </div>
         <div class="kartu">
           <div class="kepala"><h2>Riwayat Perubahan (Log)</h2><div class="ket">200 aktivitas terakhir</div></div>
+          <div class="saring">
+            <div class="cari">
+              <label for="f-log-cari">Cari aktivitas</label>
+              <input type="text" id="f-log-cari" placeholder="Waktu, aksi, atau detail…">
+            </div>
+            <div class="hasil-cari" id="hasil-log" aria-live="polite"></div>
+          </div>
           <div class="badan tanpa"><div class="tabel-bungkus" style="max-height: 400px; overflow-y: auto">
-            <table class="tabel compact">
+            <table class="tabel compact" id="tabel-log">
               <thead><tr><th style="width:140px">Waktu</th><th style="width:100px">Aksi</th><th>Detail</th></tr></thead>
               <tbody>${barisLog || `<tr><td colspan="3" class="kosong">Belum ada aktivitas.</td></tr>`}</tbody>
             </table>
@@ -3765,6 +3883,8 @@ async function viewData() {
       </div>
     </div>
   `;
+  pasangSaringTabel("f-backup-cari", "hasil-backup", "#tabel-cadangan", "cadangan");
+  pasangSaringTabel("f-log-cari", "hasil-log", "#tabel-log", "aktivitas");
 }
 
 async function buatBackup() {
@@ -3824,7 +3944,7 @@ async function viewPembaruan() {
   const baris = riwayat.map((r) => {
     const warna = r.status === "berhasil" ? "hijau"
       : (r.status === "rollback" || r.status === "gagal" ? "merah" : "abu");
-    return `<tr>
+    return `<tr data-cari="${esc([r.waktu, r.versi_asal, r.versi_tujuan, r.status, r.pesan].filter(Boolean).join(" ").toLowerCase())}">
       <td class="k">${esc(r.waktu || "")}</td>
       <td>${esc(r.versi_asal || "?")} → <b>${esc(r.versi_tujuan || "?")}</b></td>
       <td><span class="lencana ${warna}">${esc(r.status || "")}</span></td>
@@ -3874,8 +3994,15 @@ async function viewPembaruan() {
     <div class="kartu" style="margin-top:18px">
       <div class="kepala"><h2>Riwayat Pembaruan</h2>
         <div class="ket">${riwayat.length} catatan terakhir</div></div>
+      <div class="saring">
+        <div class="cari">
+          <label for="f-update-cari">Cari riwayat</label>
+          <input type="text" id="f-update-cari" placeholder="Waktu, versi, status, atau keterangan…">
+        </div>
+        <div class="hasil-cari" id="hasil-update" aria-live="polite"></div>
+      </div>
       <div class="badan tanpa"><div class="tabel-bungkus">
-        <table class="tabel compact">
+        <table class="tabel compact" id="tabel-update">
           <thead><tr><th style="width:150px">Waktu</th><th style="width:180px">Versi</th>
             <th style="width:100px">Status</th><th>Keterangan</th></tr></thead>
           <tbody>${baris || `<tr><td colspan="4" class="kosong">Belum ada riwayat pembaruan.</td></tr>`}</tbody>
@@ -3894,6 +4021,7 @@ async function viewPembaruan() {
         </ul>
       </div>
     </div>`;
+  pasangSaringTabel("f-update-cari", "hasil-update", "#tabel-update", "riwayat");
   PAKET_UPDATE = null;
 }
 
@@ -4124,12 +4252,18 @@ async function pulihkanBackup(berkas) {
 }
 
 /* ----------------------------------------------------------------- modal -- */
+let fokusSebelumModal = null;
+
 function bukaModal(judul, isi, opsi = {}) {
   const m = el("modal");
+  fokusSebelumModal = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   m.className = "modal" + (opsi.lebar ? " lebar" : "");
+  m.setAttribute("role", "dialog");
+  m.setAttribute("aria-modal", "true");
+  m.setAttribute("aria-labelledby", "judul-modal");
   m.innerHTML = `
     <div class="kotak">
-      <div class="kepala"><h3>${esc(judul)}</h3>
+      <div class="kepala"><h3 id="judul-modal">${esc(judul)}</h3>
         <button class="tutup" onclick="tutupModal()" aria-label="Tutup">×</button></div>
       <div class="badan">${isi}</div>
       <div class="kaki">
@@ -4138,6 +4272,22 @@ function bukaModal(judul, isi, opsi = {}) {
       </div>
     </div>`;
   m.onclick = (e) => { if (e.target === m) tutupModal(); };
+  m.onkeydown = (e) => {
+    if (e.key !== "Tab") return;
+    const fokus = [...m.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+      .filter((x) => !x.disabled && x.offsetParent !== null);
+    if (!fokus.length) return;
+    const pertama = fokus[0], terakhir = fokus[fokus.length - 1];
+    if (e.shiftKey && document.activeElement === pertama) {
+      e.preventDefault(); terakhir.focus();
+    } else if (!e.shiftKey && document.activeElement === terakhir) {
+      e.preventDefault(); pertama.focus();
+    }
+  };
+  requestAnimationFrame(() => {
+    const target = m.querySelector(".badan input:not([type=hidden]), .badan select, .badan textarea, .badan button, .kaki button");
+    target?.focus();
+  });
   const btn = el("btn-modal-simpan");
   if (btn && opsi.simpan) {
     btn.onclick = async () => {
@@ -4160,32 +4310,56 @@ function bukaModal(judul, isi, opsi = {}) {
 
 function tutupModal() {
   const m = el("modal");
+  if (!m) return;
   m.className = "modal-tutup";
   m.innerHTML = "";
+  m.removeAttribute("role");
+  m.removeAttribute("aria-modal");
+  m.removeAttribute("aria-labelledby");
+  if (fokusSebelumModal && document.contains(fokusSebelumModal)) {
+    try { fokusSebelumModal.focus(); } catch (e) { /* abaikan */ }
+  }
+  fokusSebelumModal = null;
 }
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
-    if (el("modal").className.includes("modal")) tutupModal();
+    if (el("modal").classList.contains("modal")) tutupModal();
     document.getElementById("app")?.classList.remove("menu-terbuka");
+    el("btn-menu")?.setAttribute("aria-expanded", "false");
   }
 });
 
 /* ------------------------------------------------------------------ init -- */
 const appEl = document.getElementById("app");
-try {
-  if (localStorage.getItem("bos-sidebar-ciut") === "1") appEl.classList.add("sidebar-ciut");
-} catch (e) { /* localStorage tidak tersedia: abaikan */ }
-el("btn-ciut")?.addEventListener("click", () => {
-  appEl.classList.toggle("sidebar-ciut");
-  try {
-    localStorage.setItem("bos-sidebar-ciut", appEl.classList.contains("sidebar-ciut") ? "1" : "0");
-  } catch (e) { /* abaikan */ }
-});
-el("btn-menu")?.addEventListener("click", () => appEl.classList.toggle("menu-terbuka"));
-el("tirai")?.addEventListener("click", () => appEl.classList.remove("menu-terbuka"));
+let ciutAwal = false;
+try { ciutAwal = localStorage.getItem("bos-sidebar-ciut") === "1"; } catch (e) { /* abaikan */ }
+if (ciutAwal) appEl.classList.add("sidebar-ciut");
+
+function aturCiut(ciut) {
+  appEl.classList.toggle("sidebar-ciut", ciut);
+  const b = el("btn-ciut");
+  if (b) {
+    const teks = ciut ? "Buka menu samping" : "Ciutkan menu samping";
+    b.setAttribute("aria-expanded", String(!ciut));
+    b.setAttribute("aria-label", teks);
+    b.title = teks;
+  }
+  try { localStorage.setItem("bos-sidebar-ciut", ciut ? "1" : "0"); } catch (e) { /* abaikan */ }
+}
+
+function aturMenu(buka) {
+  appEl.classList.toggle("menu-terbuka", buka);
+  el("btn-menu")?.setAttribute("aria-expanded", String(buka));
+}
+
+aturCiut(ciutAwal);
+aturMenu(false);
+el("btn-ciut")?.addEventListener("click", () => aturCiut(!appEl.classList.contains("sidebar-ciut")));
+el("btn-menu")?.addEventListener("click", () => aturMenu(!appEl.classList.contains("menu-terbuka")));
+el("tirai")?.addEventListener("click", () => aturMenu(false));
 el("nav")?.addEventListener("click", (e) => {
-  if (e.target.closest("button[data-view]")) appEl.classList.remove("menu-terbuka");
+  if (e.target.closest("button[data-view]")) aturMenu(false);
 });
 
 document.querySelectorAll("#nav button").forEach((b) => {
