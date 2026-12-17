@@ -3789,13 +3789,24 @@ async function viewData() {
   let log = [];
   let cadangan = [];
   let folder = "data/backup";
+  let folderTerjadwal = "data/backup/terjadwal";
   let terakhirUnduh = null;
+  let intervalHari = 3;
+  let batasTerjadwal = 10;
+  let jumlahTerjadwal = 0;
   try {
     const [l, b] = await Promise.all([api("/log"), api("/backup")]);
     log = l;
     cadangan = b.daftar || [];
     folder = b.folder || folder;
+    folderTerjadwal = b.folder_terjadwal || folderTerjadwal;
     terakhirUnduh = b.terakhir_unduh || null;
+    intervalHari = Number(b.interval_hari) || intervalHari;
+    batasTerjadwal = Number(b.batas_terjadwal) || batasTerjadwal;
+    jumlahTerjadwal = Number(b.jumlah_terjadwal);
+    if (!Number.isFinite(jumlahTerjadwal)) {
+      jumlahTerjadwal = cadangan.filter((x) => x.terjadwal).length;
+    }
   } catch (e) { toast(e.message, true); }
 
   const tab = S.dataTab || "cadangan";
@@ -3810,13 +3821,25 @@ async function viewData() {
     : "Cadangan belum pernah diunduh keluar aplikasi.";
 
   const barisCadangan = cadangan.map((b) => {
-    const jenis = b.keamanan ? "sebelum pulih" : (b.otomatis ? "otomatis" : "manual");
-    const warna = b.keamanan ? "merah" : (b.otomatis ? "abu" : "hijau");
-    return `<tr data-cari="${esc([b.waktu, jenis, b.berkas].filter(Boolean).join(" ").toLowerCase())}">
+    const jenis = b.terjadwal ? "terjadwal"
+      : (b.keamanan ? "sebelum pulih" : (b.otomatis ? "otomatis" : "manual"));
+    const warna = b.terjadwal ? "biru"
+      : (b.keamanan ? "merah" : (b.otomatis ? "abu" : "hijau"));
+    const nilaiInti = b.integritas || "";
+    const intiLabel = !nilaiInti ? "belum diperiksa"
+      : (nilaiInti === "ok" ? "ok" : "gagal");
+    const intiWarna = !nilaiInti ? "abu" : (nilaiInti === "ok" ? "hijau" : "merah");
+    const intiJudul = nilaiInti && nilaiInti !== "ok"
+      ? ` title="${esc(nilaiInti)}"` : "";
+    const intiDiperiksa = b.diperiksa ? ` · ${esc(b.diperiksa)}` : "";
+    return `<tr data-cari="${esc([b.waktu, jenis, b.berkas, intiLabel].filter(Boolean).join(" ").toLowerCase())}">
       <td class="k">${esc(b.waktu)}</td>
       <td><span class="lencana ${warna}">${jenis}</span> ${esc(b.berkas)}</td>
       <td class="n">${ukuranBerkas(b.ukuran)}</td>
+      <td class="n"><span class="lencana ${intiWarna}"${intiJudul}>${intiLabel}</span><span class="info-kecil">${intiDiperiksa}</span></td>
       <td class="n"><button class="tbl putih kecil"
+        onclick="periksaBackup('${esc(b.berkas)}')">Periksa</button>
+        <button class="tbl putih kecil"
         onclick="unduhBackup('${esc(b.berkas)}')">Unduh</button>
         <button class="tbl putih kecil"
         onclick="pulihkanBackup('${esc(b.berkas)}')">Pulihkan</button></td>
@@ -3868,12 +3891,23 @@ async function viewData() {
       <div class="grid k21">
         <div class="kartu">
           <div class="kepala"><h2>Cadangan (backup)</h2>
-            <div class="ket">${cadangan.length} berkas cadangan</div></div>
+            <div class="ket">${cadangan.length} berkas · ${jumlahTerjadwal} terjadwal</div></div>
           <div class="badan">
             <div class="info-kecil">Cadangan <b>otomatis</b> dibuat setiap ada perubahan. Folder: <code>${esc(folder)}</code>.</div>
+            <div class="info-kecil" style="margin-top:10px;padding:10px;border-radius:8px;background:#f7faf8">
+              <b>Snapshot terjadwal</b> dibuat paling cepat setiap
+              <b>${esc(intervalHari)} hari</b> ke <code>${esc(folderTerjadwal)}</code>,
+              disimpan maksimal <b>${esc(batasTerjadwal)}</b> snapshot.
+              <div style="margin-top:8px;display:flex;gap:8px;align-items:end;flex-wrap:wrap">
+                <label class="lapangan" style="max-width:130px"><span>Interval (hari)</span>
+                  <input type="number" id="interval-backup-terjadwal" min="1" max="30" step="1" value="${esc(intervalHari)}"></label>
+                <button class="tbl putih kecil" onclick="simpanIntervalBackup()">Simpan interval</button>
+              </div>
+              <div style="margin-top:6px">Cadangan lokal tidak menggantikan salinan di media lain. Unduh berkas penting secara manual.</div>
+            </div>
             <div class="info-kecil" style="margin-top:10px;padding:10px;border-radius:8px;background:${unduhPerlu ? '#fff4e5' : '#f7faf8'}">
               ${infoUnduh}
-              ${unduhPerlu ? "<br><b>Segera unduh cadangan ke flashdisk, OneDrive, atau folder lain.</b>" : ""}
+              ${unduhPerlu ? "<br><b>Segera unduh cadangan ke flashdisk atau folder lain di luar komputer ini.</b>" : ""}
             </div>
             <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
               <button class="tbl" onclick="buatBackup()">Buat cadangan sekarang</button>
@@ -3891,8 +3925,10 @@ async function viewData() {
           <div class="badan tanpa"><div class="tabel-bungkus">
             <table class="tabel compact" id="tabel-cadangan">
               <thead><tr><th style="width:160px">Waktu</th><th>Berkas</th>
-                <th style="width:90px" class="n">Ukuran</th><th style="width:180px"></th></tr></thead>
-              <tbody>${barisCadangan || `<tr><td colspan="4" class="kosong">Belum ada cadangan.</td></tr>`}</tbody>
+                <th style="width:90px" class="n">Ukuran</th>
+                <th style="width:170px" class="n">Integritas</th>
+                <th style="width:230px"></th></tr></thead>
+              <tbody>${barisCadangan || `<tr><td colspan="5" class="kosong">Belum ada cadangan.</td></tr>`}</tbody>
             </table>
           </div></div>
         </div>
@@ -3998,7 +4034,35 @@ async function viewData() {
 async function buatBackup() {
   try {
     const d = await api("/backup", { method: "POST" });
-    toast("Cadangan dibuat: " + (d.berkas || "-").split(/[\\/]/).pop());
+    if (d.integritas && d.integritas !== "ok") {
+      toast("Cadangan dibuat, tetapi pemeriksaan integritas gagal: " + d.integritas, true);
+    } else {
+      toast("Cadangan dibuat: " + (d.berkas || "-").split(/[\\/]/).pop());
+    }
+    await viewData();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function simpanIntervalBackup() {
+  const hari = Number(el("interval-backup-terjadwal")?.value);
+  try {
+    const d = await api("/backup/interval", {
+      method: "POST",
+      body: JSON.stringify({ hari }),
+    });
+    toast("Interval backup terjadwal disimpan: " + d.interval_hari + " hari.");
+    await viewData();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function periksaBackup(nama) {
+  try {
+    const d = await api("/backup/periksa", {
+      method: "POST",
+      body: JSON.stringify({ berkas: nama }),
+    });
+    if (d.ok) toast("Integritas " + nama + ": ok.");
+    else toast("Integritas " + nama + ": " + d.integritas, true);
     await viewData();
   } catch (e) { toast(e.message, true); }
 }
@@ -4352,10 +4416,13 @@ async function pulihkanBackup(berkas) {
   );
   if (!yakin) return;
   try {
-    await api("/backup/pulihkan", { method: "POST", body: JSON.stringify({ berkas }) });
+    const d = await api("/backup/pulihkan", {
+      method: "POST",
+      body: JSON.stringify({ berkas }),
+    });
     await boot();
     await viewData();
-    toast("Data dipulihkan dari " + berkas + ".");
+    toast("Data dipulihkan dari " + berkas + ". Integritas: " + (d.integritas || "ok") + ".");
   } catch (e) { toast(e.message, true); }
 }
 

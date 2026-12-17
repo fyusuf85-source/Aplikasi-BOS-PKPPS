@@ -1109,6 +1109,464 @@ def test_pindah_cloud_tolak_tulis():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_backup_terjadwal_jadwal_dan_meta():
+    """Snapshot terjadwal dibuat hanya saat jatuh tempo; interval di meta."""
+    import shutil
+    import time
+
+    tmp = tempfile.mkdtemp(prefix="bos-terjadwal-")
+    lama = (store.DATA_DIR, store.DB_PATH, store.BACKUP_DIR)
+    batas_lama = store.BATAS_BACKUP.get("terjadwal")
+    store.DATA_DIR = tmp
+    store.DB_PATH = os.path.join(tmp, "bos.db")
+    store.BACKUP_DIR = os.path.join(tmp, "backup")
+    try:
+        store.init_db()
+        con = store.koneksi()
+        try:
+            assert store.interval_backup_terjadwal(con) == 3
+
+            assert store.simpan_interval_backup_terjadwal(con, 5) == 5
+            assert store.interval_backup_terjadwal(con) == 5
+            for buruk in (0, 31, "x", True, 2.5, None, "", -1, 100):
+                try:
+                    store.simpan_interval_backup_terjadwal(con, buruk)
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError(f"Interval tidak sah seharusnya ditolak: {buruk!r}")
+            assert store.interval_backup_terjadwal(con) == 5
+            assert store.simpan_interval_backup_terjadwal(con, 3) == 3
+
+            # Belum ada snapshot -> langsung jatuh tempo.
+            pertama = store.backup_terjadwal(con)
+            assert pertama["dibuat"] is True
+            assert pertama["alasan"] == "jatuh tempo"
+            assert pertama["integritas"] == "ok"
+            assert pertama["berkas"].startswith("terjadwal/terjadwal-")
+            assert store.POLA_TERJADWAL.match(os.path.basename(pertama["berkas"]))
+            assert os.path.isfile(pertama["path"])
+            assert os.path.dirname(pertama["path"]) == store.folder_terjadwal()
+            assert len(store._berkas_terjadwal()) == 1
+
+            # Dipanggil lagi sebelum jatuh tempo -> tidak membuat snapshot baru.
+            kedua = store.backup_terjadwal(con)
+            assert kedua["dibuat"] is False
+            assert kedua["alasan"] == "belum jatuh tempo"
+            assert len(store._berkas_terjadwal()) == 1
+
+            # Mundurkan mtime melewati interval 3 hari -> jatuh tempo.
+            lama_waktu = time.time() - 4 * 86400
+            os.utime(pertama["path"], (lama_waktu, lama_waktu))
+            time.sleep(1.05)  # pastikan nama snapshot baru berbeda (resolusi detik)
+            ketiga = store.backup_terjadwal(con)
+            assert ketiga["dibuat"] is True
+            assert ketiga["alasan"] == "jatuh tempo"
+            assert ketiga["berkas"] != pertama["berkas"]
+            assert len(store._berkas_terjadwal()) == 2
+
+            # Retensi terjadwal mengikuti BATAS_BACKUP["terjadwal"].
+            store.BATAS_BACKUP["terjadwal"] = 2
+            time.sleep(1.05)
+            keempat = store.backup_terjadwal(con, paksa=True)
+            assert keempat["dibuat"] is True
+            assert keempat["alasan"] == "dipaksa"
+            assert len(store._berkas_terjadwal()) == 2
+
+            status = store.status_backup_terjadwal(con)
+            assert status["interval_hari"] == 3
+            assert status["batas"] == 2
+            assert status["jumlah"] == 2
+            assert status["terakhir"] and status["berikutnya"]
+            jumlah_log = con.execute(
+                "SELECT COUNT(*) FROM log WHERE aksi='backup-terjadwal'"
+            ).fetchone()[0]
+            assert jumlah_log >= 3
+        finally:
+            con.close()
+    finally:
+        if batas_lama is None:
+            store.BATAS_BACKUP.pop("terjadwal", None)
+        else:
+            store.BATAS_BACKUP["terjadwal"] = batas_lama
+        store.DATA_DIR, store.DB_PATH, store.BACKUP_DIR = lama
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_backup_terjadwal_daftar_validasi_dan_periksa():
+    """Daftar/verifikasi snapshot terjadwal dan validasi path tetap ketat."""
+    import shutil
+
+    tmp = tempfile.mkdtemp(prefix="bos-terjadwal-daftar-")
+    lama = (store.DATA_DIR, store.DB_PATH, store.BACKUP_DIR)
+    store.DATA_DIR = tmp
+    store.DB_PATH = os.path.join(tmp, "bos.db")
+    store.BACKUP_DIR = os.path.join(tmp, "backup")
+    try:
+        store.init_db()
+        con = store.koneksi()
+        try:
+            manual_path = store.backup_db("bos")
+            assert manual_path
+            manual = os.path.basename(manual_path)
+            jadwal = store.backup_terjadwal(con)
+            assert jadwal["dibuat"] is True
+            rel_jadwal = jadwal["berkas"]
+
+            daftar = store.daftar_backup()
+            entri_manual = next((x for x in daftar if x["berkas"] == manual), None)
+            entri_jadwal = next((x for x in daftar if x["berkas"] == rel_jadwal), None)
+            assert entri_manual is not None
+            assert entri_manual["terjadwal"] is False
+            assert entri_manual["otomatis"] is False
+            assert entri_manual["keamanan"] is False
+            assert entri_manual.get("integritas") in (None, "")
+            assert entri_jadwal is not None
+            assert entri_jadwal["terjadwal"] is True
+            assert entri_jadwal["otomatis"] is False
+            assert entri_jadwal["keamanan"] is False
+            assert entri_jadwal["integritas"] == "ok"
+            assert entri_jadwal["diperiksa"]
+
+            hasil_manual = store.periksa_backup(manual)
+            assert hasil_manual["ok"] is True
+            assert hasil_manual["integritas"] == "ok"
+            assert hasil_manual["berkas"] == manual
+            daftar2 = store.daftar_backup()
+            entri_manual2 = next(x for x in daftar2 if x["berkas"] == manual)
+            assert entri_manual2["integritas"] == "ok"
+            assert entri_manual2["diperiksa"]
+
+            # Snapshot terjadwal valid dikenali oleh resolver dan pemeriksaan.
+            assert store.berkas_backup(rel_jadwal) == jadwal["path"]
+            assert store.periksa_backup(rel_jadwal)["ok"] is True
+
+            # Database rusak, berkas kosong, dan SQLite tanpa tabel aplikasi ditolak.
+            rusak_nama = "bos-19990101-000000.db"
+            with open(os.path.join(store.BACKUP_DIR, rusak_nama), "wb") as f:
+                f.write(b"bukan database sqlite " * 20)
+            assert store.integritas_database(
+                os.path.join(store.BACKUP_DIR, rusak_nama)) != "ok"
+            hasil_rusak = store.periksa_backup(rusak_nama)
+            assert hasil_rusak["ok"] is False
+            assert hasil_rusak["integritas"] != "ok"
+            entri_rusak = next(x for x in store.daftar_backup() if x["berkas"] == rusak_nama)
+            assert entri_rusak["integritas"] == hasil_rusak["integritas"]
+
+            kosong = os.path.join(store.BACKUP_DIR, "kosong.db")
+            with open(kosong, "wb"):
+                pass
+            assert store.integritas_database(kosong) != "ok"
+
+            bukan_app = os.path.join(store.BACKUP_DIR, "bukan-app.db")
+            c = sqlite3.connect(bukan_app)
+            try:
+                c.execute("CREATE TABLE x (a INTEGER)")
+                c.commit()
+            finally:
+                c.close()
+            assert store.integritas_database(bukan_app) != "ok"
+
+            # Nama berkas terjadwal yang sah hanya bentuk terjadwal/<pola>.db.
+            for buruk in (
+                "terjadwal/../bos.db",
+                "terjadwal\\..\\bos.db",
+                "terjadwal/evil.txt",
+                "terjadwal/",
+                "terjadwal//terjadwal-20260101-000000.db",
+                "terjadwal/sub/terjadwal-20260101-120000.db",
+                "/terjadwal/terjadwal-20260101-123456.db",
+                "C:/terjadwal/terjadwal-20260101-123456.db",
+                "../bos.db",
+                "..\\bos.db",
+                "C:\\Windows\\bos.db",
+                "bos.txt",
+                "",
+            ):
+                try:
+                    store.berkas_backup(buruk)
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError(f"Nama cadangan tidak sah seharusnya ditolak: {buruk!r}")
+
+            try:
+                store.berkas_backup("terjadwal/terjadwal-19990101-000000.db")
+            except FileNotFoundError:
+                pass
+            else:
+                raise AssertionError("Snapshot terjadwal yang tidak ada seharusnya 404")
+        finally:
+            con.close()
+    finally:
+        store.DATA_DIR, store.DB_PATH, store.BACKUP_DIR = lama
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_pulihkan_terjadwal_dan_penolakan_rusak():
+    """Snapshot rusak ditolak sebelum menimpa; kegagalan pulih tidak mengubah data."""
+    import shutil
+
+    tmp = tempfile.mkdtemp(prefix="bos-terjadwal-pulih-")
+    lama = (store.DATA_DIR, store.DB_PATH, store.BACKUP_DIR)
+    store.DATA_DIR = tmp
+    store.DB_PATH = os.path.join(tmp, "bos.db")
+    store.BACKUP_DIR = os.path.join(tmp, "backup")
+    try:
+        store.init_db()
+        con = store.koneksi()
+        con.execute(
+            "INSERT INTO transaksi (tanggal, uraian, dari, ke, nilai) "
+            "VALUES ('2026-01-01', 'DATA SEBELUM', 'Kas', 'Belanja', 1000)"
+        )
+        con.commit()
+        con.close()
+
+        berkas = store.backup_db("bos")
+        assert berkas and store.integritas_database(berkas) == "ok"
+        nama = os.path.basename(berkas)
+
+        con = store.koneksi()
+        con.execute("UPDATE transaksi SET uraian='DATA AKTIF'")
+        con.commit()
+        con.close()
+
+        # Snapshot rusak ditolak sebelum backup pengaman/menimpa database.
+        rusak_nama = "bos-19990101-000000.db"
+        with open(os.path.join(store.BACKUP_DIR, rusak_nama), "wb") as f:
+            f.write(b"rusak" * 30)
+        jumlah_aman = len([
+            f for f in os.listdir(store.BACKUP_DIR) if f.startswith("sebelum-pulih-")
+        ])
+        try:
+            store.pulihkan_db(rusak_nama)
+        except ValueError as e:
+            assert "rusak" in str(e).lower()
+        else:
+            raise AssertionError("Snapshot rusak seharusnya ditolak")
+        assert len([
+            f for f in os.listdir(store.BACKUP_DIR) if f.startswith("sebelum-pulih-")
+        ]) == jumlah_aman
+        con = store.koneksi()
+        assert con.execute("SELECT uraian FROM transaksi").fetchone()[0] == "DATA AKTIF"
+        assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        con.close()
+
+        # Berkas kosong juga ditolak tanpa mengubah database aktif.
+        kosong_nama = "bos-19990101-000001.db"
+        with open(os.path.join(store.BACKUP_DIR, kosong_nama), "wb"):
+            pass
+        try:
+            store.pulihkan_db(kosong_nama)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Berkas cadangan kosong seharusnya ditolak")
+        con = store.koneksi()
+        assert con.execute("SELECT uraian FROM transaksi").fetchone()[0] == "DATA AKTIF"
+        con.close()
+
+        # Gagal setelah menimpa database aktif -> dikembalikan dari backup pengaman.
+        asli_salin = store._salin_sqlite
+        panggilan = {"db": 0}
+
+        def salin_gagal(asal, tujuan):
+            if os.path.normcase(os.path.abspath(tujuan)) == os.path.normcase(
+                    os.path.abspath(store.DB_PATH)):
+                panggilan["db"] += 1
+                asli_salin(asal, tujuan)
+                if panggilan["db"] == 1:
+                    raise RuntimeError("gagal simpan simulasi")
+                return
+            return asli_salin(asal, tujuan)
+
+        store._salin_sqlite = salin_gagal
+        try:
+            try:
+                store.pulihkan_db(nama)
+            except RuntimeError as e:
+                assert "simulasi" in str(e)
+            else:
+                raise AssertionError("Kegagalan pulih seharusnya diteruskan")
+        finally:
+            store._salin_sqlite = asli_salin
+        assert panggilan["db"] >= 2
+        con = store.koneksi()
+        assert con.execute("SELECT uraian FROM transaksi").fetchone()[0] == "DATA AKTIF"
+        assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        con.close()
+
+        # Pulihkan dari snapshot terjadwal valid.
+        con = store.koneksi()
+        try:
+            jadwal = store.backup_terjadwal(con, paksa=True)
+        finally:
+            con.close()
+        assert jadwal["dibuat"] is True and jadwal["integritas"] == "ok"
+        rel = jadwal["berkas"]
+        assert rel.startswith("terjadwal/")
+        con = store.koneksi()
+        con.execute("UPDATE transaksi SET uraian='SETELAH SNAPSHOT'")
+        con.commit()
+        con.close()
+
+        hasil = store.pulihkan_db(rel)
+        assert hasil["ok"] is True
+        assert hasil["berkas"] == rel
+        assert hasil["integritas"] == "ok"
+        assert hasil["cadangan_keamanan"] and os.path.isfile(hasil["cadangan_keamanan"])
+        con = store.koneksi()
+        try:
+            assert con.execute("SELECT uraian FROM transaksi").fetchone()[0] == "DATA AKTIF"
+            assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+            log = con.execute(
+                "SELECT detail FROM log WHERE aksi='pulihkan' ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            assert log and rel in log[0]
+        finally:
+            con.close()
+    finally:
+        store.DATA_DIR, store.DB_PATH, store.BACKUP_DIR = lama
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_backup_terjadwal_http_api():
+    """Endpoint backup terjadwal: status, interval, verifikasi, dan guard tulis."""
+    import http.client
+    import json
+    import shutil
+    import threading
+    from http.server import ThreadingHTTPServer
+
+    tmp = tempfile.mkdtemp(prefix="bos-terjadwal-http-")
+    lama = (store.DATA_DIR, store.DB_PATH, store.BACKUP_DIR)
+    lama_host, lama_origin = app.ALLOWED_HOSTS, app.ALLOWED_ORIGINS
+    lama_pindah, lama_update = app._PINDAH_DIMULAI, app._UPDATE_DIMULAI
+    store.DATA_DIR = tmp
+    store.DB_PATH = os.path.join(tmp, "bos.db")
+    store.BACKUP_DIR = os.path.join(tmp, "backup")
+    store.init_db()
+    con = store.koneksi()
+    con.execute(
+        "INSERT INTO transaksi (tanggal, uraian, dari, ke, nilai) "
+        "VALUES ('2026-01-01', 'DATA HTTP', 'Kas', 'Belanja', 500)"
+    )
+    con.commit()
+    con.close()
+
+    class HandlerUji(app.Handler):
+        def log_message(self, fmt, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), HandlerUji)
+    port = server.server_address[1]
+    app.ALLOWED_HOSTS = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    app.ALLOWED_ORIGINS = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
+    utas = threading.Thread(target=server.serve_forever, daemon=True)
+    utas.start()
+
+    def minta(metode, jalur, data=None):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        body = json.dumps(data or {}).encode("utf-8") if data is not None else None
+        h = {"X-BOS-API": "1"}
+        if body is not None:
+            h["Content-Type"] = "application/json"
+        c.request(metode, jalur, body=body, headers=h)
+        r = c.getresponse()
+        isi = r.read()
+        c.close()
+        return r.status, isi
+
+    try:
+        app._PINDAH_DIMULAI = False
+        app._UPDATE_DIMULAI = False
+
+        st, isi = minta("GET", "/api/backup")
+        assert st == 200, isi
+        d = json.loads(isi)
+        assert d["interval_hari"] == 3
+        assert d["batas_terjadwal"] == 10
+        assert d["folder_terjadwal"].replace("\\", "/").endswith("/terjadwal")
+        assert d["jumlah"] == len(d["daftar"])
+        assert d["jumlah_terjadwal"] >= 1
+        assert d["jadwal"] and d["jadwal"]["dibuat"] is True
+        sched = [x for x in d["daftar"] if x.get("terjadwal")]
+        assert len(sched) == 1
+        assert sched[0]["berkas"].startswith("terjadwal/")
+        assert sched[0]["integritas"] == "ok"
+        jumlah_awal = d["jumlah_terjadwal"]
+
+        # GET berikutnya sebelum jatuh tempo tidak membuat snapshot baru.
+        st, isi = minta("GET", "/api/backup")
+        d2 = json.loads(isi)
+        assert st == 200
+        assert d2["jadwal"] and d2["jadwal"]["dibuat"] is False
+        assert d2["jadwal"]["alasan"] == "belum jatuh tempo"
+        assert d2["jumlah_terjadwal"] == jumlah_awal
+
+        # Ubah interval lewat API; simpan di meta.
+        st, isi = minta("POST", "/api/backup/interval", {"hari": 5})
+        assert st == 200, isi
+        r = json.loads(isi)
+        assert r["ok"] is True and r["interval_hari"] == 5
+        con = store.koneksi()
+        assert store.interval_backup_terjadwal(con) == 5
+        con.close()
+        st, isi = minta("POST", "/api/backup/interval", {"hari": 0})
+        assert st == 400
+        st, isi = minta("POST", "/api/backup/interval", {"hari": "abc"})
+        assert st == 400
+
+        # Backup manual lewat API menjalankan pemeriksaan integritas.
+        st, isi = minta("POST", "/api/backup", {})
+        assert st == 200, isi
+        manual = json.loads(isi)
+        assert manual["ok"] is True
+        assert manual["berkas"] and manual["integritas"] == "ok"
+        assert manual["ukuran"] > 0 and manual["diperiksa"]
+
+        # Periksa snapshot terjadwal + snapshot rusak.
+        rel_sched = sched[0]["berkas"]
+        st, isi = minta("POST", "/api/backup/periksa", {"berkas": rel_sched})
+        assert st == 200, isi
+        periksa = json.loads(isi)
+        assert periksa["ok"] is True and periksa["integritas"] == "ok"
+        rusak_nama = "bos-19990101-000000.db"
+        with open(os.path.join(store.BACKUP_DIR, rusak_nama), "wb") as f:
+            f.write(b"bukan sqlite")
+        st, isi = minta("POST", "/api/backup/periksa", {"berkas": rusak_nama})
+        assert st == 200, isi
+        periksa_rusak = json.loads(isi)
+        assert periksa_rusak["ok"] is False
+        assert periksa_rusak["integritas"] != "ok"
+        st, isi = minta(
+            "POST", "/api/backup/periksa",
+            {"berkas": "terjadwal/terjadwal-19990101-000000.db"},
+        )
+        assert st == 404
+
+        # Pulihkan dari snapshot rusak ditolak dan data aktif tidak berubah.
+        st, isi = minta("POST", "/api/backup/pulihkan", {"berkas": rusak_nama})
+        assert st == 400, isi
+        con = store.koneksi()
+        assert con.execute("SELECT uraian FROM transaksi").fetchone()[0] == "DATA HTTP"
+        con.close()
+
+        # Saat pemindahan/pembaruan berlangsung, endpoint tulis ditolak 409.
+        app._PINDAH_DIMULAI = True
+        assert minta("POST", "/api/backup/interval", {"hari": 4})[0] == 409
+        assert minta("POST", "/api/backup/periksa", {"berkas": rel_sched})[0] == 409
+        assert minta("GET", "/api/backup")[0] == 200
+    finally:
+        server.shutdown()
+        server.server_close()
+        utas.join(timeout=5)
+        app.ALLOWED_HOSTS, app.ALLOWED_ORIGINS = lama_host, lama_origin
+        app._PINDAH_DIMULAI, app._UPDATE_DIMULAI = lama_pindah, lama_update
+        store.DATA_DIR, store.DB_PATH, store.BACKUP_DIR = lama
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 TESTS = [
     test_terbilang,
     test_rupiah,
@@ -1144,6 +1602,10 @@ TESTS = [
     test_status_folder_cloud_bootstrap,
     test_pindah_cloud_aman,
     test_pindah_cloud_tolak_tulis,
+    test_backup_terjadwal_jadwal_dan_meta,
+    test_backup_terjadwal_daftar_validasi_dan_periksa,
+    test_pulihkan_terjadwal_dan_penolakan_rusak,
+    test_backup_terjadwal_http_api,
 ]
 
 

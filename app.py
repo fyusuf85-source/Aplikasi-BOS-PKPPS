@@ -812,10 +812,59 @@ def api_buka_tahun(con, q, body):
 
 def api_backup(con, q, body):
     awalan = str((body or {}).get("awalan") or "bos")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,40}", awalan):
+        raise Api("Awalan cadangan tidak sah.")
     hasil = store.backup_db(awalan)
+    info = {
+        "ok": bool(hasil),
+        "berkas": hasil,
+        "integritas": None,
+        "ukuran": None,
+        "waktu": None,
+        "diperiksa": None,
+    }
+    if hasil:
+        rel = os.path.relpath(hasil, store.BACKUP_DIR).replace(os.sep, "/")
+        try:
+            periksa = store.periksa_backup(rel)
+            info.update({
+                "ok": periksa["ok"],
+                "integritas": periksa["integritas"],
+                "ukuran": periksa["ukuran"],
+                "waktu": periksa["waktu"],
+                "diperiksa": periksa["diperiksa"],
+            })
+        except (ValueError, FileNotFoundError, OSError) as e:
+            info["integritas"] = f"gagal memeriksa: {e}"
     store.catat(con, "backup", hasil or "gagal")
     con.commit()
-    return {"berkas": hasil}
+    return info
+
+
+def api_backup_interval(con, q, body):
+    hari = (body or {}).get("hari")
+    try:
+        interval = store.simpan_interval_backup_terjadwal(con, hari)
+    except ValueError as e:
+        raise Api(str(e))
+    jadwal = store.backup_terjadwal(con)
+    return {"ok": True, "interval_hari": interval, "jadwal": jadwal}
+
+
+def api_backup_periksa(con, q, body):
+    nama = (body or {}).get("berkas")
+    if not nama:
+        nama = _q(q, "nama")
+    try:
+        hasil = store.periksa_backup(nama)
+    except ValueError as e:
+        raise Api(str(e))
+    except FileNotFoundError as e:
+        raise Api(str(e), 404)
+    store.catat(con, "backup-periksa",
+                f"{hasil['berkas']}: {hasil['integritas']}")
+    con.commit()
+    return hasil
 
 
 def _path_di_dalam(anak: str, induk: str) -> bool:
@@ -1373,10 +1422,26 @@ class Handler(BaseHTTPRequestHandler):
                 if metode == "GET":
                     con = store.koneksi()
                     try:
+                        jadwal = None
+                        if not _UPDATE_DIMULAI and not _PINDAH_DIMULAI:
+                            try:
+                                jadwal = store.backup_terjadwal(con)
+                            except Exception:  # noqa: BLE001
+                                traceback.print_exc()
+                        daftar = store.daftar_backup()
+                        status_jadwal = store.status_backup_terjadwal(con)
                         self.json({
-                            "daftar": store.daftar_backup(),
+                            "daftar": daftar,
                             "folder": store.BACKUP_DIR,
                             "terakhir_unduh": store.terakhir_unduh_backup(con),
+                            "folder_terjadwal": status_jadwal["folder"],
+                            "interval_hari": status_jadwal["interval_hari"],
+                            "batas_terjadwal": status_jadwal["batas"],
+                            "jumlah": len(daftar),
+                            "jumlah_terjadwal": status_jadwal["jumlah"],
+                            "jadwal": jadwal,
+                            "terakhir_terjadwal": status_jadwal["terakhir"],
+                            "berikutnya_terjadwal": status_jadwal["berikutnya"],
                         })
                     finally:
                         con.close()
@@ -1395,6 +1460,36 @@ class Handler(BaseHTTPRequestHandler):
                         con.close()
                     self.json(hasil)
                     return
+
+            if path == "/api/backup/interval" and metode == "POST":
+                body = self.baca_body()
+                with _KUNCI_TULIS:
+                    if _UPDATE_DIMULAI:
+                        raise Api("Pembaruan aplikasi sedang berjalan. Tunggu sampai selesai.", 409)
+                    if _PINDAH_DIMULAI:
+                        raise Api("Pemindahan data sedang berjalan. Tunggu sampai selesai.", 409)
+                con = store.koneksi()
+                try:
+                    hasil = api_backup_interval(con, q, body)
+                finally:
+                    con.close()
+                self.json(hasil)
+                return
+
+            if path == "/api/backup/periksa" and metode == "POST":
+                body = self.baca_body()
+                with _KUNCI_TULIS:
+                    if _UPDATE_DIMULAI:
+                        raise Api("Pembaruan aplikasi sedang berjalan. Tunggu sampai selesai.", 409)
+                    if _PINDAH_DIMULAI:
+                        raise Api("Pemindahan data sedang berjalan. Tunggu sampai selesai.", 409)
+                con = store.koneksi()
+                try:
+                    hasil = api_backup_periksa(con, q, body)
+                finally:
+                    con.close()
+                self.json(hasil)
+                return
 
             if path == "/api/backup/pulihkan" and metode == "POST":
                 body = self.baca_body()
@@ -1542,6 +1637,10 @@ def main():
         con = store.koneksi()
         try:
             update_system.proses_hasil_update(con)
+            try:
+                store.backup_terjadwal(con)
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
         finally:
             con.close()
         update_system.bersihkan_staging()

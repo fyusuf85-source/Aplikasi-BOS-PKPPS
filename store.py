@@ -10,6 +10,7 @@ import json
 import os
 import re
 import sqlite3
+import tempfile
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
@@ -21,10 +22,18 @@ BACKUP_DIR = os.path.join(DATA_DIR, "backup")
 # nama berkas cadangan yang boleh dipulihkan: bos-… (manual), auto-…
 # (otomatis), sebelum-pulih-… (pengaman), atau nama khusus lain berakhiran .db
 POLA_BACKUP = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\.db$")
+TERJADWAL_DIR = "terjadwal"
+POLA_TERJADWAL = re.compile(r"^terjadwal-\d{8}-\d{6}\.db$")
 BATAS_BACKUP = {"bos": 40, "auto": 40, "sebelum-pulih": 10,
                 "sebelum-migrasi": 10, "sebelum-hapus": 20,
-                "sebelum-buka-kunci": 10, "pindah": 10, "sebelum-update": 30}
+                "sebelum-buka-kunci": 10, "pindah": 10, "sebelum-update": 30,
+                "terjadwal": 10}
 JEDA_BACKUP_OTOMATIS = 120  # detik; hindari puluhan salinan saat menyimpan beruntun
+
+INTERVAL_BACKUP_TERJADWAL_DEFAULT = 3  # hari
+INTERVAL_BACKUP_TERJADWAL_MIN = 1
+INTERVAL_BACKUP_TERJADWAL_MAX = 30
+META_INTERVAL_TERJADWAL = "backup_terjadwal_interval_hari"
 
 # Nilai asal/tujuan dana yang dikenal aplikasi. Kombinasi yang sah tetap
 # diperiksa di cek_validasi (Pemerintah hanya ke Bank/Kas, asal != tujuan).
@@ -691,13 +700,124 @@ def hitung_pph(nilai: int, jenis: str, con) -> int:
 
 
 
-def backup_db(awalan: str = "bos") -> str | None:
+def folder_terjadwal() -> str:
+    return os.path.join(BACKUP_DIR, TERJADWAL_DIR)
+
+
+def _folder_meta() -> str:
+    return os.path.join(BACKUP_DIR, ".meta")
+
+
+def _rel_backup(penuh: str) -> str:
+    try:
+        return os.path.relpath(penuh, BACKUP_DIR).replace(os.sep, "/")
+    except ValueError:
+        return os.path.basename(penuh)
+
+
+def _path_meta(rel: str) -> str:
+    kunci = rel.replace("/", "__").replace("\\", "__") + ".json"
+    return os.path.join(_folder_meta(), kunci)
+
+
+def _baca_meta(rel: str) -> dict:
+    try:
+        with open(_path_meta(rel), "r", encoding="utf-8") as f:
+            isi = json.load(f)
+        return isi if isinstance(isi, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _tulis_meta(rel: str, isi: dict) -> None:
+    path = _path_meta(rel)
+    tmp = path + ".tmp"
+    try:
+        os.makedirs(_folder_meta(), exist_ok=True)
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(isi, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except OSError:
+            pass
+
+
+def _hapus_meta(rel: str) -> None:
+    try:
+        os.remove(_path_meta(rel))
+    except OSError:
+        pass
+
+
+def _waktu_berkas(penuh: str) -> str:
+    return datetime.fromtimestamp(os.path.getmtime(penuh)).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _simpan_hasil_periksa(rel: str, penuh: str, status: str) -> None:
+    try:
+        st = os.stat(penuh)
+        _tulis_meta(rel, {
+            "berkas": rel,
+            "ukuran": st.st_size,
+            "waktu": _waktu_berkas(penuh),
+            "integritas": status,
+            "diperiksa": sekarang(),
+        })
+    except OSError:
+        pass
+
+
+def _salin_sqlite(sumber_path: str, tujuan_path: str) -> None:
+    """Salin database memakai API backup SQLite (aman untuk WAL)."""
+    asal = sqlite3.connect(sumber_path, timeout=10)
+    try:
+        tujuan = sqlite3.connect(tujuan_path, timeout=10)
+        try:
+            asal.backup(tujuan)
+        finally:
+            tujuan.close()
+    finally:
+        asal.close()
+
+
+def integritas_database(path: str) -> str:
+    """Jalankan PRAGMA integrity_check; kembalikan 'ok' atau pesan masalah."""
+    if not path or not os.path.isfile(path):
+        return "Berkas tidak ditemukan."
+    try:
+        if os.path.getsize(path) == 0:
+            return "Berkas kosong."
+    except OSError as e:
+        return str(e) or "Berkas tidak dapat dibaca."
+    try:
+        con = sqlite3.connect(path, timeout=10)
+        try:
+            baris = con.execute("PRAGMA integrity_check").fetchall()
+            ada_meta = con.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta'"
+            ).fetchone()
+        finally:
+            con.close()
+    except (sqlite3.Error, OSError) as e:
+        return str(e) or "Berkas tidak dapat dibaca."
+    pesan = [str(r[0]) for r in baris if r and r[0] is not None]
+    if len(pesan) == 1 and pesan[0].strip().lower() == "ok":
+        if not ada_meta:
+            return "Berkas bukan database aplikasi yang dikenali."
+        return "ok"
+    return "; ".join(pesan)[:500] or "Pemeriksaan integritas tidak mengembalikan hasil."
+
+
+def backup_db(awalan: str = "bos", folder: str | None = None) -> str | None:
     """Salin database ke folder cadangan.
 
     ``awalan`` menentukan kelompok berkas: ``bos`` (manual), ``auto``
     (otomatis setiap ada perubahan), ``sebelum-pulih`` (pengaman
-    sebelum data dipulihkan), ``sebelum-migrasi``, atau ``sebelum-hapus``.
-    Tiap kelompok disimpan terpisah batasnya.
+    sebelum data dipulihkan), ``sebelum-migrasi``, ``sebelum-hapus``, atau
+    ``terjadwal``. Tiap kelompok disimpan terpisah batasnya.
 
     Penyalinan memakai API backup SQLite, bukan ``shutil.copy2``: file
     database yang sedang hidup (mode WAL) tidak boleh disalin mentah,
@@ -705,34 +825,49 @@ def backup_db(awalan: str = "bos") -> str | None:
     """
     if not os.path.exists(DB_PATH):
         return None
-    os.makedirs(BACKUP_DIR, exist_ok=True)
+    tujuan_dir = folder or BACKUP_DIR
+    os.makedirs(tujuan_dir, exist_ok=True)
     nama = awalan + "-" + datetime.now().strftime("%Y%m%d-%H%M%S") + ".db"
-    tujuan = os.path.join(BACKUP_DIR, nama)
+    tujuan = os.path.join(tujuan_dir, nama)
     if os.path.exists(tujuan):
         try:
             os.remove(tujuan)
+            _hapus_meta(_rel_backup(tujuan))
         except OSError:
             pass
-    sumber = sqlite3.connect(DB_PATH, timeout=10)
     try:
-        cadangan = sqlite3.connect(tujuan)
+        _salin_sqlite(DB_PATH, tujuan)
+    except Exception:
         try:
-            sumber.backup(cadangan)
-        finally:
-            cadangan.close()
-    finally:
-        sumber.close()
+            if os.path.exists(tujuan):
+                os.remove(tujuan)
+        except OSError:
+            pass
+        raise
     pola = re.compile(rf"^{re.escape(awalan)}-\d{{8}}-\d{{6}}\.db$")
     cadangan_lama = sorted(
-        (f for f in os.listdir(BACKUP_DIR) if pola.match(f)),
+        (f for f in os.listdir(tujuan_dir) if pola.match(f)),
         reverse=True,
     )
     batas = BATAS_BACKUP.get(awalan, 40)
     for lama in cadangan_lama[batas:]:
+        penuh_lama = os.path.join(tujuan_dir, lama)
         try:
-            os.remove(os.path.join(BACKUP_DIR, lama))
+            os.remove(penuh_lama)
         except OSError:
-            pass
+            continue
+        _hapus_meta(_rel_backup(penuh_lama))
+    rel = _rel_backup(tujuan)
+    try:
+        _tulis_meta(rel, {
+            "berkas": rel,
+            "ukuran": os.path.getsize(tujuan),
+            "waktu": _waktu_berkas(tujuan),
+            "integritas": None,
+            "diperiksa": None,
+        })
+    except OSError:
+        pass
     return tujuan
 
 
@@ -761,26 +896,220 @@ def backup_otomatis() -> str | None:
     return backup_db("auto")
 
 
+def _meta_int(con, kunci: str, default: int) -> int:
+    try:
+        row = con.execute("SELECT v FROM meta WHERE k=?", (kunci,)).fetchone()
+    except sqlite3.Error:
+        return default
+    if not row or row[0] is None:
+        return default
+    try:
+        nilai = int(str(row[0]).strip())
+    except (TypeError, ValueError):
+        return default
+    return nilai
+
+
+def interval_backup_terjadwal(con) -> int:
+    nilai = _meta_int(con, META_INTERVAL_TERJADWAL, INTERVAL_BACKUP_TERJADWAL_DEFAULT)
+    if not (INTERVAL_BACKUP_TERJADWAL_MIN <= nilai <= INTERVAL_BACKUP_TERJADWAL_MAX):
+        return INTERVAL_BACKUP_TERJADWAL_DEFAULT
+    return nilai
+
+
+def simpan_interval_backup_terjadwal(con, hari) -> int:
+    if isinstance(hari, bool):
+        raise ValueError(
+            f"Interval backup terjadwal harus {INTERVAL_BACKUP_TERJADWAL_MIN}–"
+            f"{INTERVAL_BACKUP_TERJADWAL_MAX} hari."
+        )
+    if isinstance(hari, float) and not hari.is_integer():
+        raise ValueError(
+            f"Interval backup terjadwal harus {INTERVAL_BACKUP_TERJADWAL_MIN}–"
+            f"{INTERVAL_BACKUP_TERJADWAL_MAX} hari."
+        )
+    try:
+        nilai = int(str(hari).strip()) if isinstance(hari, str) else int(hari)
+    except (TypeError, ValueError):
+        raise ValueError(
+            f"Interval backup terjadwal harus {INTERVAL_BACKUP_TERJADWAL_MIN}–"
+            f"{INTERVAL_BACKUP_TERJADWAL_MAX} hari."
+        )
+    if not (INTERVAL_BACKUP_TERJADWAL_MIN <= nilai <= INTERVAL_BACKUP_TERJADWAL_MAX):
+        raise ValueError(
+            f"Interval backup terjadwal harus {INTERVAL_BACKUP_TERJADWAL_MIN}–"
+            f"{INTERVAL_BACKUP_TERJADWAL_MAX} hari."
+        )
+    con.execute(
+        "INSERT INTO meta (k, v) VALUES (?, ?) "
+        "ON CONFLICT (k) DO UPDATE SET v=excluded.v",
+        (META_INTERVAL_TERJADWAL, str(nilai)),
+    )
+    catat(con, "backup-interval", f"Interval backup terjadwal menjadi {nilai} hari")
+    con.commit()
+    return nilai
+
+
+def _berkas_terjadwal() -> list[str]:
+    try:
+        return sorted(
+            (f for f in os.listdir(folder_terjadwal()) if POLA_TERJADWAL.match(f)),
+            reverse=True,
+        )
+    except OSError:
+        return []
+
+
+def _mtime_terjadwal() -> float | None:
+    folder = folder_terjadwal()
+    terbaru = None
+    for nama in _berkas_terjadwal():
+        try:
+            mt = os.path.getmtime(os.path.join(folder, nama))
+        except OSError:
+            continue
+        if terbaru is None or mt > terbaru:
+            terbaru = mt
+    return terbaru
+
+
+def status_backup_terjadwal(con) -> dict:
+    interval = interval_backup_terjadwal(con)
+    nama = _berkas_terjadwal()
+    terakhir = None
+    berikutnya = None
+    mt = _mtime_terjadwal()
+    if mt is not None:
+        terakhir = datetime.fromtimestamp(mt).strftime("%Y-%m-%d %H:%M:%S")
+        berikutnya = datetime.fromtimestamp(mt + interval * 86400).strftime(
+            "%Y-%m-%d %H:%M:%S"
+        )
+    return {
+        "interval_hari": interval,
+        "folder": folder_terjadwal(),
+        "batas": BATAS_BACKUP.get("terjadwal", 10),
+        "jumlah": len(nama),
+        "terakhir": terakhir,
+        "berikutnya": berikutnya,
+    }
+
+
+def backup_terjadwal(con=None, paksa: bool = False) -> dict:
+    """Buat snapshot terjadwal bila sudah jatuh tempo (atau dipaksa).
+
+    Pemeriksaan jadwal dijalankan saat aplikasi mulai atau saat halaman
+    Data & Cadangan dibuka; tidak ada proses latar belakang yang berjalan
+    terus-menerus.
+    """
+    sendiri = con is None
+    if sendiri:
+        con = koneksi()
+    try:
+        interval = interval_backup_terjadwal(con)
+        mt = _mtime_terjadwal()
+        terakhir = (
+            datetime.fromtimestamp(mt).strftime("%Y-%m-%d %H:%M:%S")
+            if mt is not None else None
+        )
+        if not os.path.exists(DB_PATH):
+            return {
+                "dibuat": False, "alasan": "database belum ada", "berkas": None,
+                "path": None, "integritas": None, "interval_hari": interval,
+                "terakhir": terakhir, "berikutnya": None,
+            }
+        if mt is not None and not paksa:
+            if datetime.now().timestamp() - mt < interval * 86400:
+                berikutnya = datetime.fromtimestamp(mt + interval * 86400).strftime(
+                    "%Y-%m-%d %H:%M:%S"
+                )
+                return {
+                    "dibuat": False, "alasan": "belum jatuh tempo", "berkas": None,
+                    "path": None, "integritas": None, "interval_hari": interval,
+                    "terakhir": terakhir, "berikutnya": berikutnya,
+                }
+        path = backup_db("terjadwal", folder=folder_terjadwal())
+        if not path:
+            return {
+                "dibuat": False, "alasan": "database belum ada", "berkas": None,
+                "path": None, "integritas": None, "interval_hari": interval,
+                "terakhir": terakhir, "berikutnya": None,
+            }
+        rel = _rel_backup(path)
+        status = integritas_database(path)
+        try:
+            st = os.stat(path)
+            _tulis_meta(rel, {
+                "berkas": rel,
+                "ukuran": st.st_size,
+                "waktu": _waktu_berkas(path),
+                "integritas": status,
+                "diperiksa": sekarang(),
+                "skema": SKEMA_SAAT_INI,
+            })
+        except OSError:
+            st = None
+        catat(con, "backup-terjadwal",
+              f"Cadangan terjadwal dibuat: {rel} (integritas: {status})")
+        con.commit()
+        mt_baru = None
+        try:
+            mt_baru = os.path.getmtime(path)
+        except OSError:
+            pass
+        if mt_baru is not None:
+            terakhir = datetime.fromtimestamp(mt_baru).strftime("%Y-%m-%d %H:%M:%S")
+            berikutnya = datetime.fromtimestamp(mt_baru + interval * 86400).strftime(
+                "%Y-%m-%d %H:%M:%S"
+            )
+        else:
+            berikutnya = None
+        return {
+            "dibuat": True,
+            "alasan": "dipaksa" if paksa else "jatuh tempo",
+            "berkas": rel,
+            "path": path,
+            "integritas": status,
+            "interval_hari": interval,
+            "terakhir": terakhir,
+            "berikutnya": berikutnya,
+        }
+    finally:
+        if sendiri:
+            con.close()
+
+
 def daftar_backup() -> list[dict]:
-    """Daftar berkas cadangan, terbaru lebih dulu."""
+    """Daftar berkas cadangan (termasuk snapshot terjadwal), terbaru dulu."""
     if not os.path.isdir(BACKUP_DIR):
         return []
     hasil = []
-    for nama in os.listdir(BACKUP_DIR):
-        if not POLA_BACKUP.match(nama):
-            continue
-        penuh = os.path.join(BACKUP_DIR, nama)
+
+    def tambah(penuh: str, rel: str, terjadwal: bool) -> None:
+        if not os.path.isfile(penuh):
+            return
         try:
             st = os.stat(penuh)
         except OSError:
-            continue
+            return
+        meta = _baca_meta(rel)
+        nama_file = rel.rsplit("/", 1)[-1]
         hasil.append({
-            "berkas": nama,
+            "berkas": rel,
             "ukuran": st.st_size,
             "waktu": datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
-            "otomatis": nama.startswith("auto-"),
-            "keamanan": nama.startswith("sebelum-pulih-"),
+            "otomatis": (not terjadwal) and nama_file.startswith("auto-"),
+            "keamanan": (not terjadwal) and nama_file.startswith("sebelum-pulih-"),
+            "terjadwal": terjadwal,
+            "integritas": meta.get("integritas"),
+            "diperiksa": meta.get("diperiksa"),
         })
+
+    for nama in os.listdir(BACKUP_DIR):
+        if POLA_BACKUP.match(nama):
+            tambah(os.path.join(BACKUP_DIR, nama), nama, False)
+    for nama in _berkas_terjadwal():
+        rel = f"{TERJADWAL_DIR}/{nama}"
+        tambah(os.path.join(folder_terjadwal(), nama), rel, True)
     hasil.sort(key=lambda x: x["waktu"], reverse=True)
     return hasil
 
@@ -788,15 +1117,26 @@ def daftar_backup() -> list[dict]:
 def berkas_backup(nama: str) -> str:
     """Validasi nama berkas cadangan dan kembalikan path lengkapnya.
 
-    Hanya nama berkas polos di dalam BACKUP_DIR yang diterima. Path seperti
-    ``../bos.db`` atau ``C:\\...`` ditolak agar tidak bisa mengunduh/memulihkan
-    berkas di luar folder cadangan.
+    Bentuk yang diterima hanya nama berkas polos di ``BACKUP_DIR`` atau
+    ``terjadwal/<nama>.db`` yang cocok dengan pola snapshot terjadwal.
+    Path seperti ``../bos.db``, ``terjadwal/../bos.db``, atau ``C:\\...``
+    ditolak agar tidak bisa mengunduh/memulihkan berkas di luar folder
+    cadangan.
     """
     asli = str(nama or "").strip()
-    polos = os.path.basename(asli)
-    if not asli or polos != asli or not POLA_BACKUP.match(polos):
+    if not asli or "\\" in asli or asli.startswith("/") or asli.startswith(".."):
         raise ValueError("Nama berkas cadangan tidak sah.")
-    penuh = os.path.join(BACKUP_DIR, polos)
+    if "/" in asli:
+        bagian = asli.split("/")
+        if (len(bagian) != 2 or bagian[0] != TERJADWAL_DIR
+                or not POLA_TERJADWAL.match(bagian[1])):
+            raise ValueError("Nama berkas cadangan tidak sah.")
+        penuh = os.path.join(folder_terjadwal(), bagian[1])
+    else:
+        polos = os.path.basename(asli)
+        if polos != asli or not POLA_BACKUP.match(polos):
+            raise ValueError("Nama berkas cadangan tidak sah.")
+        penuh = os.path.join(BACKUP_DIR, polos)
     if not os.path.isfile(penuh):
         raise FileNotFoundError("Berkas cadangan tidak ditemukan.")
     return penuh
@@ -810,34 +1150,101 @@ def terakhir_unduh_backup(con) -> str | None:
     return row[0] if row and row[0] else None
 
 
+def periksa_backup(nama: str) -> dict:
+    """Periksa integritas snapshot terpilih dan simpan hasilnya di metadata."""
+    sumber = berkas_backup(nama)
+    rel = _rel_backup(sumber)
+    status = integritas_database(sumber)
+    try:
+        st = os.stat(sumber)
+    except OSError as e:
+        raise FileNotFoundError("Berkas cadangan tidak ditemukan.") from e
+    diperiksa = sekarang()
+    _tulis_meta(rel, {
+        "berkas": rel,
+        "ukuran": st.st_size,
+        "waktu": datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+        "integritas": status,
+        "diperiksa": diperiksa,
+    })
+    return {
+        "ok": status == "ok",
+        "berkas": rel,
+        "integritas": status,
+        "ukuran": st.st_size,
+        "waktu": datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+        "diperiksa": diperiksa,
+    }
+
+
 def pulihkan_db(nama: str) -> dict:
     """Pulihkan database dari berkas cadangan.
 
-    Sebelum menimpa, database saat ini disalin dulu ke ``sebelum-pulih-…``
-    sehingga pemulihan masih bisa dibatalkan.
+    Snapshot diperiksa dengan ``PRAGMA integrity_check`` sebelum database
+    aktif disentuh. Salinan sementara diverifikasi lebih dulu, lalu database
+    saat ini disalin ke ``sebelum-pulih-…``. Bila penulisan gagal, database
+    aktif dikembalikan dari cadangan pengaman tersebut.
     """
     sumber = berkas_backup(nama)
-    nama = os.path.basename(sumber)
-    aman = backup_db("sebelum-pulih")
-    # Kembalikan isi database lewat API backup SQLite; menimpa file .db
-    # secara langsung tidak aman saat mode WAL aktif.
-    asal = sqlite3.connect(sumber, timeout=10)
+    rel = _rel_backup(sumber)
+    nilai = integritas_database(sumber)
+    if nilai != "ok":
+        _simpan_hasil_periksa(rel, sumber, nilai)
+        raise ValueError(
+            f"Cadangan {rel} rusak atau tidak dapat dibaca ({nilai}). "
+            "Database aktif tidak diubah."
+        )
+    folder_data = os.path.dirname(DB_PATH) or DATA_DIR
+    os.makedirs(folder_data, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".pulihkan-", suffix=".db", dir=folder_data)
+    os.close(fd)
+    aman = None
     try:
-        tujuan = sqlite3.connect(DB_PATH, timeout=10)
         try:
-            asal.backup(tujuan)
-        finally:
-            tujuan.close()
+            _salin_sqlite(sumber, tmp)
+            nilai_tmp = integritas_database(tmp)
+            if nilai_tmp != "ok":
+                raise ValueError(
+                    f"Cadangan {rel} gagal diverifikasi saat disalin ({nilai_tmp}). "
+                    "Database aktif tidak diubah."
+                )
+        except Exception:
+            try:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+            except OSError:
+                pass
+            raise
+        aman = backup_db("sebelum-pulih")
+        try:
+            _salin_sqlite(tmp, DB_PATH)
+            init_db()  # pastikan skema & migrasi terbaru
+            con = koneksi()
+            try:
+                catat(con, "pulihkan", f"Pulihkan data dari {rel}")
+                con.commit()
+            finally:
+                con.close()
+        except Exception:
+            if aman and os.path.isfile(aman):
+                try:
+                    _salin_sqlite(aman, DB_PATH)
+                except Exception:
+                    pass
+            raise
+        _simpan_hasil_periksa(rel, sumber, "ok")
     finally:
-        asal.close()
-    init_db()  # pastikan skema & migrasi terbaru
-    con = koneksi()
-    try:
-        catat(con, "pulihkan", f"Pulihkan data dari {nama}")
-        con.commit()
-    finally:
-        con.close()
-    return {"ok": True, "berkas": nama, "cadangan_keamanan": aman}
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except OSError:
+            pass
+    return {
+        "ok": True,
+        "berkas": rel,
+        "cadangan_keamanan": aman,
+        "integritas": "ok",
+    }
 
 
 def catat(con, aksi: str, detail: str = "") -> None:
