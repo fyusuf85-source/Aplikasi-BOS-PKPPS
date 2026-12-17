@@ -139,6 +139,7 @@ td.k { white-space: nowrap; }
 .honor-hal { padding-top: 6mm; }
 .honor-hal + .honor-hal { page-break-before: always; }
 .honor-hal h1 { margin: 14px 0 18px; letter-spacing: .4px; }
+.honor-hal th.n { white-space: normal; }
 .honor-hal .baris-info { margin: 0 0 14px; }
 .honor-hal .ttd { margin-top: 22px; }
 .kaki-laporan { margin-top: 11px; border-top: 1px solid #c8d1ca; padding-top: 5px;
@@ -1281,20 +1282,21 @@ def _isi_honor(lembaga, p, t, tahun: int | None = None) -> str:
         ],
     )
     return f"""<div class="honor-hal">
+          <h1>DAFTAR PENERIMA</h1>
           {ident}
           <table class="kecil" style="margin-top:10px">
-            <thead><tr><th style="width:9mm">No.</th><th>Nama</th>
-            <th style="width:24mm">Jabatan</th><th style="width:12mm">Volume</th>
-            <th style="width:12mm">Satuan</th>
-            <th style="width:22mm">Jumlah Satuan (Rp)</th>
-            <th style="width:22mm">Jumlah (Rp)</th>
-            <th style="width:19mm">{_esc(label_pajak)} (Rp)</th>
-            <th style="width:22mm">Jumlah Terima (Rp)</th>
-            <th style="width:28mm">Tanda Tangan</th></tr></thead>
+            <thead><tr><th style="width:8mm">No.</th><th style="width:26mm">Nama</th>
+            <th style="width:16mm">Jabatan</th><th style="width:11mm">Volume</th>
+            <th style="width:11mm">Satuan</th>
+            <th class="n" style="width:21mm">Harga Satuan (Rp)</th>
+            <th class="n" style="width:21mm">Jumlah (Rp)</th>
+            <th class="n" style="width:17mm">{_esc(label_pajak)} (Rp)</th>
+            <th class="n" style="width:21mm">Jumlah Terima (Rp)</th>
+            <th style="width:26mm">Tanda Tangan</th></tr></thead>
             <tbody>{''.join(baris)}
               <tr class="b"><td colspan="6" class="c">Jumlah</td>
               <td class="n">{rp(total_bruto)}</td>
-              <td class="n">{rp(total_pot)}</td>
+              <td class="n">{rp(total_pot) if total_pot else '-'}</td>
               <td class="n">{rp(total_bruto - total_pot)}</td>
               <td></td></tr>
             </tbody></table>
