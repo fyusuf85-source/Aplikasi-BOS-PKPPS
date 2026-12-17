@@ -1,6 +1,6 @@
 # Pembukuan BOS PKPPS
 
-**Versi 1.3.0** — lihat [CHANGELOG.md](CHANGELOG.md) untuk riwayat perubahan.
+**Versi 1.4.0** — lihat [CHANGELOG.md](CHANGELOG.md) untuk riwayat perubahan.
 
 Aplikasi web **offline** untuk pembukuan dan LPJ dana BOS PKPPS: mencatat penerimaan,
 belanja, potongan/setor pajak, menyusun laporan, mencetak lampiran SPJ, dan mengekspor
@@ -309,6 +309,29 @@ Menu *Data & Cadangan* → **Buat cadangan sekarang** menyimpan `bos-YYYYmmdd-HH
 Aplikasi menyimpan 40 cadangan manual terakhir. Lakukan sebelum perubahan besar dan
 setiap akhir bulan.
 
+### Snapshot terjadwal dan pemeriksaan integritas
+
+Selain cadangan otomatis dan manual, aplikasi membuat **snapshot terjadwal** ke
+`data\backup\terjadwal\` dengan nama `terjadwal-YYYYmmdd-HHMMSS.db`. Default interval
+**3 hari** dan dapat diubah **1–30 hari** lewat kolom *Interval (hari)* di menu
+**Data & Cadangan**. Pemeriksaan jadwal dilakukan saat aplikasi mulai dan saat halaman
+cadangan dibuka (tanpa proses latar belakang terus-menerus), dan hanya membuat satu
+snapshot bila sudah jatuh tempo. Aplikasi menyimpan **10** snapshot terjadwal terakhir
+(`BATAS_BACKUP["terjadwal"]`).
+
+Setiap snapshot diverifikasi dengan `PRAGMA integrity_check`. Kolom **Integritas** di
+daftar cadangan menampilkan hasil terakhir (`ok`, `belum diperiksa`, atau pesan gagal);
+tombol **Periksa** menjalankan ulang pemeriksaan untuk berkas terpilih. Waktu, ukuran,
+status integritas, dan jumlah cadangan ditampilkan di halaman; pemeriksaan berkas tidak
+dijalankan ulang semua arsip setiap kali halaman dirender. Pemulihan menolak snapshot
+rusak **sebelum** database aktif disentuh, dan bila penulisan gagal database aktif
+dikembalikan dari cadangan pengaman `sebelum-pulih-…`.
+
+**Backup lokal bukan pengganti salinan di media lain.** Folder `data\backup\` berada di
+disk yang sama dengan database. Tetap unduh salinan berkas penting secara manual ke
+flashdisk, folder lain, atau media di luar komputer; aplikasi tidak mengunggah atau
+menyinkronkan cadangan ke internet/cloud secara otomatis.
+
 ### Mengunduh cadangan ke luar aplikasi
 
 Cadangan di `data\backup\` masih berada di disk yang sama dengan database. Agar aman
@@ -389,6 +412,7 @@ bos-pkpps\
   data\
     bos.db            database utama
     backup\           cadangan otomatis/manual/pengaman/program
+      terjadwal\      snapshot terjadwal (interval 1–30 hari, default 3)
     ekspor\           hasil ekspor Excel
     update\           staging, job, log, dan hasil pembaruan
   README.md
@@ -468,6 +492,12 @@ Ide dari contoh yang belum dibuat (bisa ditambahkan bila diperlukan):
   `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`).
 - Aplikasi hanya membaca `BOS_PORT`; tidak ada `BOS_HOST`. Jangan mengubah port menjadi
   terbuka ke jaringan tanpa pengamanan tambahan.
+- Backup lokal (termasuk snapshot terjadwal di `data\backup\terjadwal\`) tidak
+  menggantikan salinan di media lain. Aplikasi tidak pernah mengunggah atau
+  menyinkronkan data ke internet/cloud secara otomatis.
+- Nama berkas backup/pemulihan divalidasi ketat; path traversal, path absolut, dan
+  berkas di luar `data\backup\` (selain pola `terjadwal/terjadwal-YYYYmmdd-HHMMSS.db`)
+  ditolak.
 - Karena hanya satu pengguna, hindari membuka aplikasi di dua jendela untuk mengedit
   data yang sama dalam waktu bersamaan.
 - Simpan cadangan di lokasi terpisah (flashdisk/OneDrive) agar aman bila komputer

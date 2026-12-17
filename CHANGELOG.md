@@ -4,6 +4,29 @@ Semua perubahan signifikan pada aplikasi **BOS PKPPS** dicatat di file ini. Form
 
 ---
 
+## [1.4.0] — 2026-12-17
+
+### Kesehatan Data & Backup Terjadwal
+- **Snapshot terjadwal** — aplikasi membuat snapshot database ke
+  `data/backup/terjadwal/` dengan interval default 3 hari (dapat diubah 1–30 hari
+  dari menu **Data & Cadangan**, disimpan di tabel `meta`). Pemeriksaan jadwal
+  berjalan saat aplikasi mulai dan saat halaman cadangan dibuka, tanpa thread latar
+  belakang; snapshot hanya dibuat bila jatuh tempo. Retensi 10 snapshot terakhir.
+- **Pemeriksaan integritas** — setiap snapshot diverifikasi dengan
+  `PRAGMA integrity_check`; daftar cadangan menampilkan status integritas, waktu,
+  ukuran, dan jumlah tanpa membaca ulang semua arsip setiap render. Tombol
+  **Periksa** menjalankan verifikasi untuk snapshot terpilih.
+- **Pemulihan aman** — snapshot rusak ditolak sebelum database aktif ditimpa.
+  Salinan sementara diverifikasi lebih dulu; cadangan pengaman `sebelum-pulih`
+  dibuat sebelum pemulihan, dan kegagalan penulisan mengembalikan database aktif.
+  Setiap backup/pemulihan tercatat di audit log.
+- **Validasi nama ketat** — `terjadwal/<nama>.db` dan nama lama di `data/backup/`
+  diterima; path traversal, path absolut, dan nama di luar pola ditolak.
+- Backup lokal tetap bukan pengganti salinan di media lain; unduhan manual tetap
+  tersedia dan tidak ada unggah/sinkronisasi otomatis ke cloud.
+
+---
+
 ## [1.3.0] — 2026-12-17
 
 ### Keamanan Data & Pindah dari Folder Cloud
