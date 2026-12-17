@@ -4,7 +4,7 @@
 const S = {
   lembaga: {}, tahap: [], sumber: [], ringkasan: {}, rekapTahap: [], rekapKategori: [],
   kategori: {}, pajak: [], rekanan: [], tahun: null, tahunTersedia: [],
-  saldoAwal: null, tahunTerkunci: false,
+  saldoAwal: null, tahunTerkunci: false, folderCloud: null,
   view: "dashboard", trx: [], pagu: [], pohon: [],
   f: { bulan: "", tahap_id: "", sumber_id: "", q: "" },
   paguEdit: {}, paguTahap: null,
@@ -120,8 +120,10 @@ async function boot() {
       tahunTersedia: d.tahun_tersedia || d.tahun || [],
       saldoAwal: d.saldo_awal || null,
       tahunTerkunci: !!d.tahun_terkunci,
+      folderCloud: d.folder_cloud || null,
       kategori: d.kategori,
     });
+    perbaruiInfoCloud();
     el("merek-nama").textContent = "Pembukuan BOS";
     el("merek-ket").textContent = `${S.lembaga.nama || "Lembaga"} · ${S.tahun}`;
     const pt = el("pilih-tahun");
@@ -191,6 +193,89 @@ function perbaruiInfoTahun() {
     </div>`;
 }
 
+function perbaruiInfoCloud() {
+  const box = el("info-cloud");
+  if (!box) return;
+  const fc = S.folderCloud;
+  if (!fc || !fc.terdeteksi) {
+    box.hidden = true;
+    box.innerHTML = "";
+    return;
+  }
+  const penyedia = (Array.isArray(fc.penyedia) ? fc.penyedia : [fc.penyedia])
+    .filter(Boolean).join(", ") || "cloud";
+  const lokasi = (Array.isArray(fc.lokasi) ? fc.lokasi : []).map((x) =>
+    x.jenis === "data" ? "folder data" : x.jenis === "backup" ? "folder cadangan" : "folder program");
+  box.hidden = false;
+  box.innerHTML = `
+    <div class="info-cloud-isi">
+      <span class="info-cloud-ikon">${ikon("peringatan")}</span>
+      <div>
+        <b>Folder aplikasi berada di lokasi sinkronisasi cloud (${esc(penyedia)}).</b>
+        <span>Lokasi terdeteksi: ${esc([...new Set(lokasi)].join(", ") || "folder aplikasi")}. Database dapat tersinkron saat aplikasi masih menulis. Ini peringatan, bukan berarti data rusak.</span>
+        <span class="info-cloud-ket">Unduh salinan backup ke lokasi lain di luar folder cloud dan pindahkan data ke lokasi lokal, misalnya <code>${esc(fc.saran_lokasi || "")}</code>.</span>
+        <div class="info-cloud-aksi">
+          <button type="button" class="tbl kecil" onclick="bukaPindahCloud()">Pindah Data ke Lokasi Lokal</button>
+          <button type="button" class="tbl putih kecil" onclick="gantiView('data')">Data &amp; Cadangan</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function bukaPindahCloud() {
+  const fc = S.folderCloud || {};
+  const saran = fc.saran_lokasi || "";
+  const isi = `
+    <div class="peringatan info" style="margin-bottom:14px">
+      Server akan berhenti sementara untuk penyimpanan baru selama penyalinan: aplikasi
+      menolak penyimpanan baru dan menunggu proses simpan yang sedang berjalan selesai.
+      Data sumber tidak dihapus atau ditimpa.
+    </div>
+    <div class="form-grid">
+      <label class="lapangan penuh"><span>Folder tujuan lokal <i class="wajib">*</i></span>
+        <input type="text" id="pindah-tujuan" value="${esc(saran)}" placeholder="C:\\BOS-PKPPS" autocomplete="off">
+        <small class="info-kecil">Gunakan folder lokal di luar sinkronisasi cloud, berbeda dari lokasi
+          aplikasi sekarang, dan kosong atau belum ada.</small>
+      </label>
+    </div>
+    <p class="info-kecil" style="margin:12px 0 0">Yang disalin otomatis: folder <code>data/</code> —
+      database memakai API backup SQLite agar konsisten dengan WAL lalu diperiksa
+      <code>PRAGMA integrity_check</code>, beserta lampiran dan cadangan. Folder program
+      (aplikasi, <code>runtime</code>, launcher) disalin manual setelah aplikasi ditutup karena
+      Windows dapat mengunci berkas program saat server berjalan.</p>
+    <ol class="info-kecil" style="margin:8px 0 0; padding-left:18px">
+      <li>Folder tujuan harus berbeda dari sumber dan bukan folder cloud.</li>
+      <li>Penyimpanan baru ditolak sementara; setelah simpan aktif selesai, data disalin.</li>
+      <li>Bila gagal, data sumber tetap utuh dan salinan gagal dibersihkan.</li>
+      <li>Setelah berhasil, ikuti langkah menutup aplikasi dan menyalin folder program ke lokasi baru.</li>
+    </ol>`;
+  bukaModal("Pindah Data ke Lokasi Lokal", isi, {
+    teks: "Salin Data Aman",
+    proses: "Menyalin…",
+    simpan: async () => {
+      const tujuan = (el("pindah-tujuan")?.value || "").trim();
+      if (!tujuan) throw new Error("Folder tujuan wajib diisi.");
+      return await api("/pindah-cloud", {
+        method: "POST",
+        body: JSON.stringify({ tujuan, konfirmasi: "pindah" }),
+      });
+    },
+    sukses: (hasil) => {
+      const langkah = (hasil.langkah || []).map((x) => `<li>${esc(x)}</li>`).join("");
+      tutupModal();
+      bukaModal("Data Berhasil Disalin", `
+        <div class="peringatan info" style="margin-bottom:12px">${esc(hasil.pesan || "Data berhasil disalin dan lolos pemeriksaan integritas.")}</div>
+        <div class="form-grid">
+          <div class="lapangan penuh"><span>Folder data sumber</span><code>${esc(hasil.sumber || "")}</code></div>
+          <div class="lapangan penuh"><span>Database tujuan</span><code>${esc(hasil.database || hasil.tujuan_data || "")}</code></div>
+        </div>
+        <p class="info-kecil" style="margin-top:12px">Integritas salinan: <b>${esc(hasil.integritas || "ok")}</b>.
+          Aplikasi belum berpindah otomatis — selesaikan langkah berikut:</p>
+        <ol class="info-kecil" style="margin:8px 0 0; padding-left:18px">${langkah}</ol>`);
+    },
+  });
+}
+
 function perbaruiTombolTambah() {
   const b = el("btn-tambah");
   if (!b) return;
@@ -199,6 +284,7 @@ function perbaruiTombolTambah() {
     ? "Tahun ini sudah ditutup, tidak bisa tambah transaksi."
     : "Tambah transaksi baru";
   perbaruiInfoTahun();
+  perbaruiInfoCloud();
 }
 
 async function gantiView(v) {
@@ -4315,9 +4401,13 @@ function bukaModal(judul, isi, opsi = {}) {
     btn.onclick = async () => {
       btn.disabled = true;
       const teks = btn.textContent;
-      btn.textContent = "Menyimpan…";
+      btn.textContent = opsi.proses || "Menyimpan…";
       try {
-        await opsi.simpan();
+        const hasil = await opsi.simpan();
+        if (opsi.sukses) {
+          opsi.sukses(hasil);
+          return;
+        }
         tutupModal();
         await boot();
         await render();

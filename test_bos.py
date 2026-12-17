@@ -854,6 +854,261 @@ def test_database_produksi_opsional():
         con.close()
 
 
+def test_deteksi_folder_cloud():
+    """Deteksi berbasis segmen path, bukan substring, dan case-insensitive."""
+    for path in (
+        r"C:\Users\Budi\OneDrive\Documents\bos-pkpps",
+        "/home/budi/onedrive/BOS",
+        r"C:\Users\Budi\OneDrive - Kantor\bos",
+        r"C:\Users\Budi\Google Drive\bos",
+        "D:\\MEGA\\bos",
+        r"C:\Users\Budi\Dropbox\bos",
+    ):
+        hasil = app.deteksi_folder_cloud(path)
+        assert hasil["terdeteksi"], path
+        assert hasil["penyedia"], path
+
+    for path in (
+        r"C:\BOS-PKPPS\data",
+        "/tmp/bos-data",
+        r"C:\Users\Budi\NotOneDrive\bos",
+        r"D:\MEGA-data\bos",
+        r"C:\Users\Budi\OneDriveBackup\bos",
+        r"C:\Program Files\BOS-PKPPS",
+    ):
+        assert not app.deteksi_folder_cloud(path)["terdeteksi"], path
+
+
+def test_status_folder_cloud_bootstrap():
+    """Status cloud tersedia lewat api_bootstrap untuk path cloud dan biasa."""
+    import shutil
+
+    tmp = tempfile.mkdtemp(prefix="bos-cloud-status-")
+    lama = (store.BASE, store.DATA_DIR, store.DB_PATH, store.BACKUP_DIR)
+    try:
+        for nama, awalan in (("cloud", "OneDrive"), ("biasa", "")):
+            base = os.path.join(tmp, awalan, "bos") if awalan else os.path.join(tmp, "bos")
+            data = os.path.join(base, "data")
+            os.makedirs(data, exist_ok=True)
+            store.BASE = base
+            store.DATA_DIR = data
+            store.DB_PATH = os.path.join(data, "bos.db")
+            store.BACKUP_DIR = os.path.join(data, "backup")
+            store.init_db()
+            con = store.koneksi()
+            try:
+                d = app.api_bootstrap(con, {}, {})
+            finally:
+                con.close()
+            status = d["folder_cloud"]
+            if nama == "cloud":
+                assert status["terdeteksi"]
+                assert "OneDrive" in status["penyedia"]
+                assert any(x["jenis"] == "program" for x in status["lokasi"])
+            else:
+                assert not status["terdeteksi"]
+                assert status["penyedia"] == []
+                assert status["lokasi"] == []
+            assert status["saran_lokasi"]
+    finally:
+        store.BASE, store.DATA_DIR, store.DB_PATH, store.BACKUP_DIR = lama
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_pindah_cloud_aman():
+    """Salin data dari folder cloud ke folder lokal: terverifikasi, sumber utuh."""
+    import shutil
+
+    tmp = tempfile.mkdtemp(prefix="bos-pindah-uji-")
+    lama = (store.BASE, store.DATA_DIR, store.DB_PATH, store.BACKUP_DIR)
+    src_base = os.path.join(tmp, "OneDrive", "bos")
+    src_data = os.path.join(src_base, "data")
+    os.makedirs(os.path.join(src_data, "lampiran"), exist_ok=True)
+    os.makedirs(os.path.join(src_data, "backup"), exist_ok=True)
+    with open(os.path.join(src_data, "lampiran", "uji.txt"), "w", encoding="utf-8") as f:
+        f.write("lampiran uji")
+    with open(os.path.join(src_data, "backup", "catatan.txt"), "w", encoding="utf-8") as f:
+        f.write("cadangan uji")
+    store.BASE = src_base
+    store.DATA_DIR = src_data
+    store.DB_PATH = os.path.join(src_data, "bos.db")
+    store.BACKUP_DIR = os.path.join(src_data, "backup")
+    penjaga = None
+    try:
+        store.init_db()
+        con = store.koneksi()
+        store.simpan_transaksi(con, {
+            "tanggal": "2026-06-01", "uraian": "Transaksi cloud", "dari": "Kas",
+            "ke": "Belanja", "nilai": 1234,
+        })
+        con.commit()
+        con.close()
+        # Biarkan koneksi pembaca terbuka agar WAL/shm sumber benar-benar hidup.
+        penjaga = store.koneksi()
+        penjaga.execute("SELECT COUNT(*) FROM transaksi").fetchone()
+
+        tujuan = os.path.join(tmp, "lokal", "bos-baru")
+        con = store.koneksi()
+        hasil = app.api_pindah_cloud(con, {}, {"tujuan": tujuan, "konfirmasi": "pindah"})
+        assert hasil["ok"]
+        assert hasil["status"] == "data-tersalin"
+        assert hasil["integritas"] == "ok"
+        assert any("jalankan.bat" in x for x in hasil["langkah"])
+        assert any("KECUALI folder data" in x for x in hasil["langkah"])
+        assert not app._PINDAH_DIMULAI
+
+        db_tujuan = os.path.join(tujuan, "data", "bos.db")
+        assert os.path.isfile(db_tujuan)
+        con_tujuan = sqlite3.connect(db_tujuan)
+        try:
+            assert con_tujuan.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+            assert con_tujuan.execute(
+                "SELECT uraian, nilai FROM transaksi").fetchone() == ("Transaksi cloud", 1234)
+        finally:
+            con_tujuan.close()
+        assert open(os.path.join(tujuan, "data", "lampiran", "uji.txt"),
+                    encoding="utf-8").read() == "lampiran uji"
+        assert open(os.path.join(tujuan, "data", "backup", "catatan.txt"),
+                    encoding="utf-8").read() == "cadangan uji"
+        assert not any(n.startswith(".bos-pindah-") for n in os.listdir(tujuan))
+
+        # Sumber tidak boleh berubah/hilang.
+        assert os.path.isfile(store.DB_PATH)
+        assert os.path.isfile(os.path.join(src_data, "lampiran", "uji.txt"))
+        con_sumber = sqlite3.connect(store.DB_PATH)
+        try:
+            assert con_sumber.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+            assert con_sumber.execute(
+                "SELECT uraian, nilai FROM transaksi").fetchone() == ("Transaksi cloud", 1234)
+        finally:
+            con_sumber.close()
+
+        # Tolak tujuan cloud, tujuan sama/di dalam sumber, non-absolut, dan non-kosong.
+        def tolak(kode, body):
+            c = store.koneksi()
+            try:
+                app.api_pindah_cloud(c, {}, body)
+            except app.Api as e:
+                assert e.kode == kode, (body, e.kode, e.pesan)
+            else:
+                raise AssertionError(f"Seharusnya ditolak: {body}")
+            finally:
+                try:
+                    c.close()
+                except Exception:
+                    pass
+            assert not app._PINDAH_DIMULAI
+
+        tolak(400, {"tujuan": os.path.join(tmp, "OneDrive", "tujuan-lain"), "konfirmasi": "pindah"})
+        tolak(400, {"tujuan": src_base, "konfirmasi": "pindah"})
+        tolak(400, {"tujuan": os.path.join(src_data, "anak"), "konfirmasi": "pindah"})
+        tolak(400, {"tujuan": "tujuan-relatif", "konfirmasi": "pindah"})
+        tolak(400, {"tujuan": os.path.join(tmp, "lokal", "kosong"), "konfirmasi": "salah"})
+        nonkosong = os.path.join(tmp, "lokal", "sudah-ada")
+        os.makedirs(nonkosong, exist_ok=True)
+        with open(os.path.join(nonkosong, "berkas.txt"), "w", encoding="utf-8") as f:
+            f.write("jangan ditimpa")
+        tolak(409, {"tujuan": nonkosong, "konfirmasi": "pindah"})
+        assert os.path.isfile(os.path.join(nonkosong, "berkas.txt"))
+
+        # Kegagalan penyalinan: sumber utuh, tujuan setengah jadi dibersihkan.
+        asli_copy2 = app.shutil.copy2
+
+        def copy2_gagal(a, b):
+            raise OSError("disk penuh simulasi")
+
+        tujuan_gagal = os.path.join(tmp, "lokal", "bos-gagal")
+        app.shutil.copy2 = copy2_gagal
+        try:
+            c = store.koneksi()
+            try:
+                app.api_pindah_cloud(c, {}, {"tujuan": tujuan_gagal, "konfirmasi": "pindah"})
+            except app.Api as e:
+                assert e.kode == 500
+            else:
+                raise AssertionError("Penyalinan gagal seharusnya mengembalikan error")
+            finally:
+                try:
+                    c.close()
+                except Exception:
+                    pass
+        finally:
+            app.shutil.copy2 = asli_copy2
+        assert not app._PINDAH_DIMULAI
+        assert not os.path.exists(tujuan_gagal)
+        assert os.path.isfile(store.DB_PATH)
+        assert open(os.path.join(src_data, "lampiran", "uji.txt"),
+                    encoding="utf-8").read() == "lampiran uji"
+    finally:
+        if penjaga is not None:
+            try:
+                penjaga.close()
+            except Exception:
+                pass
+        app._PINDAH_DIMULAI = False
+        store.BASE, store.DATA_DIR, store.DB_PATH, store.BACKUP_DIR = lama
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_pindah_cloud_tolak_tulis():
+    """Saat pemindahan berlangsung server menolak penulisan baru dengan 409."""
+    import http.client
+    import json
+    import shutil
+    import threading
+    from http.server import ThreadingHTTPServer
+
+    tmp = tempfile.mkdtemp(prefix="bos-pindah-http-")
+    lama = (store.DATA_DIR, store.DB_PATH, store.BACKUP_DIR)
+    lama_host, lama_origin = app.ALLOWED_HOSTS, app.ALLOWED_ORIGINS
+    lama_pindah, lama_update = app._PINDAH_DIMULAI, app._UPDATE_DIMULAI
+    store.DATA_DIR = tmp
+    store.DB_PATH = os.path.join(tmp, "bos.db")
+    store.BACKUP_DIR = os.path.join(tmp, "backup")
+    store.init_db()
+
+    class HandlerUji(app.Handler):
+        def log_message(self, fmt, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), HandlerUji)
+    port = server.server_address[1]
+    app.ALLOWED_HOSTS = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    app.ALLOWED_ORIGINS = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
+    utas = threading.Thread(target=server.serve_forever, daemon=True)
+    utas.start()
+
+    def minta(metode, jalur, data=None):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        body = json.dumps(data or {}).encode("utf-8") if data is not None else None
+        h = {"X-BOS-API": "1"}
+        if body is not None:
+            h["Content-Type"] = "application/json"
+        c.request(metode, jalur, body=body, headers=h)
+        r = c.getresponse()
+        isi = r.read()
+        c.close()
+        return r.status, isi
+
+    try:
+        app._PINDAH_DIMULAI = True
+        app._UPDATE_DIMULAI = False
+        assert minta("POST", "/api/saldo-awal",
+                     {"tahun": 2026, "kas": 1, "bank": 0})[0] == 409
+        assert minta("POST", "/api/backup", {})[0] == 409
+        assert minta("POST", "/api/backup/pulihkan", {"berkas": "bos.db"})[0] == 409
+        assert minta("POST", "/api/update/validasi", {})[0] == 409
+        assert minta("GET", "/api/bootstrap")[0] == 200
+    finally:
+        server.shutdown()
+        server.server_close()
+        utas.join(timeout=5)
+        app.ALLOWED_HOSTS, app.ALLOWED_ORIGINS = lama_host, lama_origin
+        app._PINDAH_DIMULAI, app._UPDATE_DIMULAI = lama_pindah, lama_update
+        store.DATA_DIR, store.DB_PATH, store.BACKUP_DIR = lama
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 TESTS = [
     test_terbilang,
     test_rupiah,
@@ -885,6 +1140,10 @@ TESTS = [
     test_setor_pajak_tanpa_nomor_bukti,
     test_nomor_pajak_lama_dikosongkan_sekali,
     test_audit_trail,
+    test_deteksi_folder_cloud,
+    test_status_folder_cloud_bootstrap,
+    test_pindah_cloud_aman,
+    test_pindah_cloud_tolak_tulis,
 ]
 
 

@@ -12,8 +12,13 @@ import base64
 import json
 import mimetypes
 import os
+import re
+import shutil
+import sqlite3
 import sys
+import tempfile
 import threading
+import time
 import traceback
 import urllib.parse
 import webbrowser
@@ -52,6 +57,7 @@ ALLOWED_ORIGINS = {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"}
 _AKTIF_TULIS = 0
 _KUNCI_TULIS = threading.Lock()
 _UPDATE_DIMULAI = False
+_PINDAH_DIMULAI = False
 
 
 class Api(Exception):
@@ -104,6 +110,84 @@ def _int(query, nama, default=None):
         return default
 
 
+# --------------------------------------------------- deteksi folder cloud ---
+# Pencocokan segmen path (bukan substring) supaya folder biasa seperti
+# "NotOneDrive" atau "MEGA-data" tidak dianggap lokasi sinkronisasi.
+_POLA_CLOUD = (
+    ("OneDrive", re.compile(r"^onedrive(?: - .+| \([^)]*\)| for business)?$")),
+    ("Google Drive", re.compile(r"^google[\s_-]?drive(?: \([^)]*\))?$")),
+    ("MEGA", re.compile(r"^mega(?:sync)?(?: - .+| \([^)]*\))?$")),
+    ("Dropbox", re.compile(r"^dropbox(?: \([^)]*\))?$")),
+)
+
+
+def deteksi_folder_cloud(path: str) -> dict:
+    """Deteksi nama penyedia sinkronisasi cloud dari segmen path."""
+    penyedia: list[str] = []
+    segmen_cocok: list[str] = []
+    for segmen in re.split(r"[\\/]+", str(path or "")):
+        nama = segmen.strip()
+        if not nama:
+            continue
+        kecil = nama.lower()
+        for penyedia_nama, pola in _POLA_CLOUD:
+            if pola.match(kecil):
+                if penyedia_nama not in penyedia:
+                    penyedia.append(penyedia_nama)
+                segmen_cocok.append(nama)
+                break
+    return {
+        "terdeteksi": bool(penyedia),
+        "penyedia": penyedia,
+        "segmen": segmen_cocok,
+    }
+
+
+def saran_lokasi_lokal() -> str:
+    """Usulan folder lokal yang tidak berada di path sinkronisasi cloud."""
+    kandidat = []
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if local_app_data:
+        kandidat.append(os.path.join(local_app_data, "BOS-PKPPS"))
+    if os.name == "nt":
+        kandidat.append("C:\\BOS-PKPPS")
+    else:
+        kandidat.append(os.path.join(os.path.expanduser("~"), "BOS-PKPPS"))
+    for path in kandidat:
+        if not deteksi_folder_cloud(path)["terdeteksi"]:
+            return path
+    return kandidat[-1]
+
+
+def status_folder_cloud() -> dict:
+    lokasi = []
+    penyedia: list[str] = []
+    for jenis, path in (
+        ("program", store.BASE),
+        ("data", store.DATA_DIR),
+        ("backup", store.BACKUP_DIR),
+    ):
+        hasil = deteksi_folder_cloud(path)
+        if not hasil["terdeteksi"]:
+            continue
+        lokasi.append({
+            "jenis": jenis,
+            "path": path,
+            "penyedia": hasil["penyedia"],
+        })
+        for nama in hasil["penyedia"]:
+            if nama not in penyedia:
+                penyedia.append(nama)
+    return {
+        "terdeteksi": bool(lokasi),
+        "penyedia": penyedia,
+        "lokasi": lokasi,
+        "folder_program": store.BASE,
+        "folder_data": store.DATA_DIR,
+        "saran_lokasi": saran_lokasi_lokal(),
+    }
+
+
 # ----------------------------------------------------------------- rute API ---
 def api_bootstrap(con, q, body):
     lembaga = store.ambil_lembaga(con)
@@ -126,6 +210,7 @@ def api_bootstrap(con, q, body):
         "tahun": sorted({t["tanggal"][:4] for t in store.daftar_transaksi(con) if t["tanggal"]}),
         "tahun_tersedia": store.daftar_tahun(con),
         "versi": versi.VERSI,
+        "folder_cloud": status_folder_cloud(),
     }
 
 
@@ -733,6 +818,195 @@ def api_backup(con, q, body):
     return {"berkas": hasil}
 
 
+def _path_di_dalam(anak: str, induk: str) -> bool:
+    """True bila ``anak`` sama dengan atau berada di bawah ``induk``."""
+    try:
+        return os.path.commonpath([anak, induk]) == induk
+    except ValueError:
+        return False
+
+
+def _salin_data_pendukung(data_sumber: str, tujuan_data: str, db_path: str) -> int:
+    """Salin berkas data non-database (lampiran, cadangan, dsb.).
+
+    Database aktif dan sidecar WAL/SHM/journal tidak disalin di sini karena
+    harus memakai API backup SQLite agar konsisten.
+    """
+    jumlah = 0
+    db_abs = os.path.normcase(os.path.abspath(db_path))
+    lewati = {db_abs, db_abs + "-wal", db_abs + "-shm", db_abs + "-journal"}
+    for akar, dirs, files in os.walk(data_sumber):
+        rel = os.path.relpath(akar, data_sumber)
+        rel_norm = "" if rel == "." else os.path.normcase(rel)
+        if rel_norm == os.path.normcase("update"):
+            dirs[:] = [d for d in dirs if d.lower() not in ("staging", "rollback")]
+        tujuan_akar = tujuan_data if rel == "." else os.path.join(tujuan_data, rel)
+        for nama in files:
+            sumber = os.path.join(akar, nama)
+            if os.path.normcase(os.path.abspath(sumber)) in lewati:
+                continue
+            os.makedirs(tujuan_akar, exist_ok=True)
+            shutil.copy2(sumber, os.path.join(tujuan_akar, nama))
+            jumlah += 1
+    return jumlah
+
+
+def _salin_database_sqlite(db_sumber: str, db_tujuan: str) -> None:
+    os.makedirs(os.path.dirname(db_tujuan), exist_ok=True)
+    sumber = sqlite3.connect(db_sumber, timeout=10)
+    try:
+        tujuan = sqlite3.connect(db_tujuan)
+        try:
+            sumber.backup(tujuan)
+        finally:
+            tujuan.close()
+    finally:
+        sumber.close()
+
+
+def _integritas_database(path: str) -> str:
+    con = sqlite3.connect(path)
+    try:
+        baris = con.execute("PRAGMA integrity_check").fetchone()
+        return str(baris[0]) if baris else ""
+    finally:
+        con.close()
+
+
+def api_pindah_cloud(con, q, body):
+    """Salin folder data ke lokasi lokal yang aman tanpa menghapus sumber.
+
+    Pemindahan otomatis dibatasi pada folder ``data/``. Folder program
+    disalin manual setelah server dihentikan karena ``runtime\\python.exe``
+    di Windows dapat mengunci berkas program yang sedang berjalan.
+    """
+    global _PINDAH_DIMULAI
+    data = body or {}
+    if data.get("konfirmasi") != "pindah":
+        raise Api("Kirim konfirmasi='pindah' untuk memulai pemindahan data.", 400)
+    tujuan_mentah = str(data.get("tujuan") or "").strip().strip('"')
+    if not tujuan_mentah:
+        raise Api("Folder tujuan wajib diisi.", 400)
+    if "\x00" in tujuan_mentah:
+        raise Api("Folder tujuan tidak sah.", 400)
+    if not os.path.isabs(tujuan_mentah):
+        raise Api(r"Gunakan path lengkap folder tujuan, misalnya C:\BOS-PKPPS.", 400)
+    tujuan_abs = os.path.abspath(os.path.expandvars(os.path.expanduser(tujuan_mentah)))
+    tujuan_nyata = os.path.realpath(tujuan_abs)
+    if (deteksi_folder_cloud(tujuan_abs)["terdeteksi"]
+            or deteksi_folder_cloud(tujuan_nyata)["terdeteksi"]):
+        raise Api("Folder tujuan masih berada di lokasi sinkronisasi cloud. Pilih folder lokal.", 400)
+
+    base_abs = os.path.abspath(store.BASE)
+    data_abs = os.path.abspath(store.DATA_DIR)
+    norm = lambda p: os.path.normcase(os.path.realpath(p))  # noqa: E731
+    tujuan_norm, base_norm, data_norm = norm(tujuan_abs), norm(base_abs), norm(data_abs)
+    if _path_di_dalam(tujuan_norm, base_norm) or _path_di_dalam(tujuan_norm, data_norm):
+        raise Api("Folder tujuan harus berbeda dari folder aplikasi dan folder data sumber.", 400)
+    if _path_di_dalam(base_norm, tujuan_norm) or _path_di_dalam(data_norm, tujuan_norm):
+        raise Api("Folder tujuan tidak boleh berisi folder aplikasi atau data sumber.", 400)
+
+    # Kunci yang sama dengan pembaruan: tolak penulisan baru, tunggu proses
+    # simpan yang sedang berjalan selesai, lalu kunci selama penyalinan.
+    batas = time.time() + 10.0
+    while True:
+        with _KUNCI_TULIS:
+            if _UPDATE_DIMULAI:
+                raise Api("Pembaruan aplikasi sedang berjalan. Tunggu sampai selesai.", 409)
+            if _PINDAH_DIMULAI:
+                raise Api("Pemindahan data sedang berjalan. Tunggu sampai selesai.", 409)
+            if _AKTIF_TULIS == 0:
+                _PINDAH_DIMULAI = True
+                break
+        if time.time() >= batas:
+            raise Api("Masih ada proses penyimpanan data. Tunggu sebentar lalu coba lagi.", 409)
+        time.sleep(0.05)
+
+    dibuat_tujuan = False
+    staging = None
+    try:
+        if not os.path.isfile(store.DB_PATH):
+            raise Api("Database sumber tidak ditemukan.", 404)
+        if os.path.exists(tujuan_abs):
+            if not os.path.isdir(tujuan_abs):
+                raise Api("Folder tujuan bukan folder yang sah.", 400)
+            if os.listdir(tujuan_abs):
+                raise Api("Folder tujuan harus kosong atau belum ada agar data lain tidak tertimpa.", 409)
+        else:
+            os.makedirs(tujuan_abs, exist_ok=True)
+            dibuat_tujuan = True
+
+        # Koneksi request ditutup sebelum menyalin; database disalin lewat API
+        # backup SQLite sehingga isi WAL ikut konsisten.
+        try:
+            con.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+        try:
+            rel_db = os.path.relpath(store.DB_PATH, store.DATA_DIR)
+        except ValueError:
+            rel_db = os.path.basename(store.DB_PATH)
+        if rel_db.startswith(".." + os.sep) or rel_db == ".." or os.path.isabs(rel_db):
+            rel_db = os.path.basename(store.DB_PATH)
+
+        staging = tempfile.mkdtemp(prefix=".bos-pindah-", dir=tujuan_abs)
+        jumlah_berkas = _salin_data_pendukung(store.DATA_DIR, staging, store.DB_PATH)
+        db_tujuan = os.path.join(staging, rel_db)
+        _salin_database_sqlite(store.DB_PATH, db_tujuan)
+        if not os.path.isfile(db_tujuan):
+            raise Api("Salinan database tidak ditemukan setelah penyalinan.", 500)
+        integritas = _integritas_database(db_tujuan)
+        if integritas != "ok":
+            raise Api(f"Salinan database gagal pemeriksaan integritas: {integritas}", 500)
+
+        tujuan_data = os.path.join(tujuan_abs, "data")
+        os.rename(staging, tujuan_data)
+        staging = None
+        db_final = os.path.join(tujuan_data, rel_db)
+        langkah = [
+            "Tutup aplikasi yang sedang berjalan (jalankan hentikan.bat di folder lama).",
+            f"Salin seluruh berkas dan folder program dari {base_abs} ke {tujuan_abs}, KECUALI folder data.",
+            f"Buka {os.path.join(tujuan_abs, 'jalankan.bat')} untuk menjalankan aplikasi dari lokasi baru.",
+            "Pastikan aplikasi di lokasi baru berjalan normal sebelum menghapus folder lama.",
+        ]
+        return {
+            "ok": True,
+            "status": "data-tersalin",
+            "sumber": data_abs,
+            "tujuan": tujuan_abs,
+            "tujuan_data": tujuan_data,
+            "database": db_final,
+            "integritas": "ok",
+            "berkas": jumlah_berkas + 1,
+            "pesan": "Data berhasil disalin dan lolos pemeriksaan integritas. Folder program belum dipindahkan otomatis.",
+            "langkah": langkah,
+        }
+    except Api:
+        if staging and os.path.exists(staging):
+            shutil.rmtree(staging, ignore_errors=True)
+        if dibuat_tujuan and os.path.isdir(tujuan_abs):
+            try:
+                if not os.listdir(tujuan_abs):
+                    os.rmdir(tujuan_abs)
+            except OSError:
+                pass
+        raise
+    except Exception as e:  # noqa: BLE001
+        if staging and os.path.exists(staging):
+            shutil.rmtree(staging, ignore_errors=True)
+        if dibuat_tujuan and os.path.isdir(tujuan_abs):
+            try:
+                if not os.listdir(tujuan_abs):
+                    os.rmdir(tujuan_abs)
+            except OSError:
+                pass
+        raise Api(f"Pemindahan data gagal: {e}. Data sumber tidak diubah.", 500)
+    finally:
+        with _KUNCI_TULIS:
+            _PINDAH_DIMULAI = False
+
+
 def _status_update(con) -> dict:
     """Informasi versi + riwayat pembaruan untuk menu Pembaruan Aplikasi."""
     try:
@@ -758,6 +1032,8 @@ def api_update(con, q, body, metode="GET"):
 
 def api_update_validasi(con, q, body):
     """Validasi paket ZIP dan simpan ke staging (belum dipasang)."""
+    if _PINDAH_DIMULAI:
+        raise Api("Pemindahan data sedang berjalan. Tunggu sampai selesai.", 409)
     b64 = (body or {}).get("zip_data")
     if not b64:
         raise Api("Berkas paket pembaruan wajib dipilih", 400)
@@ -804,6 +1080,8 @@ def api_update_terapkan(con, q, body):
     with _KUNCI_TULIS:
         if _UPDATE_DIMULAI:
             raise Api("Pembaruan aplikasi sedang berjalan.", 409)
+        if _PINDAH_DIMULAI:
+            raise Api("Pemindahan data sedang berjalan. Tunggu sampai selesai.", 409)
         if _AKTIF_TULIS:
             raise Api("Masih ada proses penyimpanan data. Tunggu sebentar lalu coba lagi.", 409)
         _UPDATE_DIMULAI = True
@@ -1104,9 +1382,15 @@ class Handler(BaseHTTPRequestHandler):
                         con.close()
                     return
                 if metode == "POST":
+                    body = self.baca_body()
+                    with _KUNCI_TULIS:
+                        if _UPDATE_DIMULAI:
+                            raise Api("Pembaruan aplikasi sedang berjalan. Tunggu sampai selesai.", 409)
+                        if _PINDAH_DIMULAI:
+                            raise Api("Pemindahan data sedang berjalan. Tunggu sampai selesai.", 409)
                     con = store.koneksi()
                     try:
-                        hasil = api_backup(con, q, self.baca_body())
+                        hasil = api_backup(con, q, body)
                     finally:
                         con.close()
                     self.json(hasil)
@@ -1114,6 +1398,11 @@ class Handler(BaseHTTPRequestHandler):
 
             if path == "/api/backup/pulihkan" and metode == "POST":
                 body = self.baca_body()
+                with _KUNCI_TULIS:
+                    if _UPDATE_DIMULAI:
+                        raise Api("Pembaruan aplikasi sedang berjalan. Tunggu sampai selesai.", 409)
+                    if _PINDAH_DIMULAI:
+                        raise Api("Pemindahan data sedang berjalan. Tunggu sampai selesai.", 409)
                 try:
                     hasil = store.pulihkan_db(body.get("berkas"))
                 except (ValueError, FileNotFoundError) as e:
@@ -1128,12 +1417,14 @@ class Handler(BaseHTTPRequestHandler):
             body = self.baca_body() if metode in ("POST", "PUT", "PATCH") else {}
             hitung_tulis = (
                 metode in ("POST", "PUT", "PATCH", "DELETE")
-                and path[5:].split("/")[0] not in ("update", "validasi")
+                and path[5:].split("/")[0] not in ("update", "validasi", "pindah-cloud")
             )
             if hitung_tulis:
                 with _KUNCI_TULIS:
                     if _UPDATE_DIMULAI:
                         raise Api("Pembaruan aplikasi sedang berjalan. Tunggu sampai selesai.", 409)
+                    if _PINDAH_DIMULAI:
+                        raise Api("Pemindahan data sedang berjalan. Tunggu sampai selesai.", 409)
                     _AKTIF_TULIS += 1
             con = store.koneksi()
             try:
@@ -1158,9 +1449,9 @@ class Handler(BaseHTTPRequestHandler):
             raise Api("Rute kosong", 404)
         kepala = bagian[0]
 
-        # Simpan cadangan sebelum data diubah (validasi/update hanya membaca).
+        # Simpan cadangan sebelum data diubah (validasi/update/pindah hanya membaca).
         if (metode in ("POST", "PUT", "PATCH", "DELETE")
-                and kepala not in ("validasi", "update", "kesehatan")):
+                and kepala not in ("validasi", "update", "kesehatan", "pindah-cloud")):
             try:
                 store.backup_otomatis()
             except OSError:
@@ -1169,6 +1460,8 @@ class Handler(BaseHTTPRequestHandler):
         if kepala == "kesehatan" and metode == "GET":
             return api_kesehatan(con, q, body)
 
+        if kepala == "pindah-cloud" and metode == "POST":
+            return api_pindah_cloud(con, q, body)
         if kepala == "bootstrap" and metode == "GET":
             return api_bootstrap(con, q, body)
         if kepala == "saldo-awal":
