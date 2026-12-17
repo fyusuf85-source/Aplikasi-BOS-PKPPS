@@ -175,6 +175,16 @@ async function render() {
 }
 
 /* ------------------------------------------------------------- dashboard -- */
+function ikon(nama) {
+  const isi = {
+    kuitansi: `<path d="M6 3h12v18l-2.5-1.5L13 21l-2.5-1.5L8 21l-2-1.5V3z"/><path d="M9 8h6M9 12h6M9 16h4"/>`,
+    printer: `<path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="7" rx="1"/>`,
+    pensil: `<path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z"/><path d="M13.5 6.5l4 4"/>`,
+    sampah: `<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/>`,
+  }[nama] || "";
+  return `<svg viewBox="0 0 24 24" aria-hidden="true">${isi}</svg>`;
+}
+
 function svgDoughnut(percent, color = "var(--hijau3)") {
   const r = 18;
   const c = 2 * Math.PI * r;
@@ -407,11 +417,13 @@ async function viewTransaksi() {
       <td class="n">${mutasi ? "—" : (masukT ? num(masukT) : "")}</td>
       <td class="n">${mutasi ? "—" : (keluarT ? num(keluarT) : "")}</td>
       <td class="n">${num(t.nilai)}</td>
-      <td class="c k">
-        <button class="tautan" title="Kuitansi" onclick="cetak('kuitansi',{id:${t.id}})">Kuitansi</button>
-        <button class="tautan" title="Cetak Paket SPJ" onclick="cetak('paket',{id:${t.id}})">Cetak Paket</button>
-        [<button class="tautan" title="Edit" onclick="formTransaksi(${t.id})">Edit</button>]
-        <button class="tautan hapus" title="Hapus" onclick="hapusTransaksi(${t.id})">Hapus</button>
+      <td class="c k aksi-sel">
+        <div class="aksi-baris">
+          <button type="button" class="tautan aksi-teks" title="Kuitansi" onclick="cetak('kuitansi',{id:${t.id}})">${ikon("kuitansi")}<span>Kuitansi</span></button>
+          <button type="button" class="tautan aksi-teks" title="Cetak Paket SPJ" onclick="cetak('paket',{id:${t.id}})">${ikon("printer")}<span>Cetak Paket</span></button>
+          <button type="button" class="tautan ikon-saja" title="Edit transaksi" aria-label="Edit transaksi" onclick="formTransaksi(${t.id})">${ikon("pensil")}</button>
+          <button type="button" class="tautan hapus ikon-saja" title="Hapus transaksi" aria-label="Hapus transaksi" onclick="hapusTransaksi(${t.id})">${ikon("sampah")}</button>
+        </div>
       </td>
     </tr>`;
   }).join("");
@@ -510,9 +522,11 @@ async function viewRekanan() {
     <td>${esc(r.telepon || "-")}</td>
     <td class="k">${esc(r.npwp || "-")}</td>
     <td class="n">${r.jumlah_transaksi || 0}</td>
-    <td class="c k">
-      <button class="tautan" onclick="formRekanan(${r.id})">Edit</button>
-      <button class="tautan hapus" onclick="hapusRekanan(${r.id})">Hapus</button>
+    <td class="c k aksi-sel">
+      <div class="aksi-baris">
+        <button type="button" class="tautan ikon-saja" title="Edit rekanan" aria-label="Edit rekanan" onclick="formRekanan(${r.id})">${ikon("pensil")}</button>
+        <button type="button" class="tautan hapus ikon-saja" title="Hapus rekanan" aria-label="Hapus rekanan" onclick="hapusRekanan(${r.id})">${ikon("sampah")}</button>
+      </div>
     </td>
   </tr>`).join("");
 
@@ -1545,7 +1559,7 @@ function tambahSK(x = {}) {
     <td><input type="text" class="sk-nama" value="${esc(x.nama || "")}"></td>
     <td><input type="text" class="sk-jabatan" value="${esc(x.jabatan || "")}"></td>
     <td><input type="text" class="sk-seksi" value="${esc(x.seksi || "")}"></td>
-    <td class="c"><button type="button" class="tautan hapus" onclick="this.closest('tr').remove()">✕</button></td>`;
+    <td class="c"><button type="button" class="tautan hapus ikon-saja" title="Hapus baris" aria-label="Hapus baris" onclick="this.closest('tr').remove()">${ikon("sampah")}</button></td>`;
   tb.appendChild(tr);
 }
 
@@ -1557,7 +1571,7 @@ function tambahST(x = {}) {
     <td><input type="text" class="st-nama" value="${esc(x.nama || "")}" placeholder="Nama lengkap"></td>
     <td><input type="text" class="st-nip" value="${esc(x.nip || "")}" placeholder="NIP"></td>
     <td><input type="text" class="st-jabatan" value="${esc(x.jabatan || "")}" placeholder="Jabatan"></td>
-    <td class="c"><button type="button" class="tautan hapus" onclick="this.closest('tr').remove()">✕</button></td>`;
+    <td class="c"><button type="button" class="tautan hapus ikon-saja" title="Hapus baris" aria-label="Hapus baris" onclick="this.closest('tr').remove()">${ikon("sampah")}</button></td>`;
   tb.appendChild(tr);
 }
 
@@ -1679,9 +1693,11 @@ async function renderLampiran(tid) {
       <td>${esc(l.nama)}</td>
       <td>${esc(l.tipe)}</td>
       <td class="n">${(l.ukuran / 1024).toFixed(0)} KB</td>
-      <td class="c">
-        <button type="button" class="tautan" onclick="unduhLampiran('${l.data}', '${esc(l.nama)}')">Unduh</button>
-        <button type="button" class="tautan hapus" onclick="hapusLampiran(${l.id})">Hapus</button>
+      <td class="c aksi-sel">
+        <div class="aksi-baris">
+          <button type="button" class="tautan aksi-teks" onclick="unduhLampiran('${l.data}', '${esc(l.nama)}')">Unduh</button>
+          <button type="button" class="tautan hapus ikon-saja" title="Hapus lampiran" aria-label="Hapus lampiran" onclick="hapusLampiran(${l.id})">${ikon("sampah")}</button>
+        </div>
       </td>
     </tr>`).join("");
 }
@@ -1817,7 +1833,7 @@ function tambahItemFaktur(x = {}) {
     <td class="n fi-total">0</td>
     <td class="c" style="vertical-align:middle"><label style="display:flex; align-items:center; justify-content:flex-end; gap:4px">
       <input type="checkbox" class="fi-aset" ${x.is_aset ? "checked" : ""}> Aset</label></td>
-    <td class="c"><button type="button" class="tautan hapus" onclick="this.closest('tr').remove(); hitungFaktur()">✕</button></td>`;
+    <td class="c"><button type="button" class="tautan hapus ikon-saja" title="Hapus baris" aria-label="Hapus baris" onclick="this.closest('tr').remove(); hitungFaktur()">${ikon("sampah")}</button></td>`;
   tb.appendChild(tr);
   tr.querySelectorAll("input").forEach((i) => i.addEventListener("input", hitungFaktur));
   hitungFaktur();
@@ -1861,7 +1877,7 @@ function tambahHonor(x = {}) {
     <td class="n hp-jumlah">0</td>
     <td><input type="number" class="hp-potongan" min="0" step="1" value="${x.potongan ?? ""}"></td>
     <td class="n hp-neto">0</td>
-    <td class="c"><button type="button" class="tautan hapus" onclick="this.closest('tr').remove(); hitungHonor()">✕</button></td>`;
+    <td class="c"><button type="button" class="tautan hapus ikon-saja" title="Hapus baris" aria-label="Hapus baris" onclick="this.closest('tr').remove(); hitungHonor()">${ikon("sampah")}</button></td>`;
   tb.appendChild(tr);
   tr.querySelectorAll("input").forEach((i) => i.addEventListener("input", hitungHonor));
   hitungHonor();
@@ -2194,9 +2210,11 @@ async function viewRekening() {
       <td class="c">${r.level}</td>
       <td class="c"><span class="lencana ${r.jenis === "kelompok" ? "abu" : "hijau"}">${r.jenis}</span></td>
       <td class="c">${r.kategori ? `<span class="lencana biru">${esc(r.kategori)}</span>` : ""}</td>
-      <td class="c k">
-        <button class="tautan" onclick="formRekening('${esc(r.kode)}')">Edit</button>
-        <button class="tautan hapus" onclick="hapusRekening('${esc(r.kode)}')">Hapus</button>
+      <td class="c k aksi-sel">
+        <div class="aksi-baris">
+          <button type="button" class="tautan ikon-saja" title="Edit rekening" aria-label="Edit rekening" onclick="formRekening('${esc(r.kode)}')">${ikon("pensil")}</button>
+          <button type="button" class="tautan hapus ikon-saja" title="Hapus rekening" aria-label="Hapus rekening" onclick="hapusRekening('${esc(r.kode)}')">${ikon("sampah")}</button>
+        </div>
       </td>
     </tr>`).join("");
 
@@ -2647,9 +2665,11 @@ async function viewAset() {
       <td class="n">${num(Number(a.jumlah) * Number(a.harga))}</td>
       <td>${esc(a.lokasi || "")}</td>
       <td class="c">${esc(a.kondisi || "")}</td>
-      <td class="c k">
-        <button class="tautan" onclick="formAset(${a.id})">Edit</button>
-        <button class="tautan hapus" onclick="hapusAset(${a.id})">Hapus</button>
+      <td class="c k aksi-sel">
+        <div class="aksi-baris">
+          <button type="button" class="tautan ikon-saja" title="Edit aset" aria-label="Edit aset" onclick="formAset(${a.id})">${ikon("pensil")}</button>
+          <button type="button" class="tautan hapus ikon-saja" title="Hapus aset" aria-label="Hapus aset" onclick="hapusAset(${a.id})">${ikon("sampah")}</button>
+        </div>
       </td>
     </tr>`).join("");
   el("isi").innerHTML = `
@@ -3017,18 +3037,22 @@ async function viewTahap() {
       <td><input type="text" class="th-nama" data-id="${t.id}" value="${esc(t.nama)}"></td>
       <td style="width:90px"><input type="number" class="th-urut" data-id="${t.id}" value="${t.urut}"></td>
       <td><input type="text" class="th-ket" data-id="${t.id}" value="${esc(t.ket || "")}"></td>
-      <td class="c k" style="width:150px">
-        <button class="tautan" onclick="simpanTahap(${t.id})">Simpan</button>
-        <button class="tautan hapus" onclick="hapusTahap(${t.id})">Hapus</button>
+      <td class="c k aksi-sel" style="width:150px">
+        <div class="aksi-baris">
+          <button type="button" class="tautan aksi-teks" onclick="simpanTahap(${t.id})">Simpan</button>
+          <button type="button" class="tautan hapus ikon-saja" title="Hapus tahap" aria-label="Hapus tahap" onclick="hapusTahap(${t.id})">${ikon("sampah")}</button>
+        </div>
       </td>
     </tr>`).join("");
   const barisSumber = S.sumber.map((s) => `
     <tr>
       <td><input type="text" class="su-nama" data-id="${s.id}" value="${esc(s.nama)}"></td>
       <td style="width:90px"><input type="number" class="su-urut" data-id="${s.id}" value="${s.urut}"></td>
-      <td class="c k" style="width:150px">
-        <button class="tautan" onclick="simpanSumber(${s.id})">Simpan</button>
-        <button class="tautan hapus" onclick="hapusSumber(${s.id})">Hapus</button>
+      <td class="c k aksi-sel" style="width:150px">
+        <div class="aksi-baris">
+          <button type="button" class="tautan aksi-teks" onclick="simpanSumber(${s.id})">Simpan</button>
+          <button type="button" class="tautan hapus ikon-saja" title="Hapus sumber" aria-label="Hapus sumber" onclick="hapusSumber(${s.id})">${ikon("sampah")}</button>
+        </div>
       </td>
     </tr>`).join("");
 
@@ -3182,7 +3206,7 @@ async function viewLembaga() {
                 <label class="lapangan penuh"><span>Pilih File Logo (PNG/JPG)</span>
                   <div class="dua">
                     <input type="file" id="l-logo-file" accept="image/png,image/jpeg,image/webp">
-                    <button type="button" class="tbl putih kecil" onclick="hapusLogo()">Hapus</button>
+                    <button type="button" class="tautan hapus ikon-saja" title="Hapus logo" aria-label="Hapus logo" onclick="hapusLogo()">${ikon("sampah")}</button>
                   </div>
                   <div id="l-logo-pratinjau" style="text-align:center; margin-top:12px; border:1px dashed var(--garis); padding:10px; border-radius:8px">
                     ${l.logo ? `<img src="${esc(l.logo)}" style="max-height:80px">` : `<span class="redup">Belum ada logo</span>`}

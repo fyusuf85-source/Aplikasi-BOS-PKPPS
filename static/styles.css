@@ -612,3 +612,34 @@ input[readonly] { background: #f3f5f4; color: #4c5b54; }
 table.tabel.diff th, table.tabel.diff td { padding: 6px 8px; font-size: 12.5px; }
 table.tabel.diff .beda { background: #fee2e2; color: #9f1f1f; font-weight: 500; }
 table.tabel.diff .sama { background: #f0fdf4; color: #166534; }
+
+/* ------------------------------------------------- tombol aksi tabel -- */
+.aksi-baris {
+  display: inline-flex; flex-wrap: wrap; align-items: center;
+  justify-content: center; gap: 4px; max-width: 190px;
+}
+table.tabel td.aksi-sel { white-space: normal; vertical-align: middle; }
+.tautan.aksi-teks {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 5px 8px; font-weight: 600; white-space: nowrap;
+}
+.tautan.ikon-saja {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; padding: 0; flex: none; border-radius: 7px;
+}
+.tautan svg {
+  width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor;
+  stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round;
+}
+.tautan.ikon-saja svg { width: 17px; height: 17px; }
+.tautan.hapus.ikon-saja {
+  background: var(--merah-bg); border: 1px solid #F0C9C5; color: var(--merah);
+}
+.tautan.hapus.ikon-saja:hover {
+  background: #F7DCD8; border-color: #E4B3AD; color: #961E14;
+}
+@media (max-width: 640px) {
+  .aksi-baris { max-width: 150px; gap: 4px; }
+  .tautan.ikon-saja { width: 34px; height: 34px; }
+  .tautan.aksi-teks { padding: 6px 8px; }
+}
