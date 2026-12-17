@@ -695,12 +695,16 @@ async function viewTransaksi() {
       <td class="n">${mutasi ? "—" : (masukT ? num(masukT) : "")}</td>
       <td class="n">${mutasi ? "—" : (keluarT ? num(keluarT) : "")}</td>
       <td class="n">${num(t.nilai)}</td>
-      <td class="c k aksi-sel">
-        <div class="aksi-baris">
-          <button type="button" class="tautan aksi-teks" title="Kuitansi" onclick="cetak('kuitansi',{id:${t.id}})">${ikon("kuitansi")}<span>Kuitansi</span></button>
-          <button type="button" class="tautan aksi-teks" title="Cetak Paket SPJ" onclick="cetak('paket',{id:${t.id}})">${ikon("printer")}<span>Cetak Paket</span></button>
-          <button type="button" class="tautan ikon-saja" title="Edit transaksi" aria-label="Edit transaksi" onclick="formTransaksi(${t.id})">${ikon("pensil")}</button>
-          <button type="button" class="tautan hapus ikon-saja" title="Hapus transaksi" aria-label="Hapus transaksi" onclick="hapusTransaksi(${t.id})">${ikon("sampah")}</button>
+      <td class="c k aksi-sel aksi-sel-print">
+        <div class="aksi-baris aksi-print">
+          <div class="aksi-cetak">
+            <button type="button" class="tautan aksi-teks" title="Kuitansi" onclick="cetak('kuitansi',{id:${t.id}})">${ikon("kuitansi")}<span>Kuitansi</span></button>
+            <button type="button" class="tautan aksi-teks" title="Cetak Paket SPJ" onclick="cetak('paket',{id:${t.id}})">${ikon("printer")}<span>Cetak Paket</span></button>
+          </div>
+          <div class="aksi-kelola">
+            <button type="button" class="tautan ikon-saja" title="Edit transaksi" aria-label="Edit transaksi" onclick="formTransaksi(${t.id})">${ikon("pensil")}</button>
+            <button type="button" class="tautan hapus ikon-saja" title="Hapus transaksi" aria-label="Hapus transaksi" onclick="hapusTransaksi(${t.id})">${ikon("sampah")}</button>
+          </div>
         </div>
       </td>
     </tr>`;

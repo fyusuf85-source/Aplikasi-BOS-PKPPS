@@ -616,7 +616,7 @@ table.tabel.diff .sama { background: #f0fdf4; color: #166534; }
 /* ------------------------------------------------- tombol aksi tabel -- */
 .aksi-baris {
   display: inline-flex; flex-wrap: wrap; align-items: center;
-  justify-content: center; gap: 4px; max-width: 190px;
+  justify-content: center; gap: 4px;
 }
 table.tabel td.aksi-sel { white-space: normal; vertical-align: middle; }
 .tautan.aksi-teks {
@@ -632,14 +632,34 @@ table.tabel td.aksi-sel { white-space: normal; vertical-align: middle; }
   stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round;
 }
 .tautan.ikon-saja svg { width: 17px; height: 17px; }
+.aksi-baris .tautan.ikon-saja:not(.hapus) {
+  background: #fff; border: 1px solid var(--garis); color: var(--hijau3);
+}
+.aksi-baris .tautan.ikon-saja:not(.hapus):hover {
+  background: var(--hijau-bg); border-color: #cfe0d6;
+}
 .tautan.hapus.ikon-saja {
   background: var(--merah-bg); border: 1px solid #F0C9C5; color: var(--merah);
 }
 .tautan.hapus.ikon-saja:hover {
   background: #F7DCD8; border-color: #E4B3AD; color: #961E14;
 }
+/* Aksi transaksi: tombol cetak tersusun di kiri, edit/hapus di kanan */
+.aksi-baris.aksi-print {
+  flex-wrap: nowrap; gap: 6px; width: max-content; margin: 0 auto;
+}
+table.tabel td.aksi-sel-print { white-space: nowrap; }
+.aksi-cetak { display: flex; flex-direction: column; gap: 4px; }
+.aksi-cetak .tautan.aksi-teks {
+  height: 28px; padding: 0 8px; justify-content: flex-start; gap: 4px;
+  border: 1px solid var(--garis); border-radius: 7px; background: #fff;
+  font-size: 12px;
+}
+.aksi-cetak .tautan.aksi-teks:hover {
+  background: var(--hijau-bg); border-color: #cfe0d6;
+}
+.aksi-cetak .tautan.aksi-teks svg { width: 15px; height: 15px; }
+.aksi-kelola { display: flex; flex-direction: column; gap: 4px; }
 @media (max-width: 640px) {
-  .aksi-baris { max-width: 150px; gap: 4px; }
   .tautan.ikon-saja { width: 34px; height: 34px; }
-  .tautan.aksi-teks { padding: 6px 8px; }
 }
