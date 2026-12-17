@@ -664,14 +664,36 @@ table.tabel.diff .sama { background: #f0fdf4; color: #166534; }
 .topbar h1 { margin: 0; line-height: 1.25; }
 .topbar .sub { margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .topbar .kanan { gap: 9px; flex-wrap: nowrap; }
-.pilih-tahun { display: flex; flex-direction: column; gap: 2px; margin: 0; }
-.pilih-tahun > span {
-  font-size: 9.5px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
-  color: var(--redup); line-height: 1;
+/* Kontrol tahun di topbar: tanpa label teks, sejajar dengan kontrol lain */
+.pilih-tahun {
+  display: inline-flex; align-items: center; gap: 6px; margin: 0;
+  height: 38px; padding: 0 4px 0 10px; background: #fff;
+  border: 1px solid #CFD9D3; border-radius: 9px; color: var(--hijau2);
 }
-.topbar .pilih-tahun select { width: auto; min-width: 88px; padding: 7px 9px; }
-.topbar #pilih-masa { width: auto; min-width: 108px; padding: 7px 9px; }
-.topbar #btn-tambah { font-weight: 600; white-space: nowrap; padding: 9px 15px; }
+.pilih-tahun svg {
+  width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor;
+  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
+.pilih-tahun select {
+  width: auto; min-width: 58px; height: 34px; padding: 0 4px 0 0;
+  border: 0; border-radius: 6px; background: transparent; box-shadow: none;
+  font-size: 13.5px; font-weight: 700; color: var(--hijau); cursor: pointer;
+}
+.pilih-tahun select:focus { box-shadow: none; outline: none; }
+.pilih-tahun:hover { border-color: #B9C9BF; }
+.pilih-tahun:focus-within {
+  border-color: var(--hijau2); box-shadow: 0 0 0 3px rgba(23, 107, 86, .14);
+}
+.topbar #pilih-masa {
+  width: auto; min-width: 108px; height: 38px; padding: 0 10px;
+  border-radius: 9px; border-color: #CFD9D3; background: #fff;
+  font-size: 13.5px; font-weight: 600; color: var(--hijau);
+}
+.topbar #pilih-masa:hover { border-color: #B9C9BF; }
+.topbar #btn-tambah {
+  font-weight: 600; white-space: nowrap; height: 38px;
+  padding: 0 15px; border-radius: 9px;
+}
 .topbar #btn-tambah:disabled { opacity: .5; cursor: not-allowed; }
 
 /* heading halaman yang konsisten & hero laporan dibuat lebih ringkas */
