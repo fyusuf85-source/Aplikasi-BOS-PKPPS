@@ -1,6 +1,6 @@
 # Pembukuan BOS PKPPS
 
-**Versi 1.2.6** — lihat [CHANGELOG.md](CHANGELOG.md) untuk riwayat perubahan.
+**Versi 1.3.0** — lihat [CHANGELOG.md](CHANGELOG.md) untuk riwayat perubahan.
 
 Aplikasi web **offline** untuk pembukuan dan LPJ dana BOS PKPPS: mencatat penerimaan,
 belanja, potongan/setor pajak, menyusun laporan, mencetak lampiran SPJ, dan mengekspor
@@ -476,14 +476,28 @@ Ide dari contoh yang belum dibuat (bisa ditambahkan bila diperlukan):
 ### Bila folder aplikasi atau `data/` berada di folder sinkron
 
 SQLite memakai `data/bos.db` bersama file `bos.db-wal` dan `bos.db-shm`. Bila
-sinkronisasi cloud (OneDrive, Google Drive, Dropbox) aktif saat aplikasi sedang
-membuka atau menulis database, file bisa dikonflikkan atau diubah di tengah
-transaksi. Akibatnya tidak hanya cadangan yang terancam, tetapi database itu
-sendiri bisa rusak. Cara aman:
+sinkronisasi cloud (OneDrive, Google Drive, MEGA, Dropbox) aktif saat aplikasi
+sedang membuka atau menulis database, file bisa dikonflikkan atau diubah di
+tengah transaksi. Akibatnya tidak hanya cadangan yang terancam, tetapi database
+itu sendiri bisa rusak.
 
-- Jalankan aplikasi dari drive lokal (mis. `C:\BOS-PKPPS`), bukan langsung dari
-  folder sinkron. Kirim cadangan ke cloud/manual secara terpisah, jangan biarkan
-  sinkronisasi mengubah database yang sedang dipakai.
+Aplikasi memeriksa lokasi folder program, `data/`, dan `data/backup/` setiap
+kali dibuka. Bila terdeteksi berada di folder sinkron, muncul banner peringatan
+informatif (tidak tampil di halaman cetak) beserta tombol **Pindah Data ke
+Lokasi Lokal**. Cara aman:
+
+- Jalankan aplikasi dari drive lokal (mis. `C:\BOS-PKPPS` atau
+  `%LOCALAPPDATA%\BOS-PKPPS`), bukan langsung dari folder sinkron. Kirim
+  cadangan ke cloud/manual secara terpisah, jangan biarkan sinkronisasi
+  mengubah database yang sedang dipakai.
+- Tombol **Pindah Data ke Lokasi Lokal** menyalin folder `data/` ke folder lokal
+  tujuan dengan SQLite backup API (aman untuk WAL), memverifikasi salinan
+  dengan `PRAGMA integrity_check`, dan tidak menghapus folder sumber. Saat
+  penyalinan, penulisan baru ke aplikasi ditolak sementara. Setelah berhasil,
+  tutup aplikasi (`hentikan.bat`), salin folder program (kecuali `data/`)
+  secara manual ke folder tujuan, lalu buka aplikasi dari lokasi baru melalui
+  `jalankan.bat`. Folder program tidak dipindah otomatis karena `runtime\python.exe`
+  di Windows dapat mengunci berkas yang sedang berjalan.
 - Bila folder tidak bisa dipindah, matikan sinkronisasi untuk folder tersebut
   selama aplikasi berjalan. Jangan biarkan sinkronisasi menimpa/mengubah
   `data/bos.db*`; setelah itu biarkan selesai sebelum aplikasi dibuka lagi.

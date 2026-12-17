@@ -4,6 +4,24 @@ Semua perubahan signifikan pada aplikasi **BOS PKPPS** dicatat di file ini. Form
 
 ---
 
+## [1.3.0] — 2026-12-17
+
+### Keamanan Data & Pindah dari Folder Cloud
+- **Deteksi folder sinkronisasi** — aplikasi memeriksa apakah folder program,
+  data, atau cadangan berada di segmen folder OneDrive, Google Drive, MEGA,
+  atau Dropbox (pencocokan nama segmen path, bukan potongan kata).
+- **Peringatan di aplikasi** — banner informatif muncul saat folder terdeteksi
+  berada di folder sinkron, lengkap dengan saran lokasi lokal dan tombol
+  **Pindah Data ke Lokasi Lokal**. Banner tidak ditampilkan di halaman cetak.
+- **Pindah data aman** — data dan database disalin ke folder lokal tujuan
+  memakai SQLite backup API (aman untuk WAL), diverifikasi dengan
+  `PRAGMA integrity_check`, dan sumber tidak dihapus. Penulisan baru ditolak
+  sementara menggunakan kunci tulis yang sama dengan pembaruan aplikasi.
+- Pemindahan otomatis mencakup folder `data/`; folder program disalin manual
+  setelah aplikasi ditutup agar aman dari berkas yang terkunci di Windows.
+
+---
+
 ## [1.2.6] — 2026-12-16
 
 ### Keamanan
