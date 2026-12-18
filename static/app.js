@@ -6,6 +6,7 @@ const S = {
   kategori: {}, pajak: [], rekanan: [], tahun: null, tahunTersedia: [],
   saldoAwal: null, tahunTerkunci: false, folderCloud: null,
   kesiapanLpj: null,
+  rekon: [], rekonId: null, rekonData: null,
   view: "dashboard", trx: [], pagu: [], pohon: [],
   f: { bulan: "", tahap_id: "", sumber_id: "", q: "" },
   paguEdit: {}, paguTahap: null,
@@ -162,6 +163,7 @@ const JUDUL = {
   rekening: ["Kode Rekening", "Daftar kode dan nama rekening"],
   aset: ["Aset & Inventaris", "Buku aset yang dibeli dengan dana BOS"],
   laporan: ["Laporan & Cetak", "Semua format LPJ dan lampiran SPJ"],
+  rekonsiliasi: ["Rekonsiliasi Bank", "Cocokkan mutasi bank dengan buku"],
   pajak: ["Pajak & SSPD", "Rekapitulasi pajak, setor, dan bukti SSPD/NTPN"],
   rekanan: ["Rekanan & Toko", "Master toko, penyedia, dan status PKP"],
   tahap: ["Tahap & Sumber Dana", "Atur tahap penyaluran dan sumber dana"],
@@ -320,6 +322,7 @@ async function render() {
   if (S.view === "rekening") return viewRekening();
   if (S.view === "aset") return viewAset();
   if (S.view === "laporan") return viewLaporan();
+  if (S.view === "rekonsiliasi") return viewRekonsiliasi();
   if (S.view === "pajak") return viewPajak();
   if (S.view === "rekanan") return viewRekanan();
   if (S.view === "tahap") return viewTahap();
@@ -3504,6 +3507,417 @@ function cetak(jenis, tambahan = {}) {
     "width=1100,height=800,resizable=yes,scrollbars=yes"
   );
   if (S.jendelaCetak) S.jendelaCetak.focus();
+}
+
+/* ---------------------------------------------------- rekonsiliasi bank -- */
+let rekonImpor = null;
+
+function rekonArah(arah) {
+  return arah === "masuk" ? "Masuk" : arah === "keluar" ? "Keluar" : "-";
+}
+
+function rekonJenis(jenis) {
+  return jenis === "manual" ? "Manual" : jenis === "otomatis" ? "Otomatis" : esc(jenis || "-");
+}
+
+function rekonBadgeSelisih(x) {
+  if (x && x.disetujui) {
+    return `<span class="lencana hijau">Disetujui</span>` +
+      (x.alasan ? `<div class="info-kecil">${esc(x.alasan)}</div>` : "");
+  }
+  return `<span class="lencana kuning">Belum disetujui</span>`;
+}
+
+function cetakRekonsiliasi(id) {
+  const tambahan = {};
+  if (id) tambahan.id = id;
+  cetak("rekonsiliasi", tambahan);
+}
+
+async function pilihRekon(id) {
+  S.rekonId = Number(id) || null;
+  try {
+    S.rekonData = S.rekonId ? await api("/rekonsiliasi/" + S.rekonId) : null;
+  } catch (e) {
+    S.rekonData = null;
+    toast(e.message, true);
+  }
+  renderRekonsiliasi();
+}
+
+async function viewRekonsiliasi() {
+  const daftar = await api("/rekonsiliasi?tahun=" + encodeURIComponent(S.tahun || ""));
+  S.rekon = daftar.daftar || [];
+  if (S.rekonId && !S.rekon.some((s) => Number(s.id) === Number(S.rekonId))) S.rekonId = null;
+  if (!S.rekonId && S.rekon.length) S.rekonId = S.rekon[0].id;
+  S.rekonData = null;
+  if (S.rekonId) {
+    try {
+      S.rekonData = await api("/rekonsiliasi/" + S.rekonId);
+    } catch (e) {
+      S.rekonData = null;
+      toast(e.message, true);
+    }
+  }
+  renderRekonsiliasi();
+}
+
+function renderRekonsiliasi() {
+  const barisSesi = (S.rekon || []).map((s) => {
+    const aktif = Number(s.id) === Number(S.rekonId);
+    return `<tr>
+      <td>${s.id}</td>
+      <td><b>${esc(s.nama_bank || "(tanpa nama bank)")}</b>
+        <div class="info-kecil">${esc(s.nama_berkas || "-")} · ${esc(String(s.format_berkas || "").toUpperCase())}</div></td>
+      <td>${esc(tgl(s.periode_dari))} s.d. ${esc(tgl(s.periode_sampai))}</td>
+      <td>${esc(s.jumlah_baris ?? 0)}</td>
+      <td>${esc(s.jumlah_pasangan ?? 0)}${s.jumlah_pasangan_manual ? ` <span class="lencana biru">${esc(s.jumlah_pasangan_manual)} manual</span>` : ""}</td>
+      <td>${esc(s.jumlah_selisih ?? 0)}</td>
+      <td><div class="aksi-baris">
+        <button type="button" class="tbl kecil ${aktif ? "" : "putih"}" onclick="pilihRekon(${s.id})">${aktif ? "Dipilih" : "Buka"}</button>
+        <button type="button" class="tbl kecil putih" onclick="cetakRekonsiliasi(${s.id})">Cetak</button>
+      </div></td>
+    </tr>`;
+  }).join("");
+
+  let detail = `<div class="kartu" style="margin-top:14px"><div class="badan">
+    <p class="info-kecil" style="margin:0">Pilih sesi pada daftar di atas, atau impor berkas mutasi bank (CSV/XLSX) untuk memulai rekonsiliasi.</p>
+  </div></div>`;
+
+  const d = S.rekonData;
+  if (d && d.sesi) {
+    const sesi = d.sesi || {};
+    const ring = d.ringkasan || {};
+    const kel = d.kelompok || {};
+    const uang = (n) => rp(n);
+    const stat = (label, nilai, sub = "", tone = "") =>
+      `<div class="stat ${tone}"><div class="label">${esc(label)}</div>
+        <div class="nilai" style="font-size:17px">${nilai}</div>
+        ${sub ? `<div class="sub">${sub}</div>` : ""}</div>`;
+    const selisihTone = Number(ring.selisih_saldo) === 0 ? "hijau" : "merah";
+
+    const barisCocok = (kel.cocok || []).map((x, i) => `<tr>
+      <td>${i + 1}</td>
+      <td>${esc(tgl(x.tanggal_mutasi))}</td>
+      <td>${esc(x.uraian_mutasi || "-")}</td>
+      <td>${esc(tgl(x.tanggal_buku))}</td>
+      <td>${esc(x.no_bukti || "-")}</td>
+      <td>${esc(x.uraian_buku || "-")}</td>
+      <td><span class="lencana ${x.arah === "masuk" ? "hijau" : "biru"}">${rekonArah(x.arah)}</span></td>
+      <td style="text-align:right;white-space:nowrap">${uang(x.nilai)}</td>
+      <td><span class="lencana ${x.jenis === "manual" ? "biru" : "abu"}">${rekonJenis(x.jenis)}</span>
+        ${x.catatan ? `<div class="info-kecil">${esc(x.catatan)}</div>` : ""}</td>
+    </tr>`).join("") || `<tr><td colspan="9" class="kosong">Belum ada pasangan cocok.</td></tr>`;
+
+    const blokAmbigu = (kel.ambigu || []).map((x) => {
+      const kand = (x.kandidat || []).map((k) => `<tr>
+        <td>${esc(tgl(k.tanggal))}</td>
+        <td>${esc(k.no_bukti || "-")}</td>
+        <td>${esc(k.uraian || "-")}</td>
+        <td><span class="lencana ${k.arah === "masuk" ? "hijau" : "biru"}">${rekonArah(k.arah)}</span></td>
+        <td style="text-align:right;white-space:nowrap">${uang(k.nilai)}</td>
+        <td><button type="button" class="tbl kecil" onclick="bukaPasanganManual(${sesi.id}, ${x.baris_id}, ${k.id})">Pasangkan</button></td>
+      </tr>`).join("");
+      return `<div class="kartu" style="margin-top:10px"><div class="kepala"><div>
+        <h2>Mutasi #${x.baris_id} · ${esc(tgl(x.tanggal))} · ${rekonArah(x.arah)} ${uang(x.nilai)}</h2>
+        <div class="ket">${esc(x.uraian || "(tanpa uraian)")} — ${(x.kandidat || []).length} kandidat transaksi buku.</div>
+      </div></div><div class="badan"><div class="tabel-bungkus">
+        <table class="tabel compact"><thead><tr><th>Tanggal Buku</th><th>No. Bukti</th><th>Uraian Buku</th><th>Arah</th><th>Nilai</th><th>Aksi</th></tr></thead>
+        <tbody>${kand || `<tr><td colspan="6" class="kosong">Tidak ada kandidat.</td></tr>`}</tbody></table>
+        </div></div></div>`;
+    }).join("") || `<div class="info-kecil" style="margin-top:8px">Tidak ada kelompok ambigu. Semua pasangan yang mungkin sudah tercocokkan otomatis atau dipasangkan manual.</div>`;
+
+    const barisBuku = (kel.hanya_buku || []).map((x, i) => `<tr>
+      <td>${i + 1}</td>
+      <td>${esc(tgl(x.tanggal))}</td>
+      <td>${esc(x.no_bukti || "-")}</td>
+      <td>${esc(x.uraian || "-")}</td>
+      <td><span class="lencana ${x.arah === "masuk" ? "hijau" : "biru"}">${rekonArah(x.arah)}</span></td>
+      <td style="text-align:right;white-space:nowrap">${uang(x.nilai)}</td>
+      <td>${rekonBadgeSelisih(x)}
+        <div style="margin-top:4px"><button type="button" class="tbl kecil putih" onclick="bukaSetujuSelisih(${sesi.id}, 'hanya_buku', ${x.id})">${x.disetujui ? "Ubah persetujuan" : "Setujui selisih"}</button></div></td>
+    </tr>`).join("") || `<tr><td colspan="7" class="kosong">Tidak ada transaksi buku yang tersisa di sisi bank.</td></tr>`;
+
+    const barisMutasi = (kel.hanya_mutasi || []).map((x, i) => `<tr>
+      <td>${i + 1}</td>
+      <td>${esc(tgl(x.tanggal))}</td>
+      <td>${esc(x.uraian || "-")}</td>
+      <td><span class="lencana ${x.arah === "masuk" ? "hijau" : "biru"}">${rekonArah(x.arah)}</span></td>
+      <td style="text-align:right;white-space:nowrap">${uang(x.nilai)}</td>
+      <td>${rekonBadgeSelisih(x)}
+        <div style="margin-top:4px"><button type="button" class="tbl kecil putih" onclick="bukaSetujuSelisih(${sesi.id}, 'hanya_mutasi', ${x.id})">${x.disetujui ? "Ubah persetujuan" : "Setujui selisih"}</button></div></td>
+    </tr>`).join("") || `<tr><td colspan="6" class="kosong">Tidak ada baris mutasi yang tersisa.</td></tr>`;
+
+    const bagian = (judul, sub, isi, jumlah) => `<div class="kartu" style="margin-top:14px">
+      <div class="kepala"><div><h2>${esc(judul)} <span class="lencana abu">${esc(jumlah)}</span></h2>
+        <div class="ket">${esc(sub)}</div></div></div>
+      <div class="badan">${isi}</div></div>`;
+
+    detail = `
+      ${S.tahunTerkunci ? `<div class="peringatan warning" style="margin-top:14px">Tahun ${esc(sesi.tahun || S.tahun)} sudah ditutup. Hasil rekonsiliasi tetap dapat dibaca, tetapi penambahan pasangan dan persetujuan selisih akan ditolak sampai tahun dibuka kembali.</div>` : ""}
+      <div class="kartu" style="margin-top:14px">
+        <div class="kepala">
+          <div><h2>Sesi #${sesi.id} — ${esc(sesi.nama_bank || "Bank")}</h2>
+            <div class="ket">Berkas ${esc(sesi.nama_berkas || "-")} (${esc(String(sesi.format_berkas || "").toUpperCase())}) · periode ${esc(tgl(sesi.periode_dari))} s.d. ${esc(tgl(sesi.periode_sampai))}${sesi.catatan ? " · " + esc(sesi.catatan) : ""}</div></div>
+          <div class="kanan"><button type="button" class="tbl kecil" onclick="cetakRekonsiliasi(${sesi.id})">Cetak sesi</button></div>
+        </div>
+        <div class="badan">
+          <div class="grid k3" style="margin-bottom:4px">
+            ${stat("Saldo awal mutasi", uang(ring.saldo_awal_mutasi || 0))}
+            ${stat("Mutasi masuk (kredit)", uang(ring.total_mutasi_masuk || 0))}
+            ${stat("Mutasi keluar (debit)", uang(ring.total_mutasi_keluar || 0))}
+            ${stat("Saldo akhir mutasi", uang(ring.saldo_akhir_mutasi || 0))}
+            ${stat("Arus masuk buku (bank)", uang(ring.total_buku_masuk || 0))}
+            ${stat("Arus keluar buku (bank)", uang(ring.total_buku_keluar || 0))}
+            ${stat("Saldo bank menurut buku", uang(ring.saldo_buku_bank ?? 0), `Per ${esc(tgl(sesi.periode_sampai))}`)}
+            ${stat("Selisih saldo (buku − mutasi)", uang(ring.selisih_saldo ?? 0), "Saldo buku bank dikurangi saldo akhir mutasi", selisihTone)}
+            ${stat("Jumlah baris mutasi", esc(ring.jumlah_baris ?? 0), `${esc(ring.jumlah_transaksi_bank ?? 0)} transaksi buku memengaruhi bank`)}
+            ${stat("Cocok", esc(ring.jumlah_cocok ?? 0), `${esc(ring.jumlah_pasangan_manual ?? 0)} pasangan manual`)}
+            ${stat("Ambigu", esc(ring.jumlah_ambigu ?? 0), "Perlu pencocokan manual")}
+            ${stat("Hanya di buku", esc(ring.jumlah_hanya_buku ?? 0), `${esc(ring.jumlah_disetujui_buku ?? 0)} disetujui dengan alasan`)}
+            ${stat("Hanya di mutasi", esc(ring.jumlah_hanya_mutasi ?? 0), `${esc(ring.jumlah_disetujui_mutasi ?? 0)} disetujui dengan alasan`)}
+          </div>
+          <p class="info-kecil" style="margin:12px 0 0">Arus bank buku dihitung dari nilai bersih transaksi yang memengaruhi bank, termasuk dampak PPh/PPN. Persetujuan selisih hanya dicatat sebagai keputusan; transaksi dan saldo buku tidak diubah.</p>
+        </div>
+      </div>
+      ${bagian("Kelompok Ambigu", "Mutasi dan transaksi dengan tanggal, arah, dan nominal sama tetapi lebih dari satu kandidat. Pilih kandidat untuk memasangkan secara manual.", blokAmbigu, (kel.ambigu || []).length)}
+      ${bagian("Cocok", "Pasangan mutasi bank dengan transaksi buku (otomatis atau manual).", `<div class="tabel-bungkus"><table class="tabel compact"><thead><tr><th>No.</th><th>Tgl Mutasi</th><th>Uraian Mutasi</th><th>Tgl Buku</th><th>No. Bukti</th><th>Uraian Buku</th><th>Arah</th><th>Nilai</th><th>Jenis</th></tr></thead><tbody>${barisCocok}</tbody></table></div>`, (kel.cocok || []).length)}
+      ${bagian("Hanya di Buku", "Transaksi buku yang memengaruhi bank tetapi belum ada mutasi bank pasangannya.", `<div class="tabel-bungkus"><table class="tabel compact"><thead><tr><th>No.</th><th>Tanggal</th><th>No. Bukti</th><th>Uraian</th><th>Arah</th><th>Nilai</th><th>Persetujuan Selisih</th></tr></thead><tbody>${barisBuku}</tbody></table></div>`, (kel.hanya_buku || []).length)}
+      ${bagian("Hanya di Mutasi Bank", "Baris mutasi bank yang belum memiliki transaksi buku pasangannya.", `<div class="tabel-bungkus"><table class="tabel compact"><thead><tr><th>No.</th><th>Tanggal</th><th>Uraian Mutasi</th><th>Arah</th><th>Nilai</th><th>Persetujuan Selisih</th></tr></thead><tbody>${barisMutasi}</tbody></table></div>`, (kel.hanya_mutasi || []).length)}`;
+  }
+
+  el("isi").innerHTML = `
+    <div class="kartu lap-parameter">
+      <div class="kepala">
+        <div><h2>Rekonsiliasi Mutasi Bank</h2>
+          <div class="ket">Bandingkan arus bank buku dengan mutasi bank hasil impor CSV/XLSX. Tahun kerja: <b>${esc(S.tahun)}</b>.</div></div>
+        <div class="kanan">
+          <button type="button" class="tbl" onclick="bukaImporRekonsiliasi()">Impor Mutasi Bank</button>
+          <button type="button" class="tbl putih" onclick="cetakRekonsiliasi()">Cetak Rekap</button>
+        </div>
+      </div>
+      <div class="badan">
+        <div class="tabel-bungkus">
+          <table class="tabel compact">
+            <thead><tr><th>No.</th><th>Bank / Berkas</th><th>Periode Mutasi</th><th>Baris</th><th>Pasangan</th><th>Selisih</th><th>Aksi</th></tr></thead>
+            <tbody>${barisSesi || `<tr><td colspan="7" class="kosong">Belum ada sesi rekonsiliasi untuk tahun ${esc(S.tahun)}. Klik <b>Impor Mutasi Bank</b> untuk memulai.</td></tr>`}</tbody>
+          </table>
+        </div>
+        <p class="info-kecil" style="margin:8px 0 0">Berkas mentah bank tidak disimpan. Aplikasi hanya menyimpan baris mutasi, pemetaan kolom, pasangan, dan persetujuan selisih. Rekonsiliasi tidak mengubah transaksi maupun saldo buku.</p>
+      </div>
+    </div>
+    ${detail}`;
+}
+
+function bukaPasanganManual(sesiId, barisId, trxId) {
+  const kel = (S.rekonData && S.rekonData.kelompok) || {};
+  const item = (kel.ambigu || []).find((x) => Number(x.baris_id) === Number(barisId)) || {};
+  const kand = (item.kandidat || []).find((k) => Number(k.id) === Number(trxId)) || {};
+  const isi = `
+    <p class="info-kecil" style="margin-top:0">Pasangan manual akan dicatat pada sesi ini. Satu mutasi hanya dapat dipasangkan dengan satu transaksi dan sebaliknya.</p>
+    <div class="form-grid">
+      <div class="lapangan"><span class="label-lapangan">Mutasi bank</span>
+        <div><b>#${esc(barisId)}</b> · ${esc(tgl(item.tanggal))} · ${rekonArah(item.arah)} ${rp(item.nilai || 0)}</div>
+        <div class="info-kecil">${esc(item.uraian || "(tanpa uraian)")}</div></div>
+      <div class="lapangan"><span class="label-lapangan">Transaksi buku</span>
+        <div><b>${esc(kand.no_bukti || ("#" + trxId))}</b> · ${esc(tgl(kand.tanggal))} · ${rekonArah(kand.arah)} ${rp(kand.nilai || 0)}</div>
+        <div class="info-kecil">${esc(kand.uraian || "(tanpa uraian)")}</div></div>
+      <label class="lapangan penuh"><span>Catatan (opsional)</span>
+        <input type="text" id="rekon-catatan-pasangan" maxlength="500" placeholder="mis. tanggal buku berbeda satu hari"></label>
+    </div>`;
+  bukaModal("Pasangkan Manual Mutasi & Transaksi", isi, {
+    teks: "Pasangkan",
+    proses: "Memasangkan…",
+    simpan: async () => await api("/rekonsiliasi/pasangan", {
+      method: "POST",
+      body: JSON.stringify({
+        sesi_id: sesiId, baris_id: barisId, transaksi_id: trxId,
+        catatan: (el("rekon-catatan-pasangan") ? el("rekon-catatan-pasangan").value : "").trim(),
+      }),
+    }),
+    sukses: async () => {
+      tutupModal();
+      toast("Pasangan manual dicatat.");
+      S.rekonId = sesiId;
+      await viewRekonsiliasi();
+    },
+  });
+}
+
+function bukaSetujuSelisih(sesiId, jenis, refId) {
+  const kel = (S.rekonData && S.rekonData.kelompok) || {};
+  const daftar = jenis === "hanya_buku" ? (kel.hanya_buku || []) : (kel.hanya_mutasi || []);
+  const item = daftar.find((x) => Number(x.id) === Number(refId)) || {};
+  const judul = jenis === "hanya_buku" ? "Transaksi Hanya di Buku" : "Mutasi Hanya di Bank";
+  const isi = `
+    <p class="info-kecil" style="margin-top:0">Persetujuan ini hanya mencatat alasan selisih. <b>Transaksi dan saldo buku tidak diubah.</b></p>
+    <div class="kartu" style="margin-bottom:12px"><div class="badan">
+      <div><b>${esc(judul)}</b></div>
+      <div>${esc(tgl(item.tanggal))} · ${rekonArah(item.arah)} ${rp(item.nilai || 0)}</div>
+      <div class="info-kecil">${esc(item.uraian || "-")}${item.no_bukti ? " · " + esc(item.no_bukti) : ""}</div>
+    </div></div>
+    <label class="lapangan"><span>Alasan persetujuan (wajib) <i class="wajib">*</i></span>
+      <textarea id="rekon-alasan" maxlength="1000" placeholder="mis. belum tercatat di mutasi bank, beda waktu pencatatan, atau tagihan bank…">${esc(item.alasan || "")}</textarea></label>`;
+  bukaModal("Setujui Selisih — " + judul, isi, {
+    teks: item.disetujui ? "Ubah Persetujuan" : "Setujui Selisih",
+    proses: "Menyimpan…",
+    simpan: async () => {
+      const alasan = (el("rekon-alasan") ? el("rekon-alasan").value : "").trim();
+      if (!alasan) throw new Error("Alasan persetujuan selisih wajib diisi.");
+      return await api("/rekonsiliasi/selisih", {
+        method: "POST",
+        body: JSON.stringify({ sesi_id: sesiId, jenis, referensi_id: refId, alasan }),
+      });
+    },
+    sukses: async () => {
+      tutupModal();
+      toast("Persetujuan selisih disimpan.");
+      S.rekonId = sesiId;
+      await viewRekonsiliasi();
+    },
+  });
+}
+
+function rekonOpsiKolom(kolom, saran) {
+  let html = `<option value="" ${saran === null || saran === undefined || saran === "" ? "selected" : ""}>— pilih kolom —</option>`;
+  (kolom || []).forEach((nama, i) => {
+    html += `<option value="${i}" ${saran !== null && saran !== undefined && saran !== "" && Number(saran) === i ? "selected" : ""}>${esc(nama)} (kolom ${i + 1})</option>`;
+  });
+  return html;
+}
+
+function rekonTampilPratinjau() {
+  const box = el("rekon-pratinjau");
+  if (!box || !rekonImpor || !rekonImpor.preview) return;
+  const p = rekonImpor.preview;
+  const map = p.pemetaan || p.pemetaan_saran || {};
+  const kolom = p.kolom || [];
+  box.innerHTML = `
+    <div class="kartu"><div class="kepala"><div><h2>Pratinjau Berkas</h2>
+      <div class="ket">${esc(p.nama_berkas || "")} · ${esc(String(p.format_berkas || "").toUpperCase())}${p.lembar ? " · lembar " + esc(p.lembar) : ""} · ${esc(p.jumlah_baris_raw ?? 0)} baris data</div></div></div>
+      <div class="badan">
+        <div class="form-grid">
+          <label class="lapangan"><span>Kolom tanggal <i class="wajib">*</i></span>
+            <select id="rekon-map-tanggal">${rekonOpsiKolom(kolom, map.tanggal)}</select></label>
+          <label class="lapangan"><span>Kolom uraian/deskripsi (opsional)</span>
+            <select id="rekon-map-deskripsi">${rekonOpsiKolom(kolom, map.deskripsi)}</select></label>
+          <label class="lapangan"><span>Kolom debit / uang keluar (opsional)</span>
+            <select id="rekon-map-debit">${rekonOpsiKolom(kolom, map.debit)}</select></label>
+          <label class="lapangan"><span>Kolom kredit / uang masuk (opsional)</span>
+            <select id="rekon-map-kredit">${rekonOpsiKolom(kolom, map.kredit)}</select></label>
+        </div>
+        <p class="info-kecil" style="margin:8px 0 0">Header terdeteksi di baris ke-${esc((Number(p.baris_header) || 0) + 1)}. Minimal satu kolom debit atau kredit harus dipetakan.</p>
+        ${(p.errors && p.errors.length) ? `<div class="peringatan error" style="margin-top:10px">${p.errors.map((x) => esc(x)).join("<br>")}</div>` : ""}
+        <div class="tabel-bungkus" style="margin-top:10px">
+          <table class="tabel compact">
+            <thead><tr>${kolom.map((c, i) => `<th>${i + 1}. ${esc(c)}</th>`).join("")}</tr></thead>
+            <tbody>${(p.contoh || []).map((row) => `<tr>${kolom.map((_, i) => `<td>${esc(row[i] ?? "")}</td>`).join("")}</tr>`).join("") || `<tr><td colspan="${kolom.length || 1}" class="kosong">Tidak ada contoh baris data.</td></tr>`}</tbody>
+          </table>
+        </div>
+      </div>
+    </div>`;
+}
+
+async function rekonPilihBerkas(input) {
+  const f = input && input.files && input.files[0];
+  if (!f) return;
+  const nama = f.name || "";
+  if (!/\.(csv|xlsx)$/i.test(nama)) {
+    toast("Format berkas harus CSV (.csv) atau Excel (.xlsx). Berkas .xls/.xlsm bermakro tidak didukung.", true);
+    input.value = "";
+    return;
+  }
+  if (f.size > 18 * 1024 * 1024) {
+    toast("Berkas terlalu besar (maks. 18 MB).", true);
+    input.value = "";
+    return;
+  }
+  try {
+    const data = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("Gagal membaca berkas."));
+      reader.readAsDataURL(f);
+    });
+    rekonImpor = { nama, data, preview: null };
+    const p = await api("/rekonsiliasi/pratinjau", {
+      method: "POST",
+      body: JSON.stringify({ nama_berkas: nama, data, tahun: Number(S.tahun) || null }),
+    });
+    if (!rekonImpor) return;
+    rekonImpor.preview = p;
+    rekonTampilPratinjau();
+  } catch (e) {
+    rekonImpor = null;
+    toast(e.message || "Berkas tidak dapat dibaca.", true);
+    if (el("rekon-pratinjau")) el("rekon-pratinjau").innerHTML = "";
+  }
+}
+
+function bukaImporRekonsiliasi() {
+  rekonImpor = null;
+  const isi = `
+    <p class="info-kecil" style="margin-top:0">Unggah berkas mutasi bank berformat CSV atau XLSX. Berkas hanya dibaca untuk pratinjau;
+      <b>berkas mentah tidak disimpan</b> di database — hanya baris mutasi, pemetaan kolom, pasangan, dan persetujuan selisih.
+      Berkas bermakro (.xls/.xlsm) ditolak dan formula tidak dieksekusi.</p>
+    <div class="form-grid">
+      <label class="lapangan penuh"><span>Berkas mutasi CSV/XLSX <i class="wajib">*</i></span>
+        <input type="file" id="rekon-file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onchange="rekonPilihBerkas(this)">
+        <small class="info-kecil">Maksimal 18 MB. Tahun sesi: ${esc(S.tahun)}.</small></label>
+      <label class="lapangan"><span>Nama bank / rekening</span>
+        <input type="text" id="rekon-bank" maxlength="120" placeholder="mis. BSI — Rekening BOS"></label>
+      <label class="lapangan"><span>Saldo awal mutasi (Rp)</span>
+        <input type="number" id="rekon-saldo-awal" min="0" step="1" value="0"></label>
+      <label class="lapangan penuh"><span>Catatan</span>
+        <input type="text" id="rekon-catatan" maxlength="1000" placeholder="Opsional"></label>
+    </div>
+    <div id="rekon-pratinjau" style="margin-top:14px"></div>`;
+  bukaModal("Impor Mutasi Bank", isi, {
+    lebar: true,
+    teks: "Simpan Rekonsiliasi",
+    proses: "Memvalidasi & menyimpan…",
+    simpan: async () => {
+      if (!rekonImpor || !rekonImpor.preview || !rekonImpor.data) {
+        throw new Error("Pilih berkas CSV/XLSX dan tunggu pratinjau selesai.");
+      }
+      const ambil = (id) => {
+        const node = el(id);
+        if (!node || node.value === "") return null;
+        const n = Number(node.value);
+        return Number.isNaN(n) ? null : n;
+      };
+      const pemetaan = {
+        tanggal: ambil("rekon-map-tanggal"),
+        deskripsi: ambil("rekon-map-deskripsi"),
+        debit: ambil("rekon-map-debit"),
+        kredit: ambil("rekon-map-kredit"),
+      };
+      if (pemetaan.tanggal === null) throw new Error("Kolom tanggal wajib dipetakan.");
+      if (pemetaan.debit === null && pemetaan.kredit === null) throw new Error("Minimal kolom debit atau kredit wajib dipetakan.");
+      if (pemetaan.debit !== null && pemetaan.debit === pemetaan.kredit) throw new Error("Kolom debit dan kredit tidak boleh sama.");
+      return await api("/rekonsiliasi", {
+        method: "POST",
+        body: JSON.stringify({
+          nama_berkas: rekonImpor.nama,
+          data: rekonImpor.data,
+          pemetaan,
+          baris_header: rekonImpor.preview.baris_header,
+          tahun: Number(S.tahun) || null,
+          saldo_awal_mutasi: Number(el("rekon-saldo-awal") ? el("rekon-saldo-awal").value : 0) || 0,
+          nama_bank: (el("rekon-bank") ? el("rekon-bank").value : "").trim(),
+          catatan: (el("rekon-catatan") ? el("rekon-catatan").value : "").trim(),
+        }),
+      });
+    },
+    sukses: async (hasil) => {
+      tutupModal();
+      rekonImpor = null;
+      if (hasil && hasil.id) S.rekonId = hasil.id;
+      const cocok = (hasil && hasil.ringkasan && hasil.ringkasan.jumlah_cocok) || 0;
+      toast(`Rekonsiliasi tersimpan. ${cocok} pasangan cocok otomatis.`);
+      await viewRekonsiliasi();
+    },
+  });
 }
 
 function unduhBlob(blob, nama) {
