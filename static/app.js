@@ -283,6 +283,7 @@ function bukaPindahCloud() {
 function perbaruiTombolTambah() {
   const b = el("btn-tambah");
   if (!b) return;
+  b.hidden = S.view !== "dashboard";
   b.disabled = !!S.tahunTerkunci;
   b.title = S.tahunTerkunci
     ? "Tahun ini sudah ditutup, tidak bisa tambah transaksi."
@@ -293,6 +294,7 @@ function perbaruiTombolTambah() {
 
 async function gantiView(v) {
   S.view = v;
+  el("isi").dataset.view = v;
   document.querySelectorAll("#nav button").forEach((b) => {
     const aktif = b.dataset.view === v;
     b.classList.toggle("aktif", aktif);
@@ -316,6 +318,7 @@ async function gantiView(v) {
 }
 
 async function render() {
+  el("isi").dataset.view = S.view;
   if (S.view === "dashboard") return viewDashboard();
   if (S.view === "transaksi") return viewTransaksi();
   if (S.view === "anggaran") return viewAnggaran();
@@ -876,8 +879,8 @@ async function viewTransaksi() {
       <td class="c k aksi-sel aksi-sel-print">
         <div class="aksi-baris aksi-print">
           <div class="aksi-cetak">
-            <button type="button" class="tautan aksi-teks" title="Kuitansi" onclick="cetak('kuitansi',{id:${t.id}})">${ikon("kuitansi")}<span>Kuitansi</span></button>
-            <button type="button" class="tautan aksi-teks" title="Cetak Paket SPJ" onclick="cetak('paket',{id:${t.id}})">${ikon("printer")}<span>Cetak Paket</span></button>
+            <button type="button" class="tautan ikon-saja" title="Kuitansi" aria-label="Kuitansi" onclick="cetak('kuitansi',{id:${t.id}})">${ikon("kuitansi")}</button>
+            <button type="button" class="tautan ikon-saja" title="Cetak Paket SPJ" aria-label="Cetak Paket SPJ" onclick="cetak('paket',{id:${t.id}})">${ikon("printer")}</button>
           </div>
           <div class="aksi-kelola">
             <button type="button" class="tautan ikon-saja" title="Edit transaksi" aria-label="Edit transaksi" onclick="formTransaksi(${t.id})">${ikon("pensil")}</button>
@@ -940,6 +943,7 @@ async function viewTransaksi() {
         <div style="align-self:flex-end"><button class="tbl putih kecil" onclick="bersihkanSaring()" style="height:39px">Atur ulang</button></div>
       </div>
       <div class="badan tanpa">
+        <div class="petunjuk-geser">Geser tabel ke samping untuk melihat kolom lainnya.</div>
         <div class="tabel-bungkus">
           <table class="tabel">
             <thead><tr><th>Tanggal</th><th>Bukti</th><th>Uraian</th><th>Rekening</th>
@@ -1011,7 +1015,8 @@ async function viewRekanan() {
             <thead><tr><th>Nama</th><th>Jenis</th><th>Alamat</th><th>Telepon</th>
               <th>NPWP</th><th class="n">Transaksi</th><th class="c" style="text-align:center; vertical-align:middle">Aksi</th></tr></thead>
             <tbody>${baris || `<tr><td colspan="7" class="kosong"><b>Belum ada rekanan</b>
-              Tambah toko/penyedia agar nama dan alamat tidak diketik berulang.</td></tr>`}</tbody>
+              Tambah toko/penyedia agar nama dan alamat tidak diketik berulang.
+              <div><button type="button" class="tbl putih kecil" onclick="formRekanan()">Tambah rekanan</button></div></td></tr>`}</tbody>
           </table>
         </div>
       </div>
@@ -3208,7 +3213,8 @@ async function viewAset() {
               <th class="c">Satuan</th><th class="n">Harga</th><th class="n">Total</th>
               <th>Lokasi</th><th class="c">Kondisi</th><th class="c">Aksi</th></tr></thead>
             <tbody>${baris || `<tr><td colspan="10" class="kosong"><b>Belum ada aset</b>
-              Catat barang inventaris yang dibeli dengan dana BOS.</td></tr>`}</tbody>
+              Catat barang inventaris yang dibeli dengan dana BOS.
+              <div><button type="button" class="tbl putih kecil" onclick="formAset()">Tambah aset</button></div></td></tr>`}</tbody>
             <tfoot><tr><td colspan="6">Jumlah (${data.length} barang)</td>
               <td class="n">${num(total)}</td><td colspan="3"></td></tr></tfoot>
           </table>
@@ -4077,10 +4083,10 @@ async function viewTahap() {
         <div class="badan">
           <div class="info-kecil" style="margin-bottom:10px">Jumlah tahap bebas — tambahkan bila dana
             cair lebih dari 3 kali. Pagu tiap tahap diatur di menu Anggaran.</div>
-          <table class="tabel compact">
-            <thead><tr><th>Nama</th><th>Urut</th><th>Keterangan</th><th></th></tr></thead>
+          <div class="tabel-bungkus tahap-tabel"><table class="tabel compact">
+            <thead><tr><th>Nama</th><th>Urut</th><th>Keterangan</th><th>Aksi</th></tr></thead>
             <tbody>${barisTahap || `<tr><td colspan="4" class="kosong">Belum ada tahap.</td></tr>`}</tbody>
-          </table>
+          </table></div>
         </div>
       </div>
       <div class="kartu">
@@ -4089,10 +4095,10 @@ async function viewTahap() {
         <div class="badan">
           <div class="info-kecil" style="margin-bottom:10px">Biasanya cukup “BOS Pusat”. Tambahkan
             bila ada sumber lain (BOS Daerah, BOP, dsb.).</div>
-          <table class="tabel compact">
-            <thead><tr><th>Nama</th><th>Urut</th><th></th></tr></thead>
+          <div class="tabel-bungkus tahap-tabel"><table class="tabel compact">
+            <thead><tr><th>Nama</th><th>Urut</th><th>Aksi</th></tr></thead>
             <tbody>${barisSumber || `<tr><td colspan="3" class="kosong">Belum ada sumber.</td></tr>`}</tbody>
-          </table>
+          </table></div>
         </div>
       </div>
     </div>`;

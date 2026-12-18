@@ -9,6 +9,10 @@ media lain. Folder dan dokumentasi ini tetap di-commit.
 
 ## Daftar paket
 
+Versi aplikasi pada sumber saat ini adalah **1.7.0**. Daftar di bawah mencatat
+paket historis yang checksum-nya telah dicatat. Periksa berkas paket lokal
+beserta `.sha256` sebelum menambahkan catatan rilis baru.
+
 | Versi | Berkas | SHA-256 |
 |---|---|---|
 | 1.2.0 | `Update_BOS_PKPPS_v1.2.0.zip` | `6ba5ffa545c9959cb03304be4e82017b8f0a0db1b783620e1858bc0473496c8a` |
@@ -16,8 +20,7 @@ media lain. Folder dan dokumentasi ini tetap di-commit.
 
 Keterangan:
 
-- Paket 1.2.1 adalah paket rilis terbaru. Versi minimum aplikasi: **1.1.0**.
-- Skema database: **2**.
+- Paket 1.2.1 menggunakan versi minimum aplikasi **1.1.0** dan skema **2**.
 - Paket hanya berisi berkas program dan dokumentasi; tidak berisi `data/`,
   `runtime/`, database, lampiran, atau konfigurasi pribadi.
 - Paket 1.2.0 disimpan sebagai arsip. Jangan menghapus atau menimpanya.
