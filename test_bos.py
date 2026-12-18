@@ -8,6 +8,7 @@ Semua tes memakai database sementara atau in-memory. Database produksi
 ``data/bos.db`` tidak disentuh. Untuk memeriksa database produksi secara
 opsional, jalankan dengan ``BOS_TEST_PRODUKSI=1``.
 """
+import base64
 import os
 import re
 import sqlite3
@@ -320,7 +321,7 @@ def test_migrasi_skema_2():
                 f"WHERE {kolom} IS NOT NULL AND {kolom} <> CAST({kolom} AS INTEGER)"
             ).fetchone()[0]
             assert pecahan == 0, (tabel, kolom)
-        assert con.execute("SELECT v FROM meta WHERE k='skema'").fetchone()[0] == "3"
+        assert con.execute("SELECT v FROM meta WHERE k='skema'").fetchone()[0] == str(store.SKEMA_SAAT_INI)
         # Data honor lama: harga_satuan diturunkan dari bruto/volume (4000.5/2.5)
         _hs = con.execute("SELECT harga_satuan FROM honor_penerima").fetchone()[0]
         assert _hs == 1600, _hs
@@ -1806,6 +1807,381 @@ def test_kesiapan_lpj_pajak_terutang_dan_saldo():
         con.close()
 
 
+# ================================================ tes Fase 2b: Rekonsiliasi ---
+
+_PETA_CSV_PENUH = {"tanggal": 0, "deskripsi": 1, "debit": 2, "kredit": 3}
+
+
+def _csv_rekon(baris):
+    teks = "Tanggal;Keterangan;Debit;Kredit\n"
+    for b in baris:
+        teks += ";".join(b) + "\n"
+    return base64.b64encode(teks.encode("utf-8")).decode("ascii")
+
+
+def test_rekonsiliasi_mutasi_masuk_keluar_dan_bersih_pajak():
+    """Mutasi masuk/keluar dan belanja bank memakai nilai bersih setelah pajak."""
+    con = _db_uji()
+    try:
+        rkb = store.simpan_transaksi(con, {
+            "tanggal": "2026-06-10", "no_bukti": "RKB01",
+            "uraian": "Belanja ATK lewat bank", "dari": "Bank", "ke": "Belanja",
+            "nilai": 500000, "ppn": 50000, "potongan": 10000, "kuitansi": 1,
+        })
+        data = _csv_rekon([
+            ["06/05/2026", "Dana BOS Tahap I", "0", "16.905.000"],
+            ["07/05/2026", "Tarik tunai", "16.905.000", "0"],
+            ["10/06/2026", "Belanja ATK", "540.000", "0"],
+        ])
+        sid = store.simpan_rekonsiliasi(con, {
+            "nama_berkas": "C:\\fakepath\\mutasi-mei.csv", "data": data,
+            "pemetaan": _PETA_CSV_PENUH, "tahun": 2026, "nama_bank": "BSI",
+            "saldo_awal_mutasi": 5000000,
+        })
+        hasil = store.ambil_rekonsiliasi(con, sid)
+        k = hasil["kelompok"]
+        assert len(k["cocok"]) == 3, k
+        assert not k["ambigu"] and not k["hanya_buku"] and not k["hanya_mutasi"]
+        assert hasil["sesi"]["nama_berkas"] == "mutasi-mei.csv"
+        assert hasil["sesi"]["saldo_akhir_mutasi"] == 4460000
+        item = next(x for x in k["cocok"] if x["transaksi_id"] == rkb)
+        assert item["nilai"] == 540000, item
+        assert item["arah"] == "keluar" and item["jenis"] == "otomatis"
+        r = hasil["ringkasan"]
+        assert r["total_mutasi_masuk"] == 16905000
+        assert r["total_mutasi_keluar"] == 17445000
+        assert r["total_buku_masuk"] == 16905000
+        assert r["total_buku_keluar"] == 17445000
+        assert r["saldo_akhir_mutasi"] == 4460000
+        assert r["saldo_buku_bank"] == store.saldo_posisi(con, "2026-06-10")["bank"]
+        assert r["selisih_saldo"] == r["saldo_buku_bank"] - 4460000
+        assert con.execute(
+            "SELECT COUNT(*) FROM rekonsiliasi_baris WHERE sesi_id=?", (sid,)
+        ).fetchone()[0] == 3
+        assert con.execute("SELECT COUNT(*) FROM transaksi").fetchone()[0] == 4
+    finally:
+        con.close()
+
+
+def test_rekonsiliasi_ambigu_dan_pasangan_manual():
+    """Kandidat ganda menjadi ambigu; pasangan manual satu-ke-satu tercatat."""
+    con = _db_uji()
+    try:
+        t1 = store.simpan_transaksi(con, {
+            "tanggal": "2026-07-15", "no_bukti": "TRA01", "uraian": "Belanja A",
+            "dari": "Bank", "ke": "Belanja", "nilai": 200000,
+        })
+        t2 = store.simpan_transaksi(con, {
+            "tanggal": "2026-07-15", "no_bukti": "TPA01", "uraian": "Pajak B",
+            "dari": "Bank", "ke": "Pajak", "nilai": 200000,
+        })
+        data = _csv_rekon([
+            ["15/07/2026", "Penarikan A", "200.000", "0"],
+            ["15/07/2026", "Penarikan B", "200.000", "0"],
+        ])
+        sid = store.simpan_rekonsiliasi(con, {
+            "nama_berkas": "juli.csv", "data": data,
+            "pemetaan": _PETA_CSV_PENUH, "tahun": 2026,
+        })
+        hasil = store.ambil_rekonsiliasi(con, sid)
+        assert not hasil["kelompok"]["cocok"]
+        amb = hasil["kelompok"]["ambigu"]
+        assert len(amb) == 2, amb
+        assert all(len(x["kandidat"]) == 2 for x in amb)
+        assert {x["id"] for x in amb[0]["kandidat"]} == {t1, t2}
+        baris_a = amb[0]
+        p1 = store.tambah_pasangan_manual(
+            con, sid, baris_a["baris_id"], t1, "cocok manual 1"
+        )
+        assert p1["jenis"] == "manual" and p1["nilai"] == 200000
+        h = store.ambil_rekonsiliasi(con, sid)
+        assert len(h["kelompok"]["cocok"]) == 1
+        assert h["kelompok"]["cocok"][0]["jenis"] == "manual"
+        assert len(h["kelompok"]["ambigu"]) == 1
+        baris_b_id = h["kelompok"]["ambigu"][0]["baris_id"]
+        try:
+            store.tambah_pasangan_manual(con, sid, baris_b_id, t1)
+        except ValueError as e:
+            assert "sudah dipasangkan" in str(e)
+        else:
+            raise AssertionError("Transaksi yang sudah terpasang harus ditolak")
+        try:
+            store.tambah_pasangan_manual(con, sid, baris_a["baris_id"], t2)
+        except ValueError as e:
+            assert "sudah dipasangkan" in str(e)
+        else:
+            raise AssertionError("Baris mutasi yang sudah terpasang harus ditolak")
+        store.tambah_pasangan_manual(con, sid, baris_b_id, t2)
+        h = store.ambil_rekonsiliasi(con, sid)
+        assert len(h["kelompok"]["cocok"]) == 2 and not h["kelompok"]["ambigu"]
+        assert h["ringkasan"]["jumlah_pasangan_manual"] == 2
+        log = con.execute(
+            "SELECT detail FROM log WHERE aksi='rekonsiliasi' "
+            "AND detail LIKE 'Pasangkan manual%'"
+        ).fetchall()
+        assert len(log) == 2
+    finally:
+        con.close()
+
+
+def test_rekonsiliasi_hanya_dan_setuju_selisih():
+    """Setuju selisih wajib alasan dan tidak mengubah transaksi maupun saldo."""
+    con = _db_uji()
+    try:
+        hb = store.simpan_transaksi(con, {
+            "tanggal": "2026-08-05", "no_bukti": "HBA01", "uraian": "Belanja bank",
+            "dari": "Bank", "ke": "Belanja", "nilai": 300000,
+        })
+        data = _csv_rekon([
+            ["06/08/2026", "Setoran bank belum tercatat", "0", "125.000"],
+        ])
+        sid = store.simpan_rekonsiliasi(con, {
+            "nama_berkas": "agustus.csv", "data": data,
+            "pemetaan": _PETA_CSV_PENUH, "tahun": 2026,
+        })
+        sebelum_trx = store.daftar_transaksi(con, 2026)
+        sebelum_saldo = store.saldo_posisi(con, "2026-08-31")
+        h = store.ambil_rekonsiliasi(con, sid)
+        assert len(h["kelompok"]["hanya_mutasi"]) == 1
+        assert not h["kelompok"]["cocok"] and not h["kelompok"]["ambigu"]
+        item_buku = next(x for x in h["kelompok"]["hanya_buku"] if x["id"] == hb)
+        item_mutasi = h["kelompok"]["hanya_mutasi"][0]
+        assert not item_buku["disetujui"]
+        assert item_mutasi["id"] and not item_mutasi["disetujui"]
+        for jenis, ref in (("hanya_buku", hb), ("hanya_mutasi", item_mutasi["id"])):
+            try:
+                store.setuju_selisih(con, {
+                    "sesi_id": sid, "jenis": jenis, "referensi_id": ref,
+                    "alasan": "   ",
+                })
+            except ValueError as e:
+                assert "alasan" in str(e).lower()
+            else:
+                raise AssertionError("Setuju selisih tanpa alasan harus ditolak")
+        try:
+            store.tambah_pasangan_manual(con, sid, item_mutasi["id"], hb)
+        except ValueError as e:
+            assert "Setuju selisih" in str(e)
+        else:
+            raise AssertionError("Pasangan manual berbeda nominal harus ditolak")
+        s1 = store.setuju_selisih(con, {
+            "sesi_id": sid, "jenis": "hanya_buku", "referensi_id": hb,
+            "alasan": "Beda waktu pencatatan",
+        })
+        s2 = store.setuju_selisih(con, {
+            "sesi_id": sid, "jenis": "hanya_mutasi",
+            "referensi_id": item_mutasi["id"],
+            "alasan": "Setoran bank belum masuk buku",
+        })
+        assert s1["nilai"] == 300000 and s1["arah"] == "keluar"
+        assert s2["nilai"] == 125000 and s2["arah"] == "masuk"
+        h = store.ambil_rekonsiliasi(con, sid)
+        item_buku = next(x for x in h["kelompok"]["hanya_buku"] if x["id"] == hb)
+        item_mutasi = h["kelompok"]["hanya_mutasi"][0]
+        assert item_buku["disetujui"] is True
+        assert item_mutasi["disetujui"] is True
+        assert item_buku["alasan"] == "Beda waktu pencatatan"
+        s1b = store.setuju_selisih(con, {
+            "sesi_id": sid, "jenis": "hanya_buku", "referensi_id": hb,
+            "alasan": "Beda waktu, sudah dikonfirmasi",
+        })
+        assert s1b["id"] == s1["id"]
+        assert con.execute(
+            "SELECT COUNT(*) FROM rekonsiliasi_selisih WHERE sesi_id=?", (sid,)
+        ).fetchone()[0] == 2
+        aksi = [r[0] for r in con.execute(
+            "SELECT detail FROM log WHERE aksi='rekonsiliasi' ORDER BY id"
+        )]
+        assert any(x.startswith("Setujui selisih") for x in aksi)
+        assert any(x.startswith("Ubah persetujuan selisih") for x in aksi)
+        assert store.daftar_transaksi(con, 2026) == sebelum_trx
+        assert store.saldo_posisi(con, "2026-08-31") == sebelum_saldo
+    finally:
+        con.close()
+
+
+def test_rekonsiliasi_tahun_terkunci():
+    """Tahun tertutup menolak impor, pasangan manual, dan setuju selisih."""
+    con = _db_uji()
+    try:
+        store.simpan_transaksi(con, {
+            "tanggal": "2026-09-01", "no_bukti": "KUN01", "uraian": "Belanja 1",
+            "dari": "Bank", "ke": "Belanja", "nilai": 200000,
+        })
+        store.simpan_transaksi(con, {
+            "tanggal": "2026-09-01", "no_bukti": "KUN02", "uraian": "Pajak 2",
+            "dari": "Bank", "ke": "Pajak", "nilai": 200000,
+        })
+        data = _csv_rekon([
+            ["01/09/2026", "Penarikan belum jelas", "200.000", "0"],
+        ])
+        sid = store.simpan_rekonsiliasi(con, {
+            "nama_berkas": "september.csv", "data": data,
+            "pemetaan": _PETA_CSV_PENUH, "tahun": 2026,
+        })
+        h = store.ambil_rekonsiliasi(con, sid)
+        assert len(h["kelompok"]["ambigu"]) == 1
+        amb = h["kelompok"]["ambigu"][0]
+        hb = h["kelompok"]["hanya_buku"][0]
+        con.execute(
+            "INSERT INTO saldo_awal (tahun, kas, bank, terkunci) VALUES (2026, 0, 0, 1)"
+        )
+        con.commit()
+        assert store.tahun_terkunci(con, 2026) is True
+        try:
+            store.simpan_rekonsiliasi(con, {
+                "nama_berkas": "september2.csv",
+                "data": _csv_rekon([["02/09/2026", "Mutasi lain", "50.000", "0"]]),
+                "pemetaan": _PETA_CSV_PENUH, "tahun": 2026,
+            })
+        except ValueError as e:
+            assert "dikunci" in str(e)
+        else:
+            raise AssertionError("Impor pada tahun terkunci harus ditolak")
+        try:
+            store.tambah_pasangan_manual(con, sid, amb["baris_id"], amb["kandidat"][0]["id"])
+        except ValueError as e:
+            assert "dikunci" in str(e)
+        else:
+            raise AssertionError("Pasangan manual pada tahun terkunci harus ditolak")
+        try:
+            store.setuju_selisih(con, {
+                "sesi_id": sid, "jenis": "hanya_buku",
+                "referensi_id": hb["id"], "alasan": "uji",
+            })
+        except ValueError as e:
+            assert "dikunci" in str(e)
+        else:
+            raise AssertionError("Setuju selisih pada tahun terkunci harus ditolak")
+        pv = store.pratinjau_rekonsiliasi(
+            "cek.csv", data, pemetaan=_PETA_CSV_PENUH, tahun=2026
+        )
+        assert pv["jumlah_mutasi"] == 1
+        assert con.execute("SELECT COUNT(*) FROM rekonsiliasi").fetchone()[0] == 1
+        assert con.execute("SELECT COUNT(*) FROM rekonsiliasi_pasangan").fetchone()[0] == 0
+        assert con.execute("SELECT COUNT(*) FROM rekonsiliasi_selisih").fetchone()[0] == 0
+    finally:
+        con.close()
+
+
+def test_rekonsiliasi_laporan_render():
+    """Laporan cetak rekonsiliasi, filter periode, dan tautan kembali."""
+    con = _db_uji()
+    try:
+        sid_mei = store.simpan_rekonsiliasi(con, {
+            "nama_berkas": "mei.csv",
+            "data": _csv_rekon([["06/05/2026", "Dana BOS", "0", "16.905.000"]]),
+            "pemetaan": _PETA_CSV_PENUH, "tahun": 2026, "nama_bank": "BSI",
+        })
+        sid_agu = store.simpan_rekonsiliasi(con, {
+            "nama_berkas": "agustus.csv",
+            "data": _csv_rekon([["20/08/2026", "Biaya administrasi bank", "75.000", "0"]]),
+            "pemetaan": _PETA_CSV_PENUH, "tahun": 2026,
+        })
+        assert "rekonsiliasi" in reports.RUTE
+        html = reports.render(con, "rekonsiliasi", {"tahun": 2026})
+        assert "REKONSILIASI MUTASI BANK" in html
+        assert "Saldo bank menurut buku" in html
+        assert f"Sesi #{sid_mei}" in html and f"Sesi #{sid_agu}" in html
+        assert '"rekonsiliasi"' in html
+        html_agu = reports.render(con, "rekonsiliasi", {
+            "tahun": 2026, "dari": "2026-08-01", "sampai": "2026-08-31",
+        })
+        assert f"Sesi #{sid_agu}" in html_agu
+        assert f"Sesi #{sid_mei}" not in html_agu
+        html_id = reports.render(con, "rekonsiliasi", {"tahun": 2026, "id": sid_mei})
+        assert f"Sesi #{sid_mei}" in html_id
+        assert f"Sesi #{sid_agu}" not in html_id
+        html_kosong = reports.render(con, "rekonsiliasi", {
+            "tahun": 2026, "dari": "2026-01-01", "sampai": "2026-01-31",
+        })
+        assert "Belum ada sesi rekonsiliasi" in html_kosong
+    finally:
+        con.close()
+
+
+def test_migrasi_skema_4():
+    """Migrasi DB skema 3 -> 4 (tabel rekonsiliasi) dan rollback-nya."""
+    import shutil
+
+    tmp = tempfile.mkdtemp(prefix="bos-migrasi4-")
+    lama = (store.DATA_DIR, store.DB_PATH, store.BACKUP_DIR)
+    store.DATA_DIR = tmp
+    store.DB_PATH = os.path.join(tmp, "bos.db")
+    store.BACKUP_DIR = os.path.join(tmp, "backup")
+    try:
+        os.makedirs(tmp, exist_ok=True)
+        os.makedirs(store.BACKUP_DIR, exist_ok=True)
+        con = store.koneksi()
+        con.executescript(store.SKEMA)
+        for tabel in ("rekonsiliasi_selisih", "rekonsiliasi_pasangan",
+                      "rekonsiliasi_baris", "rekonsiliasi"):
+            con.execute(f"DROP TABLE {tabel}")
+        con.execute("INSERT INTO meta (k, v) VALUES ('versi', '1.5.0')")
+        con.execute("INSERT INTO meta (k, v) VALUES ('skema', '3')")
+        con.execute(
+            "INSERT INTO transaksi (tanggal, uraian, dari, ke, nilai) "
+            "VALUES ('2026-05-06', 'Data lama', 'Pemerintah', 'Bank', 1000000)"
+        )
+        con.commit()
+        con.close()
+
+        store.init_db()
+        con = store.koneksi()
+        try:
+            assert con.execute("SELECT v FROM meta WHERE k='skema'").fetchone()[0] == str(store.SKEMA_SAAT_INI)
+            assert str(store.SKEMA_SAAT_INI) == "4"
+            tabel = {r[0] for r in con.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' "
+                "AND name LIKE 'rekonsiliasi%'"
+            )}
+            assert tabel == {"rekonsiliasi", "rekonsiliasi_baris",
+                             "rekonsiliasi_pasangan", "rekonsiliasi_selisih"}
+            assert con.execute("SELECT COUNT(*) FROM transaksi").fetchone()[0] == 1
+            assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        finally:
+            con.close()
+        cadangan = [f for f in os.listdir(store.BACKUP_DIR)
+                    if f.startswith("sebelum-migrasi-")]
+        assert len(cadangan) == 1
+        store.init_db()
+        assert len([f for f in os.listdir(store.BACKUP_DIR)
+                    if f.startswith("sebelum-migrasi-")]) == 1
+
+        con = store.koneksi()
+        try:
+            assert store.rollback_skema_4(con) is True
+            assert store.rollback_skema_4(con) is False
+            assert con.execute("SELECT v FROM meta WHERE k='skema'").fetchone()[0] == "3"
+            sisa = [r[0] for r in con.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' "
+                "AND name LIKE 'rekonsiliasi%'"
+            )]
+            assert sisa == []
+            assert con.execute("SELECT COUNT(*) FROM transaksi").fetchone()[0] == 1
+            assert con.execute(
+                "SELECT COUNT(*) FROM log WHERE aksi='migrasi' "
+                "AND detail LIKE 'Rollback skema 4%'"
+            ).fetchone()[0] == 1
+        finally:
+            con.close()
+
+        store.init_db()
+        con = store.koneksi()
+        try:
+            assert con.execute("SELECT v FROM meta WHERE k='skema'").fetchone()[0] == "4"
+            assert con.execute(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' "
+                "AND name='rekonsiliasi'"
+            ).fetchone()[0] == 1
+            assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        finally:
+            con.close()
+    finally:
+        store.DATA_DIR, store.DB_PATH, store.BACKUP_DIR = lama
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 TESTS = [
     test_terbilang,
     test_rupiah,
@@ -1857,6 +2233,12 @@ TESTS = [
     test_kesiapan_lpj_audit_log_tenggat,
     test_kesiapan_lpj_dokumen_wajib_pajak,
     test_kesiapan_lpj_pajak_terutang_dan_saldo,
+    test_rekonsiliasi_mutasi_masuk_keluar_dan_bersih_pajak,
+    test_rekonsiliasi_ambigu_dan_pasangan_manual,
+    test_rekonsiliasi_hanya_dan_setuju_selisih,
+    test_rekonsiliasi_tahun_terkunci,
+    test_rekonsiliasi_laporan_render,
+    test_migrasi_skema_4,
 ]
 
 
