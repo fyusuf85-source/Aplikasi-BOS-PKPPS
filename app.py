@@ -22,6 +22,7 @@ import time
 import traceback
 import urllib.parse
 import webbrowser
+from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import store
@@ -211,6 +212,7 @@ def api_bootstrap(con, q, body):
         "tahun_tersedia": store.daftar_tahun(con),
         "versi": versi.VERSI,
         "folder_cloud": status_folder_cloud(),
+        "kesiapan_lpj": store.kesiapan_lpj(con, tahun, _q(q, "semester") or None),
     }
 
 
@@ -225,6 +227,34 @@ def api_ringkasan(con, q, body):
         "pajak": store.pajak_terutang(con, tahun),
         "saldo_awal": store.ambil_saldo_awal(con, tahun) if tahun else None,
         "tahun_terkunci": store.tahun_terkunci(con, tahun),
+        "kesiapan_lpj": store.kesiapan_lpj(
+            con, tahun, _q(q, "semester") or None, _int(q, "tahap_id")
+        ),
+    }
+
+
+def api_lpj_tenggat(con, q, body):
+    tahun = int(
+        (body or {}).get("tahun")
+        or _int(q, "tahun")
+        or store.ambil_lembaga(con).get("tahun")
+        or date.today().year
+    )
+    semester = (body or {}).get("semester") if body else _q(q, "semester")
+    tanggal = (body or {}).get("tanggal")
+    try:
+        store.simpan_tenggat_lpj(con, tahun, semester, tanggal)
+    except ValueError as e:
+        raise Api(str(e))
+    k = store.kesiapan_lpj(con, tahun, store.norm_semester(semester))
+    return {
+        "ok": True,
+        "tahun": tahun,
+        "semester": k["semester"],
+        "tenggat": k["tenggat"],
+        "status_tenggat": k["status_tenggat"],
+        "status_tenggat_teks": k["status_tenggat_teks"],
+        "hari_ke_tenggat": k["hari_ke_tenggat"],
     }
 
 
@@ -1617,6 +1647,8 @@ class Handler(BaseHTTPRequestHandler):
             return api_aset(con, q, body, metode)
         if kepala == "lampiran":
             return api_lampiran(con, q, body, metode)
+        if kepala == "lpj" and len(bagian) == 2 and bagian[1] == "tenggat" and metode == "POST":
+            return api_lpj_tenggat(con, q, body)
         if kepala == "diagnostik":
             return api_diagnostik(con, q, body)
         raise Api(f"Rute /api/{rute} tidak dikenal", 404)

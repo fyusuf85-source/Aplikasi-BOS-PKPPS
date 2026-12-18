@@ -1416,15 +1416,15 @@ def lap_aset(con, lembaga, p):
 # ------------------------------------------------------------ checklist SPJ ---
 def lap_checklist(con, lembaga, p):
     tahun = _tahun(lembaga, p)
-    trx = [t for t in store.daftar_transaksi(con, tahun) if t["ke"] == "Belanja"]
     tahap_id = p.get("tahap_id")
-    if tahap_id:
-        trx = [t for t in trx if t.get("tahap_id") == tahap_id]
-    n_kuitansi = sum(1 for t in trx if t.get("kuitansi"))
-    non_honor = [t for t in trx if not t.get("honor")]
-    n_faktur = sum(1 for t in non_honor if t.get("faktur"))
-    n_foto = sum(1 for t in trx if t.get("foto"))
-    n_honor = sum(1 for t in trx if t.get("honor") and t["ke"] == "Belanja")
+    kes = store.kesiapan_lpj(con, tahun, semua=True, tahap_id=tahap_id)
+    rd = kes["ringkasan_dokumen"]
+    jumlah_belanja = rd["jumlah_belanja"]
+    n_kuitansi = rd["jumlah_kuitansi"]
+    non_honor = rd["jumlah_non_honor"]
+    n_faktur = rd["jumlah_faktur"]
+    n_foto = rd["jumlah_foto"]
+    n_honor = rd["jumlah_honor"]
     n_sspd = len([t for t in store.daftar_transaksi(con, tahun) if t["ke"] == "Pajak"])
     pajak = store.pajak_terutang(con, tahun)
     sisa_pajak = sum(d["terutang"] for d in pajak)
@@ -1453,9 +1453,9 @@ def lap_checklist(con, lembaga, p):
           {baris(6, "Buku Pembantu Pajak", True, "Menu Laporan")}
           {baris(7, "Rekapitulasi Realisasi Anggaran", True, "Menu Laporan")}
           {baris(8, "Bukti pengeluaran / kuitansi", n_kuitansi > 0,
-                 f"{n_kuitansi} dari {len(trx)} transaksi ditandai")}
+                 f"{n_kuitansi} dari {jumlah_belanja} transaksi ditandai")}
           {baris(9, "Faktur / nota toko", n_faktur > 0,
-                 f"{n_faktur} dari {len(non_honor)} transaksi non-honor")}
+                 f"{n_faktur} dari {non_honor} transaksi non-honor")}
           {baris(10, "Daftar penerimaan honorarium", n_honor > 0, f"{n_honor} transaksi")}
           {baris(11, "Bukti setor pajak (SSPD)", sisa_pajak <= 0.5 and n_sspd > 0,
                  f"{n_sspd} setoran; terutang Rp {rp(sisa_pajak)}")}
@@ -1467,7 +1467,7 @@ def lap_checklist(con, lembaga, p):
       Kolom Cek untuk dicentang manual saat verifikasi berkas fisik.</div>
       {ttd(lembaga, _tempat_ttd(lembaga), _tgl_laporan(lembaga, p))}
       {""}"""
-    return bungkus("Checklist Kelengkapan SPJ", isi, f"{len(trx)} transaksi")
+    return bungkus("Checklist Kelengkapan SPJ", isi, f"{jumlah_belanja} transaksi")
 
 
 # ------------------------------------------------------------------ rekap ---
