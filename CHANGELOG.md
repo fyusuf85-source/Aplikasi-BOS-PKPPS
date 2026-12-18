@@ -4,6 +4,42 @@ Semua perubahan signifikan pada aplikasi **BOS PKPPS** dicatat di file ini. Form
 
 ---
 
+## [1.5.0] — 2026-12-18
+
+### Panel Kesiapan LPJ
+- **Ringkasan kesiapan administratif LPJ** — panel baru di dasbor menampilkan
+  persentase kelengkapan dokumen per semester (Semester I Jan–Jun, Semester II
+  Jul–Des) atau satu tahun penuh, jumlah transaksi lengkap/perlu dilengkapi,
+  daftar transaksi yang kurang dokumen (dapat diklik untuk membuka transaksi),
+  pajak terutang, dan saldo kas/bank.
+- **Aturan dokumen per jenis transaksi** — satu sumber aturan di `store.py`
+  (`dokumen_wajib_transaksi`): belanja barang (kuitansi, faktur/nota, rincian
+  barang); honor (kuitansi, penanda honorarium, daftar penerima); perjalanan
+  (kuitansi, surat tugas + nomor, daftar penerima surat tugas, foto);
+  SK panitia (kuitansi, SK + susunan panitia, foto); pajak (jenis pajak,
+  nomor SSPD/NTPN). Dokumen tidak diwajibkan untuk semua jenis transaksi.
+- **Tenggat LPJ per semester** — dapat diisi atau dikosongkan dari panel dan
+  disimpan di tabel `meta` (`tenggat_lpj_<tahun>_<semester>`); bila kosong,
+  status ditampilkan "Tenggat belum diatur" tanpa membuat tenggat bawaan.
+  Jumlah hari menuju tenggat ditampilkan dengan warna status.
+- **Audit log** — penyimpanan tenggat tercatat di audit log; perubahan data
+  tetap melalui backup otomatis yang sudah ada.
+- **Caveat** — panel adalah alat bantu administratif, bukan penilaian resmi;
+  transaksi tidak dikunci dan laporan cetak tidak berubah.
+- **API** — `GET /api/ringkasan` menyertakan `kesiapan_lpj`; endpoint
+  `POST /api/lpj/tenggat` menyimpan tenggat dengan validasi tanggal ISO dan
+  guard tulis yang sama dengan endpoint lain.
+
+### Pengujian
+- **12 tes baru kesiapan LPJ** — lengkap/kurang per jenis transaksi,
+  filter semester, tenggat kosong/terisi/invalid, audit log, pajak terutang
+  dan saldo, serta aturan dokumen pajak. Seluruh **50 tes aplikasi + 11 tes
+  pembaruan** lulus.
+- Skema database tetap 3; tidak ada perubahan perhitungan pembukuan, format
+  laporan cetak, atau data transaksi lama.
+
+---
+
 ## [1.4.0] — 2026-12-17
 
 ### Kesehatan Data & Backup Terjadwal

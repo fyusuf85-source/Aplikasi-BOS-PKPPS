@@ -6,8 +6,8 @@ tidak ada angka versi yang tertulis ganda di beberapa tempat.
 from __future__ import annotations
 
 NAMA = "Pembukuan BOS PKPPS"
-VERSI = "1.4.0"
-TANGGAL_RILIS = "2026-12-17"
+VERSI = "1.5.0"
+TANGGAL_RILIS = "2026-12-18"
 
 
 def versi_tuple(nilai: str | None = None) -> tuple[int, int, int]:

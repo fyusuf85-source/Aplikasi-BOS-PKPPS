@@ -1,6 +1,6 @@
 # Pembukuan BOS PKPPS
 
-**Versi 1.4.0** — lihat [CHANGELOG.md](CHANGELOG.md) untuk riwayat perubahan.
+**Versi 1.5.0** — lihat [CHANGELOG.md](CHANGELOG.md) untuk riwayat perubahan.
 
 Aplikasi web **offline** untuk pembukuan dan LPJ dana BOS PKPPS: mencatat penerimaan,
 belanja, potongan/setor pajak, menyusun laporan, mencetak lampiran SPJ, dan mengekspor
@@ -269,6 +269,37 @@ Catatan:
   selain itu **BOS**.
 - Data verifikator/pengawas, satker, nomor penerimaan/SPPB, dan nomor surat pengantar
   diisi di *Identitas Lembaga*.
+
+### Kesiapan LPJ (dasbor)
+
+Panel **Kesiapan LPJ** di dasbor membantu memeriksa kelengkapan dokumen
+administratif sebelum menyusun LPJ. Pilih **tahun** dan **semester** (Semester I
+Januari–Juni, Semester II Juli–Desember); pilihan semester juga tersedia di panel.
+Panel menampilkan persentase kelengkapan, jumlah transaksi lengkap/perlu dilengkapi,
+daftar transaksi yang kurang dokumen (tombol **Buka** langsung membuka transaksi),
+pajak terutang, dan saldo kas/bank dari perhitungan yang sama dengan halaman lain.
+
+Dokumen wajib mengikuti jenis transaksi (tidak semua dokumen wajib untuk semua
+transaksi):
+
+| Jenis transaksi | Dokumen yang diperiksa |
+|---|---|
+| Belanja barang | kuitansi, faktur/nota, rincian barang |
+| Honor | kuitansi, penanda honorarium, daftar penerima honor |
+| Perjalanan / surat tugas | kuitansi, surat tugas + nomor, daftar penerima surat tugas, foto |
+| SK / panitia | kuitansi, SK + susunan panitia, foto |
+| Setor pajak | jenis pajak, nomor SSPD/NTPN |
+| Penerimaan / mutasi dana | tidak ada dokumen wajib |
+
+**Tenggat LPJ per semester** dapat diisi atau dikosongkan dari panel dan disimpan
+di tabel `meta`. Bila belum diisi, status ditampilkan **“Tenggat belum diatur”** —
+aplikasi tidak membuat tenggat bawaan. Bila diisi, jumlah hari menuju/melewati
+tenggat ditampilkan.
+
+Panel ini adalah **alat bantu administratif, bukan penilaian resmi**: transaksi
+tidak dikunci, status merah berarti perlu ditinjau, dan laporan cetak tidak
+berubah. Penyimpanan tenggat tercatat di audit log dan tetap melalui backup
+otomatis seperti perubahan data lain.
 
 ---
 
@@ -542,6 +573,13 @@ Lokasi Lokal**. Cara aman:
 
 ## 12. Riwayat perubahan (ringkas)
 
+- **2026-12-18** — Versi **1.5.0**: panel **Kesiapan LPJ** di dasbor menampilkan
+  kelengkapan dokumen administratif per semester/tahun menurut jenis transaksi
+  (barang, honor, perjalanan, SK/panitia, pajak), daftar transaksi yang perlu
+  dilengkapi (dapat dibuka langsung), tenggat LPJ per semester yang disimpan di
+  `meta` dengan status “Tenggat belum diatur” bila kosong, serta pajak terutang
+  dan saldo dari perhitungan yang sudah ada. Panel bersifat alat bantu
+  administratif: tidak mengunci transaksi dan tidak mengubah laporan cetak.
 - **2026-12-08** — Versi **1.2.1**: penyelarasan sistem rilis. Paket resmi kini
   disimpan di `release/` dengan nama `Update_BOS_PKPPS_v<versi>.zip`, paket lama
   tidak ditimpa, audit sistem tersedia di `docs/AUDIT_SISTEM_PEMBARUAN.md`, dan
