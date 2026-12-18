@@ -4,6 +4,20 @@
 
 ---
 
+## [1.7.1] — 2026-12-18
+
+### Perbaikan tampilan
+
+- Menyeragamkan kartu, tabel, filter, dan jarak komponen antarlaman dengan tema Emerald & Champagne.
+- Menyesuaikan susunan kartu dan panel dengan lebar konten.
+- Menggunakan ikon berlabel untuk Kuitansi, Cetak Paket, Edit, dan Hapus pada tabel transaksi.
+- Menjaga kolom aksi tetap terlihat pada tabel yang dapat digeser.
+- Merapikan halaman pajak, anggaran, tahap dan sumber dana, laporan, serta data dan cadangan.
+
+Skema database tetap 4.
+
+---
+
 ## [1.7.0] — 2026-12-18
 
 ### Ekspor PDF Laporan (Fase 2c)

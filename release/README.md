@@ -9,12 +9,15 @@ media lain. Folder dan dokumentasi ini tetap di-commit.
 
 ## Daftar paket
 
-Versi aplikasi pada sumber saat ini adalah **1.7.0**. Daftar di bawah mencatat
+Versi aplikasi pada sumber saat ini adalah **1.7.1**. Daftar di bawah mencatat
 paket historis yang checksum-nya telah dicatat. Periksa berkas paket lokal
 beserta `.sha256` sebelum menambahkan catatan rilis baru.
 
 | Versi | Berkas | SHA-256 |
 |---|---|---|
+| 1.7.1 | Update_BOS_PKPPS_v1.7.1.zip | df1e5f4cd1ca04221982a804fdd370e2c5c940fae2b59b57595312dfb3ce558d |
+| 1.7.0 | Update_BOS_PKPPS_v1.7.0.zip | 640db28d1d6d45712e5ff5fe6bb511418314cb36a6e90e9c2be7c0d8aeafc75c |
+| 1.6.0 | Update_BOS_PKPPS_v1.6.0.zip | 54750b06092b43afa4131137dc966399a13078f6be17d2d770403558ad6dfbdc |
 | 1.2.0 | `Update_BOS_PKPPS_v1.2.0.zip` | `6ba5ffa545c9959cb03304be4e82017b8f0a0db1b783620e1858bc0473496c8a` |
 | 1.2.1 | `Update_BOS_PKPPS_v1.2.1.zip` | `2294dd957dd6e2c4cbe07bfd540e622668b14032b0f0b9db00f69955fbd8a2c9` |
 
