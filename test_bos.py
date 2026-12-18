@@ -1567,6 +1567,245 @@ def test_backup_terjadwal_http_api():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# ========================================================= tes Fase 2a: Kesiapan LPJ ---
+
+
+def test_kesiapan_lpj_barang_lengkap():
+    """Barang: kuitansi + faktur + faktur_item -> lengkap."""
+    con = _db_uji()
+    try:
+        store.simpan_transaksi(con, {
+            "tanggal": "2026-05-10", "no_bukti": "BPU20", "uraian": "Belanja barang",
+            "dari": "Kas", "ke": "Belanja", "nilai": 500000, "kuitansi": 1, "faktur": 1,
+            "faktur_item": [{"nama": "Barang", "qty": 1, "satuan": "Pcs", "harga": 500000}],
+        })
+        kes = store.kesiapan_lpj(con, 2026, "I")
+        assert kes["semester"] == "I"
+        assert kes["jumlah_transaksi"] >= 1
+        assert kes["persen"] > 0
+        kurang_barang = [x for x in kes["kurang"] if x["no_bukti"] == "BPU20"]
+        assert len(kurang_barang) == 0
+    finally:
+        con.close()
+
+
+def test_kesiapan_lpj_barang_kurang_faktur():
+    """Barang tanpa faktur -> kurang."""
+    con = _db_uji()
+    try:
+        store.simpan_transaksi(con, {
+            "tanggal": "2026-05-10", "no_bukti": "BPU21", "uraian": "Belanja tanpa faktur",
+            "dari": "Kas", "ke": "Belanja", "nilai": 500000, "kuitansi": 1,
+        })
+        kes = store.kesiapan_lpj(con, 2026, "I")
+        kurang = [x for x in kes["kurang"] if x["no_bukti"] == "BPU21"]
+        assert len(kurang) == 1
+        assert any("faktur" in str(d).lower() for d in kurang[0]["dokumen_kurang"])
+    finally:
+        con.close()
+
+
+def test_kesiapan_lpj_honor_tanpa_faktur():
+    """Honor: flag + honor_penerima -> lengkap, tanpa faktur wajib."""
+    con = _db_uji()
+    try:
+        store.simpan_transaksi(con, {
+            "tanggal": "2026-05-12", "no_bukti": "BPU03", "uraian": "Honor pengajar",
+            "dari": "Kas", "ke": "Belanja", "nilai": 200000, "honor": 1, "kuitansi": 1,
+            "honor_penerima": [{"nama": "Guru", "jabatan": "Pengajar", "volume": 1,
+                               "satuan": "Kali", "harga_satuan": 200000,
+                               "bruto": 200000, "potongan": 0}],
+        })
+        kes = store.kesiapan_lpj(con, 2026, "I")
+        kurang = [x for x in kes["kurang"] if x["no_bukti"] == "BPU03"]
+        assert len(kurang) == 0, f"Harus lengkap: {kurang}"
+    finally:
+        con.close()
+
+
+def test_kesiapan_lpj_perjalanan_foto_wajib():
+    """Perjalanan: surat_tugas + penerima + foto -> lengkap, tanpa faktur wajib."""
+    con = _db_uji()
+    try:
+        store.simpan_transaksi(con, {
+            "tanggal": "2026-05-15", "no_bukti": "BPU04", "uraian": "Perjalanan",
+            "dari": "Kas", "ke": "Belanja", "nilai": 300000, "surat_tugas": 1,
+            "no_surat_tugas": "ST-01/2026", "kuitansi": 1,
+            "surat_tugas_penerima": [{"nama": "P", "nip": "123", "jabatan": "Staf"}],
+            "foto": 1,
+        })
+        store.simpan_transaksi(con, {
+            "tanggal": "2026-05-16", "no_bukti": "BPU05", "uraian": "Perjalanan tanpa foto",
+            "dari": "Kas", "ke": "Belanja", "nilai": 200000, "surat_tugas": 1,
+            "no_surat_tugas": "ST-02/2026", "kuitansi": 1,
+            "surat_tugas_penerima": [{"nama": "P", "nip": "123", "jabatan": "Staf"}],
+        })
+        kes = store.kesiapan_lpj(con, 2026, "I")
+        lengkap = [x for x in kes["kurang"] if x["no_bukti"] == "BPU04"]
+        assert len(lengkap) == 0, f"BPU04 harus lengkap: {lengkap}"
+        kur = [x for x in kes["kurang"] if x["no_bukti"] == "BPU05"]
+        assert len(kur) == 1
+        assert any("foto" in str(d).lower() for d in kur[0]["dokumen_kurang"] or "")
+        assert not any("faktur" in str(d).lower() for d in kur[0]["dokumen_kurang"] or "")
+    finally:
+        con.close()
+
+
+def test_kesiapan_lpj_sk_foto_wajib():
+    """SK: kuitansi + sk + sk_panitia + foto -> lengkap, tanpa faktur wajib."""
+    con = _db_uji()
+    try:
+        store.simpan_transaksi(con, {
+            "tanggal": "2026-05-20", "no_bukti": "BPU06", "uraian": "SK Panitia",
+            "dari": "Kas", "ke": "Belanja", "nilai": 150000, "sk": 1, "kuitansi": 1,
+            "sk_panitia": [{"nomor": "SK-01", "tanggal": "2026-05-01", "tentang": "Panitia"}],
+            "foto": 1,
+        })
+        kes = store.kesiapan_lpj(con, 2026, "I")
+        kur = [x for x in kes["kurang"] if x["no_bukti"] == "BPU06"]
+        assert len(kur) == 0, f"BPU06 harus lengkap: {kur}"
+    finally:
+        con.close()
+
+
+def test_kesiapan_lpj_filter_semester():
+    """Filter semester I dan II hanya transaksi bulan relevan."""
+    con = _db_uji()
+    try:
+        store.simpan_transaksi(con, {
+            "tanggal": "2026-02-10", "no_bukti": "BPU30", "uraian": "S1",
+            "dari": "Kas", "ke": "Belanja", "nilai": 100000, "kuitansi": 1, "faktur": 1,
+            "faktur_item": [{"nama": "B", "qty": 1, "satuan": "Pcs", "harga": 100000}],
+        })
+        store.simpan_transaksi(con, {
+            "tanggal": "2026-08-10", "no_bukti": "BPU31", "uraian": "S2",
+            "dari": "Kas", "ke": "Belanja", "nilai": 200000, "kuitansi": 1, "faktur": 1,
+            "faktur_item": [{"nama": "B", "qty": 1, "satuan": "Pcs", "harga": 200000}],
+        })
+        s1 = store.kesiapan_lpj(con, 2026, "I")
+        s2 = store.kesiapan_lpj(con, 2026, "II")
+        assert s1["jumlah_transaksi"] == 2, f"S1: {s1['jumlah_transaksi']}"  # seed BPU01 (Mei) + BPU30 (Feb)
+        assert s2["jumlah_transaksi"] == 1, f"S2: {s2['jumlah_transaksi']}"  # BPU31 (Agustus)
+    finally:
+        con.close()
+
+
+def test_kesiapan_lpj_tenggat_belum_diatur():
+    """Tenggat kosong -> 'Tenggat belum diatur'."""
+    con = _db_uji()
+    try:
+        store.simpan_transaksi(con, {
+            "tanggal": "2026-05-10", "no_bukti": "BPU40", "uraian": "Test",
+            "dari": "Kas", "ke": "Belanja", "nilai": 100000, "kuitansi": 1, "faktur": 1,
+            "faktur_item": [{"nama": "B", "qty": 1, "satuan": "Pcs", "harga": 100000}],
+        })
+        kes = store.kesiapan_lpj(con, 2026, "I")
+        assert kes["tenggat"] is None
+        assert kes["status_tenggat"] == "belum diatur"
+        assert kes["status_tenggat_teks"] == "Tenggat belum diatur"
+        assert kes["hari_ke_tenggat"] is None
+    finally:
+        con.close()
+
+
+def test_kesiapan_lpj_tenggat_simpan_hapus():
+    """Simpan dan hapus tenggat LPJ."""
+    con = _db_uji()
+    try:
+        store.simpan_tenggat_lpj(con, 2026, "I", "2026-07-15")
+        kes = store.kesiapan_lpj(con, 2026, "I")
+        assert kes["tenggat"] == "2026-07-15"
+        assert kes["status_tenggat"] == "lewat"
+        ambil = store.ambil_tenggat_lpj(con, 2026, "I")
+        assert ambil == "2026-07-15"
+        store.simpan_tenggat_lpj(con, 2026, "I", "")
+        kes2 = store.kesiapan_lpj(con, 2026, "I")
+        assert kes2["tenggat"] is None
+        assert kes2["status_tenggat"] == "belum diatur"
+    finally:
+        con.close()
+
+
+def test_kesiapan_lpj_tenggat_tanggal_salah():
+    """Tanggal format tidak valid dan semester wajib."""
+    con = _db_uji()
+    try:
+        try:
+            store.simpan_tenggat_lpj(con, 2026, "I", "2026-13-01")
+            raise AssertionError("Tanggal tidak valid harus ditolak")
+        except ValueError:
+            pass
+        try:
+            store.simpan_tenggat_lpj(con, 2026, "I", "salah")
+            raise AssertionError("Format tidak valid harus ditolak")
+        except ValueError:
+            pass
+        try:
+            store.simpan_tenggat_lpj(con, 2026, None, "2026-07-01")
+            raise AssertionError("Semester wajib harus ditolak")
+        except ValueError:
+            pass
+    finally:
+        con.close()
+
+
+def test_kesiapan_lpj_audit_log_tenggat():
+    """Tenggat LPJ mencatat log audit."""
+    con = _db_uji()
+    try:
+        store.simpan_tenggat_lpj(con, 2026, "I", "2026-12-31")
+        log = con.execute(
+            "SELECT * FROM log WHERE aksi='tenggat-lpj' ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        assert log is not None
+        assert "tenggat-lpj" in log["aksi"]
+        assert "2026-12-31" in log["detail"]
+    finally:
+        con.close()
+
+
+def test_kesiapan_lpj_dokumen_wajib_pajak():
+    """Aturan dokumen pajak: jenis_pajak + no_sspd."""
+    con = _db_uji()
+    try:
+        t = store.simpan_transaksi(con, {
+            "tanggal": "2026-05-25", "no_bukti": "BPK01", "uraian": "Pajak",
+            "dari": "Bank", "ke": "Pajak", "nilai": 50000,
+            "jenis_pajak": "PPh 21", "no_sspd": "SSPD01",
+        })
+        trx = store.ambil_transaksi(con, t)
+        dok = store.dokumen_wajib_transaksi(trx)
+        assert all(b["ada"] for b in dok)
+
+        t2 = store.simpan_transaksi(con, {
+            "tanggal": "2026-05-26", "no_bukti": "BPK02", "uraian": "Pajak tanpa jenis",
+            "dari": "Bank", "ke": "Pajak", "nilai": 50000,
+        })
+        trx2 = store.ambil_transaksi(con, t2)
+        dok2 = store.dokumen_wajib_transaksi(trx2)
+        assert any(b["kode"] == "jenis_pajak" and not b["ada"] for b in dok2)
+    finally:
+        con.close()
+
+
+def test_kesiapan_lpj_pajak_terutang_dan_saldo():
+    """kesiapan_lpj menyertakan saldo dan pajak_terutang."""
+    con = _db_uji()
+    try:
+        store.simpan_transaksi(con, {
+            "tanggal": "2026-05-10", "no_bukti": "BPU01", "uraian": "Belanja PPN",
+            "dari": "Kas", "ke": "Belanja", "nilai": 1000000, "ppn": 110000,
+            "kuitansi": 1, "faktur": 1,
+            "faktur_item": [{"nama": "Barang", "qty": 1, "satuan": "Pcs", "harga": 1000000}],
+        })
+        kes = store.kesiapan_lpj(con, 2026, "I")
+        assert "saldo" in kes
+        assert "kas" in kes["saldo"] and "bank" in kes["saldo"] and "total" in kes["saldo"]
+        assert "pajak_terutang" in kes
+    finally:
+        con.close()
+
+
 TESTS = [
     test_terbilang,
     test_rupiah,
@@ -1606,6 +1845,18 @@ TESTS = [
     test_backup_terjadwal_daftar_validasi_dan_periksa,
     test_pulihkan_terjadwal_dan_penolakan_rusak,
     test_backup_terjadwal_http_api,
+    test_kesiapan_lpj_barang_lengkap,
+    test_kesiapan_lpj_barang_kurang_faktur,
+    test_kesiapan_lpj_honor_tanpa_faktur,
+    test_kesiapan_lpj_perjalanan_foto_wajib,
+    test_kesiapan_lpj_sk_foto_wajib,
+    test_kesiapan_lpj_filter_semester,
+    test_kesiapan_lpj_tenggat_belum_diatur,
+    test_kesiapan_lpj_tenggat_simpan_hapus,
+    test_kesiapan_lpj_tenggat_tanggal_salah,
+    test_kesiapan_lpj_audit_log_tenggat,
+    test_kesiapan_lpj_dokumen_wajib_pajak,
+    test_kesiapan_lpj_pajak_terutang_dan_saldo,
 ]
 
 
