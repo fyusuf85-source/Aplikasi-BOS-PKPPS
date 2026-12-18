@@ -1,6 +1,6 @@
 # Pembukuan BOS PKPPS
 
-**Versi 1.6.0** — lihat [CHANGELOG.md](CHANGELOG.md) untuk riwayat perubahan.
+**Versi 1.7.0** - lihat [CHANGELOG.md](CHANGELOG.md) untuk riwayat perubahan.
 
 Aplikasi web **offline** untuk pembukuan dan LPJ dana BOS PKPPS: mencatat penerimaan,
 belanja, potongan/setor pajak, menyusun laporan, mencetak lampiran SPJ, dan mengekspor
@@ -607,7 +607,8 @@ Lokasi Lokal**. Cara aman:
 
 ## 12. Riwayat perubahan (ringkas)
 
-- **2026-12-18** — Versi **1.6.0**: menu **Rekonsiliasi Bank** untuk mengimpor
+- **2026-12-18** - Versi **1.7.0**: ekspor PDF dari laporan yang ada (BKU, BP Kas, BP Bank, BP Pajak, RKAM, dll.) dan unduh ZIP semua dokumen LPJ, dengan validasi PDF dan dukungan browser Edge/Chromium.
+- **2026-12-18** - Versi **1.6.0**: menu **Rekonsiliasi Bank** untuk mengimpor
   mutasi bank CSV/XLSX dengan pratinjau dan pemetaan kolom, mencocokkannya
   satu-ke-satu dengan arus bank buku (nilai bersih pajak/potongan), menandai
   kandidat ambigu untuk dipasangkan manual, menyetujui selisih dengan alasan

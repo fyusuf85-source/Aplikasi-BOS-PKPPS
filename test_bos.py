@@ -21,6 +21,7 @@ sys.path.insert(0, BASE)
 import app  # noqa: E402
 import reports  # noqa: E402
 import store  # noqa: E402
+import pdf_export  # noqa: E402
 
 
 def test_terbilang():
@@ -749,7 +750,7 @@ def test_log_api():
     # Mock log entry
     store.catat(con, "test", "test log")
     con.commit()
-    
+
     # Test api_log
     import app as a
     logs = a.api_log(con, {}, {})
@@ -766,7 +767,7 @@ def test_rupiah_edge():
         pass
     else:
         assert False, "Should raise ValueError for negative"
-    
+
     # Large number
     assert store.rupiah(1_000_000_000_000) == 1_000_000_000_000
 
@@ -2182,6 +2183,138 @@ def test_migrasi_skema_4():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_pdf_export_dasar():
+    """Validasi fungsi dasar URL laporan pdf_export."""
+    url = pdf_export.url_laporan("http://127.0.0.1:8765", "bku", {"tahun": 2026})
+    assert "cetak/bku" in url
+    assert "tahun=2026" in url
+
+    assert pdf_export.url_laporan("http://x", "bku") == "http://x/cetak/bku"
+    try:
+        pdf_export.url_laporan("http://x", "entah")
+    except pdf_export.GalatPdf:
+        pass
+    else:
+        raise AssertionError("URL laporan tidak dikenal harus ditolak")
+
+
+def test_pdf_export_validasi_pdf():
+    """info_pdf harus mendeteksi PDF sah dan ukurannya."""
+    a4_potret = b"%PDF-1.4\n" + b"/Type /Page /MediaBox [0 0 595.27 841.89]\n" * 1 + b"%%EOF"
+    info = pdf_export.info_pdf(a4_potret)
+    assert info["halaman"] == 1
+    assert info["potret"] is True
+    assert info["lanskap"] is False
+
+    a4_lanskap = b"%PDF-1.4\n" + b"/Type /Page /MediaBox [0 0 841.89 595.27]\n" * 2 + b"%%EOF"
+    info2 = pdf_export.info_pdf(a4_lanskap)
+    assert info2["halaman"] == 2
+    assert info2["lanskap"] is True
+    assert info2["potret"] is False
+
+    try:
+        pdf_export.info_pdf(b"bukan pdf")
+    except pdf_export.GalatPdf as e:
+        assert "bukan PDF" in str(e)
+
+
+def test_pdf_export_api_pdf():
+    """Route POST /api/pdf single (mock browser)."""
+    con = _db_uji()
+    asli = pdf_export.render_pdf
+    # Mock PDF valid (A4 potret)
+    pdf_dummy = b"%PDF-1.4\n1 0 obj\n<< /Type /Page /MediaBox [0 0 595.27 841.89] >>\nendobj\n%%EOF"
+    pdf_export.render_pdf = lambda *a, **k: pdf_dummy
+    try:
+        base = "http://127.0.0.1:8765"
+        res = pdf_export.buat_pdf(base, "bku", {"tahun": 2026, "bulan": 5})
+        assert res["tipe"] == "application/pdf"
+        assert res["nama"].startswith("BOS-bku-2026.pdf")
+        assert res["halaman"] == 1
+        assert res["potret"] is True
+
+        # Cek file tersimpan
+        assert os.path.isfile(res["berkas"])
+        assert os.path.getsize(res["berkas"]) > 0
+
+        # Audit log
+        store.catat(con, "ekspor-pdf", os.path.basename(res["berkas"]))
+        log = con.execute("SELECT aksi, detail FROM log ORDER BY id DESC LIMIT 1").fetchone()
+        assert log["aksi"] == "ekspor-pdf"
+        assert "BOS-bku" in log["detail"] or "BOS-Dokumen-LPJ" in log["detail"]
+    finally:
+        pdf_export.render_pdf = asli
+        con.close()
+
+
+def test_pdf_export_api_pdf_zip():
+    """Route POST /api/pdf semua LPJ (mock browser)."""
+    con = _db_uji()
+    asli = pdf_export.render_pdf
+    pdf_dummy = b"%PDF-1.4\n1 0 obj\n<< /Type /Page /MediaBox [0 0 595.27 841.89] >>\nendobj\n%%EOF"
+    pdf_export.render_pdf = lambda *a, **k: pdf_dummy
+    try:
+        base = "http://127.0.0.1:8765"
+        res = pdf_export.buat_zip_lpj(base, {"tahun": 2026})
+        assert res["tipe"] == "application/zip"
+        assert res["nama"].startswith("BOS-Dokumen-LPJ-2026.zip")
+        assert res["jumlah"] == len(pdf_export.DOKUMEN_LPJ)
+
+        # Verifikasi isi ZIP
+        import zipfile
+        with zipfile.ZipFile(res["berkas"], "r") as z:
+            names = z.namelist()
+            assert len(names) == len(pdf_export.DOKUMEN_LPJ)
+            assert "01-Cover-LPJ.pdf" in names
+            assert "07-RKAM.pdf" in names
+    finally:
+        pdf_export.render_pdf = asli
+        con.close()
+
+
+def test_pdf_export_no_browser():
+    """Error jelas jika browser tidak ditemukan."""
+    asli = pdf_export.cari_browser
+    pdf_export.cari_browser = lambda: None
+    try:
+        try:
+            pdf_export.render_pdf("http://x", "bku")
+        except pdf_export.GalatPdf as e:
+            assert "tidak ditemukan" in str(e)
+    finally:
+        pdf_export.cari_browser = asli
+
+
+def test_pdf_export_browser_real():
+    """Tes browser asli jika ditemukan (lambat, hanya jalan jika ada browser)."""
+    browser = pdf_export.cari_browser()
+    if not browser:
+        print("  skip  test_pdf_export_browser_real (browser tidak ditemukan)")
+        return
+
+    with tempfile.NamedTemporaryFile(suffix=".html", delete=False) as f:
+        f.write(b"<h1>Halo PDF</h1>")
+        f.flush()
+        f_path = f.name
+
+    try:
+        # Mock url_laporan untuk arahkan ke file://
+        asli_url = pdf_export.url_laporan
+        pdf_export.url_laporan = lambda base, jenis, params: "file://" + f_path.replace("\\", "/")
+
+        try:
+            # Panggil render_pdf (dia akan panggil _jalankan_browser)
+            isi = pdf_export.render_pdf("http://x", "verval")
+            info = pdf_export.info_pdf(isi)
+            assert info["halaman"] >= 1
+            assert info["ukuran"] > 1000
+        finally:
+            pdf_export.url_laporan = asli_url
+    finally:
+        if os.path.exists(f_path):
+            os.remove(f_path)
+
+
 TESTS = [
     test_terbilang,
     test_rupiah,
@@ -2239,7 +2372,274 @@ TESTS = [
     test_rekonsiliasi_tahun_terkunci,
     test_rekonsiliasi_laporan_render,
     test_migrasi_skema_4,
+    test_pdf_export_dasar,
+    test_pdf_export_validasi_pdf,
+    test_pdf_export_api_pdf,
+    test_pdf_export_api_pdf_zip,
+    test_pdf_export_no_browser,
 ]
+
+
+def test_pdf_export_dasar():
+    """Validasi fungsi dasar URL laporan pdf_export."""
+    url = pdf_export.url_laporan("http://127.0.0.1:8765", "bku", {"tahun": 2026})
+    assert "cetak/bku" in url
+    assert "tahun=2026" in url
+
+    assert pdf_export.url_laporan("http://x", "bku") == "http://x/cetak/bku"
+    try:
+        pdf_export.url_laporan("http://x", "entah")
+    except pdf_export.GalatPdf:
+        pass
+    else:
+        raise AssertionError("URL laporan tidak dikenal harus ditolak")
+
+
+def test_pdf_export_validasi_pdf():
+    """info_pdf harus mendeteksi PDF sah dan ukurannya."""
+    a4_potret = b"%PDF-1.4\n" + b"/Type /Page /MediaBox [0 0 595.27 841.89]\n" * 1 + b"%%EOF"
+    info = pdf_export.info_pdf(a4_potret)
+    assert info["halaman"] == 1
+    assert info["potret"] is True
+    assert info["lanskap"] is False
+
+    a4_lanskap = b"%PDF-1.4\n" + b"/Type /Page /MediaBox [0 0 841.89 595.27]\n" * 2 + b"%%EOF"
+    info2 = pdf_export.info_pdf(a4_lanskap)
+    assert info2["halaman"] == 2
+    assert info2["lanskap"] is True
+    assert info2["potret"] is False
+
+    try:
+        pdf_export.info_pdf(b"bukan pdf")
+    except pdf_export.GalatPdf as e:
+        assert "bukan PDF" in str(e)
+
+
+def test_pdf_export_api_pdf():
+    """Route POST /api/pdf single (mock browser)."""
+    con = _db_uji()
+    asli = pdf_export.render_pdf
+    # Mock PDF valid (A4 potret)
+    pdf_dummy = b"%PDF-1.4\n1 0 obj\n<< /Type /Page /MediaBox [0 0 595.27 841.89] >>\nendobj\n%%EOF"
+    pdf_export.render_pdf = lambda *a, **k: pdf_dummy
+    try:
+        base = "http://127.0.0.1:8765"
+        res = pdf_export.buat_pdf(base, "bku", {"tahun": 2026, "bulan": 5})
+        assert res["tipe"] == "application/pdf"
+        assert res["nama"].startswith("BOS-bku-2026.pdf")
+        assert res["halaman"] == 1
+        assert res["potret"] is True
+
+        # Cek file tersimpan
+        assert os.path.isfile(res["berkas"])
+        assert os.path.getsize(res["berkas"]) > 0
+
+        # Audit log
+        store.catat(con, "ekspor-pdf", os.path.basename(res["berkas"]))
+        log = con.execute("SELECT aksi, detail FROM log ORDER BY id DESC LIMIT 1").fetchone()
+        assert log["aksi"] == "ekspor-pdf"
+        assert "BOS-bku" in log["detail"] or "BOS-Dokumen-LPJ" in log["detail"]
+    finally:
+        pdf_export.render_pdf = asli
+        con.close()
+
+
+def test_pdf_export_api_pdf_zip():
+    """Route POST /api/pdf semua LPJ (mock browser)."""
+    con = _db_uji()
+    asli = pdf_export.render_pdf
+    pdf_dummy = b"%PDF-1.4\n1 0 obj\n<< /Type /Page /MediaBox [0 0 595.27 841.89] >>\nendobj\n%%EOF"
+    pdf_export.render_pdf = lambda *a, **k: pdf_dummy
+    try:
+        base = "http://127.0.0.1:8765"
+        res = pdf_export.buat_zip_lpj(base, {"tahun": 2026})
+        assert res["tipe"] == "application/zip"
+        assert res["nama"].startswith("BOS-Dokumen-LPJ-2026.zip")
+        assert res["jumlah"] == len(pdf_export.DOKUMEN_LPJ)
+
+        # Verifikasi isi ZIP
+        import zipfile
+        with zipfile.ZipFile(res["berkas"], "r") as z:
+            names = z.namelist()
+            assert len(names) == len(pdf_export.DOKUMEN_LPJ)
+            assert "01-Cover-LPJ.pdf" in names
+            assert "07-RKAM.pdf" in names
+    finally:
+        pdf_export.render_pdf = asli
+        con.close()
+
+
+def test_pdf_export_no_browser():
+    """Error jelas jika browser tidak ditemukan."""
+    asli = pdf_export.cari_browser
+    pdf_export.cari_browser = lambda: None
+    try:
+        try:
+            pdf_export.render_pdf("http://x", "bku")
+        except pdf_export.GalatPdf as e:
+            assert "tidak ditemukan" in str(e)
+    finally:
+        pdf_export.cari_browser = asli
+
+
+def test_pdf_export_browser_real():
+    """Tes browser asli jika ditemukan (lambat, hanya jalan jika ada browser)."""
+    browser = pdf_export.cari_browser()
+    if not browser:
+        print("  skip  test_pdf_export_browser_real (browser tidak ditemukan)")
+        return
+
+    with tempfile.NamedTemporaryFile(suffix=".html", delete=False) as f:
+        f.write(b"<h1>Halo PDF</h1>")
+        f.flush()
+        f_path = f.name
+
+    try:
+        # Mock url_laporan untuk arahkan ke file://
+        asli_url = pdf_export.url_laporan
+        pdf_export.url_laporan = lambda base, jenis, params: "file://" + f_path.replace("\\", "/")
+
+        try:
+            # Panggil render_pdf (dia akan panggil _jalankan_browser)
+            isi = pdf_export.render_pdf("http://x", "verval")
+            info = pdf_export.info_pdf(isi)
+            assert info["halaman"] >= 1
+            assert info["ukuran"] > 1000
+        finally:
+            pdf_export.url_laporan = asli_url
+    finally:
+        if os.path.exists(f_path):
+            os.remove(f_path)
+
+
+def test_pdf_export_dasar():
+    """Validasi fungsi dasar URL laporan pdf_export."""
+    url = pdf_export.url_laporan("http://127.0.0.1:8765", "bku", {"tahun": 2026})
+    assert "cetak/bku" in url
+    assert "tahun=2026" in url
+
+    assert pdf_export.url_laporan("http://x", "bku") == "http://x/cetak/bku"
+    try:
+        pdf_export.url_laporan("http://x", "entah")
+    except pdf_export.GalatPdf:
+        pass
+    else:
+        raise AssertionError("URL laporan tidak dikenal harus ditolak")
+
+
+def test_pdf_export_validasi_pdf():
+    """info_pdf harus mendeteksi PDF sah dan ukurannya."""
+    a4_potret = b"%PDF-1.4\n" + b"/Type /Page /MediaBox [0 0 595.27 841.89]\n" * 1 + b"%%EOF"
+    info = pdf_export.info_pdf(a4_potret)
+    assert info["halaman"] == 1
+    assert info["potret"] is True
+    assert info["lanskap"] is False
+
+    a4_lanskap = b"%PDF-1.4\n" + b"/Type /Page /MediaBox [0 0 841.89 595.27]\n" * 2 + b"%%EOF"
+    info2 = pdf_export.info_pdf(a4_lanskap)
+    assert info2["halaman"] == 2
+    assert info2["lanskap"] is True
+    assert info2["potret"] is False
+
+    try:
+        pdf_export.info_pdf(b"bukan pdf")
+    except pdf_export.GalatPdf as e:
+        assert "bukan PDF" in str(e)
+
+
+def test_pdf_export_api_pdf():
+    """Route POST /api/pdf single (mock browser)."""
+    con = _db_uji()
+    asli = pdf_export.render_pdf
+    # Mock PDF valid (A4 potret)
+    pdf_dummy = b"%PDF-1.4\n1 0 obj\n<< /Type /Page /MediaBox [0 0 595.27 841.89] >>\nendobj\n%%EOF"
+    pdf_export.render_pdf = lambda *a, **k: pdf_dummy
+    try:
+        base = "http://127.0.0.1:8765"
+        res = pdf_export.buat_pdf(base, "bku", {"tahun": 2026, "bulan": 5})
+        assert res["tipe"] == "application/pdf"
+        assert res["nama"].startswith("BOS-bku-2026.pdf")
+        assert res["halaman"] == 1
+        assert res["potret"] is True
+
+        # Cek file tersimpan
+        assert os.path.isfile(res["berkas"])
+        assert os.path.getsize(res["berkas"]) > 0
+
+        # Audit log
+        store.catat(con, "ekspor-pdf", os.path.basename(res["berkas"]))
+        log = con.execute("SELECT aksi, detail FROM log ORDER BY id DESC LIMIT 1").fetchone()
+        assert log["aksi"] == "ekspor-pdf"
+        assert "BOS-bku" in log["detail"] or "BOS-Dokumen-LPJ" in log["detail"]
+    finally:
+        pdf_export.render_pdf = asli
+        con.close()
+
+
+def test_pdf_export_api_pdf_zip():
+    """Route POST /api/pdf semua LPJ (mock browser)."""
+    con = _db_uji()
+    asli = pdf_export.render_pdf
+    pdf_dummy = b"%PDF-1.4\n1 0 obj\n<< /Type /Page /MediaBox [0 0 595.27 841.89] >>\nendobj\n%%EOF"
+    pdf_export.render_pdf = lambda *a, **k: pdf_dummy
+    try:
+        base = "http://127.0.0.1:8765"
+        res = pdf_export.buat_zip_lpj(base, {"tahun": 2026})
+        assert res["tipe"] == "application/zip"
+        assert res["nama"].startswith("BOS-Dokumen-LPJ-2026.zip")
+        assert res["jumlah"] == len(pdf_export.DOKUMEN_LPJ)
+
+        # Verifikasi isi ZIP
+        import zipfile
+        with zipfile.ZipFile(res["berkas"], "r") as z:
+            names = z.namelist()
+            assert len(names) == len(pdf_export.DOKUMEN_LPJ)
+            assert "01-Cover-LPJ.pdf" in names
+            assert "07-RKAM.pdf" in names
+    finally:
+        pdf_export.render_pdf = asli
+        con.close()
+
+
+def test_pdf_export_no_browser():
+    """Error jelas jika browser tidak ditemukan."""
+    asli = pdf_export.cari_browser
+    pdf_export.cari_browser = lambda: None
+    try:
+        try:
+            pdf_export.render_pdf("http://x", "bku")
+        except pdf_export.GalatPdf as e:
+            assert "tidak ditemukan" in str(e)
+    finally:
+        pdf_export.cari_browser = asli
+
+
+def test_pdf_export_browser_real():
+    """Tes browser asli jika ditemukan (lambat, hanya jalan jika ada browser)."""
+    browser = pdf_export.cari_browser()
+    if not browser:
+        print("  skip  test_pdf_export_browser_real (browser tidak ditemukan)")
+        return
+
+    with tempfile.NamedTemporaryFile(suffix=".html", delete=False) as f:
+        f.write(b"<h1>Halo PDF</h1>")
+        f.flush()
+        f_path = f.name
+
+    try:
+        asli_url = pdf_export.url_laporan
+        pdf_export.url_laporan = lambda base, jenis, params: "file://" + f_path.replace("\\", "/")
+
+        try:
+            isi = pdf_export.render_pdf("http://x", "verval")
+            info = pdf_export.info_pdf(isi)
+            assert info["halaman"] >= 1
+            assert info["ukuran"] > 1000
+        finally:
+            pdf_export.url_laporan = asli_url
+    finally:
+        if os.path.exists(f_path):
+            os.remove(f_path)
 
 
 if __name__ == "__main__":

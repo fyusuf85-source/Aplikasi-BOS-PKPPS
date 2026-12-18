@@ -1485,6 +1485,52 @@ class Handler(BaseHTTPRequestHandler):
                            {"Content-Disposition": f'attachment; filename="{nama}"'})
                 return
 
+            if path == "/api/pdf":
+                if metode != "POST":
+                    raise Api("Metode tidak diizinkan untuk /api/pdf", 405)
+                body = self.baca_body()
+                if not isinstance(body, dict):
+                    raise Api("Body JSON PDF wajib berupa objek")
+                params = body.get("params")
+                if not isinstance(params, dict):
+                    params = {}
+                import pdf_export
+                import reports
+                semua = str(body.get("semua") or "").strip().lower()
+                jenis = str(body.get("jenis") or "").strip()
+                if semua != "lpj":
+                    if not jenis:
+                        raise Api("Jenis laporan PDF wajib diisi", 400)
+                    if jenis not in reports.RUTE:
+                        raise Api(f"Jenis laporan tidak dikenal: {jenis}", 400)
+                base = f"http://127.0.0.1:{self.server.server_address[1]}"
+                with _KUNCI_TULIS:
+                    if _UPDATE_DIMULAI:
+                        raise Api("Pembaruan aplikasi sedang berjalan. Tunggu sampai selesai.", 409)
+                    if _PINDAH_DIMULAI:
+                        raise Api("Pemindahan data sedang berjalan. Tunggu sampai selesai.", 409)
+                    _AKTIF_TULIS += 1
+                try:
+                    try:
+                        if semua == "lpj":
+                            hasil = pdf_export.buat_zip_lpj(base, params)
+                        else:
+                            hasil = pdf_export.buat_pdf(base, jenis, params)
+                    except pdf_export.GalatPdf as e:
+                        raise Api(str(e), 503)
+                    con = store.koneksi()
+                    try:
+                        store.catat(con, "ekspor-pdf", os.path.basename(hasil["berkas"]))
+                        con.commit()
+                    finally:
+                        con.close()
+                finally:
+                    with _KUNCI_TULIS:
+                        _AKTIF_TULIS -= 1
+                self.kirim(200, hasil["isi"], hasil["tipe"],
+                           {"Content-Disposition": f'attachment; filename="{hasil["nama"]}"'})
+                return
+
             if path == "/api/backup/unduh" and metode == "GET":
                 try:
                     penuh = store.berkas_backup(_q(q, "nama"))

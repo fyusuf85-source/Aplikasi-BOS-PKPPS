@@ -3342,8 +3342,8 @@ async function viewLaporan() {
             </select>
           </label>
         </div>
-        <div class="lap-panduan"><span class="lap-panduan-ikon">i</span><span>Laporan terbuka di tab baru.
-          Gunakan tombol <b>Cetak / Simpan PDF</b>, lalu pilih “Simpan sebagai PDF” pada dialog cetak.</span></div>
+        <div class="lap-panduan"><span class="lap-panduan-ikon">i</span><span>Laporan terbuka di tab baru. Gunakan tombol <b>Cetak / Simpan PDF</b> pada dialog cetak,
+          atau tombol <b>PDF</b> untuk mengunduh PDF langsung (butuh Microsoft Edge/Chromium).</span></div>
       </div>
     </div>
 
@@ -3356,68 +3356,93 @@ async function viewLaporan() {
     <div class="hal-panel" data-panel="0">
     ${bagian("▦", "Buku Kas & Pembantu", "Catatan kas, bank, dan pajak.", [
       kartu("Buku Kas Umum", "BKU bulanan dengan saldo awal, penerimaan, pengeluaran, dan posisi akhir.",
-        `<button class="tbl kecil" onclick="cetak('bku')">Buka</button>`, "▤"),
+        `<button class="tbl kecil" onclick="cetak('bku')">Buka</button>
+        <button class="tbl kecil putih" onclick="pdfLaporan('bku')">PDF</button>`, "▤"),
       kartu("Buku Pembantu Kas Tunai", "Rincian arus uang tunai di bendahara.",
-        `<button class="tbl kecil" onclick="cetak('bp-kas')">Buka</button>`, "▥"),
+        `<button class="tbl kecil" onclick="cetak('bp-kas')">Buka</button>
+        <button class="tbl kecil putih" onclick="pdfLaporan('bp-kas')">PDF</button>`, "▥"),
       kartu("Buku Pembantu Bank", "Rincian mutasi rekening bank lembaga.",
-        `<button class="tbl kecil" onclick="cetak('bp-bank')">Buka</button>`, "▦"),
+        `<button class="tbl kecil" onclick="cetak('bp-bank')">Buka</button>
+        <button class="tbl kecil putih" onclick="pdfLaporan('bp-bank')">PDF</button>`, "▦"),
       kartu("Buku Pembantu Pajak", "Pajak dipotong dan disetor per jenis.",
-        `<button class="tbl kecil" onclick="cetak('bp-pajak')">Buka</button>`, "▧"),
+        `<button class="tbl kecil" onclick="cetak('bp-pajak')">Buka</button>
+        <button class="tbl kecil putih" onclick="pdfLaporan('bp-pajak')">PDF</button>`, "▧"),
     ].join(""))}
     ${bagian("≡", "Daftar & Rekapitulasi", "Daftar transaksi dan rekap realisasi anggaran.", [
       kartu("Daftar Transaksi", "Semua transaksi dalam rentang tanggal parameter di atas.",
-        `<button class="tbl kecil" onclick="cetak('daftar')">Buka</button>`, "≡"),
+        `<button class="tbl kecil" onclick="cetak('daftar')">Buka</button>
+        <button class="tbl kecil putih" onclick="pdfLaporan('daftar')">PDF</button>`, "≡"),
       kartu("Rekapitulasi Realisasi", "Rekap per tahap, per komponen, dan per rekening.",
-        `<button class="tbl kecil" onclick="cetak('rekap')">Buka</button>`, "▩"),
+        `<button class="tbl kecil" onclick="cetak('rekap')">Buka</button>
+        <button class="tbl kecil putih" onclick="pdfLaporan('rekap')">PDF</button>`, "▩"),
     ].join(""))}
     </div>
 
     <div class="hal-panel" data-panel="1">
     ${bagian("▣", "Bukti & Dokumen Transaksi", "Kuitansi, faktur, dan surat untuk transaksi terpilih.", [
       kartu("Kuitansi Massal", "Semua kuitansi belanja pada rentang tanggal, satu halaman per kuitansi sesuai format LPJ BOS.",
-        `<button class="tbl kecil" onclick="cetak('kuitansi-massal')">Cetak massal</button>`, "▤"),
+        `<button class="tbl kecil" onclick="cetak('kuitansi-massal')">Cetak massal</button>
+        <button class="tbl kecil putih" onclick="pdfLaporan('kuitansi-massal')">PDF</button>`, "▤"),
       kartu("Kuitansi Satu Transaksi", "Kuitansi/bukti pembayaran atau penerimaan sesuai format LPJ BOS.",
-        `<button class="tbl kecil" onclick="cetak('kuitansi',{id:el('lap-trx').value})">Cetak kuitansi</button>`, "▥"),
+        `<button class="tbl kecil" onclick="cetak('kuitansi',{id:el('lap-trx').value})">Cetak kuitansi</button>
+        <button class="tbl kecil putih" onclick="pdfLaporan('kuitansi',{id:el('lap-trx').value})">PDF</button>`, "▥"),
       kartu("Faktur / Nota Toko", "Rincian barang pada faktur untuk transaksi yang dipilih.",
-        `<button class="tbl kecil" onclick="cetak('faktur',{id:el('lap-trx').value})">Cetak faktur</button>`, "▧"),
+        `<button class="tbl kecil" onclick="cetak('faktur',{id:el('lap-trx').value})">Cetak faktur</button>
+        <button class="tbl kecil putih" onclick="pdfLaporan('faktur',{id:el('lap-trx').value})">PDF</button>`, "▧"),
       kartu("Surat Tugas", "Cetak surat tugas untuk transaksi yang dipilih.",
-        `<button class="tbl kecil" onclick="cetak('surat-tugas',{id:el('lap-trx').value})">Cetak ST</button>`, "▱"),
+        `<button class="tbl kecil" onclick="cetak('surat-tugas',{id:el('lap-trx').value})">Cetak ST</button>
+        <button class="tbl kecil putih" onclick="pdfLaporan('surat-tugas',{id:el('lap-trx').value})">PDF</button>`, "▱"),
       kartu("SK Panitia", "Cetak Surat Keputusan dan Susunan Panitia kegiatan.",
-        `<button class="tbl kecil" onclick="cetak('sk-panitia',{id:el('lap-trx').value})">Cetak SK</button>`, "▤"),
+        `<button class="tbl kecil" onclick="cetak('sk-panitia',{id:el('lap-trx').value})">Cetak SK</button>
+        <button class="tbl kecil putih" onclick="pdfLaporan('sk-panitia',{id:el('lap-trx').value})">PDF</button>`, "▤"),
     ].join(""))}
     ${bagian("≡", "Daftar Penerima", "Rekap penerima honorarium, massal atau per transaksi.", [
       kartu("Daftar Penerima Massal", "Rekap penerima honorarium beserta potongan PPh untuk semua transaksi honor.",
-        `<button class="tbl kecil" onclick="cetak('honor')">Cetak daftar penerima</button>`, "≡"),
+        `<button class="tbl kecil" onclick="cetak('honor')">Cetak daftar penerima</button>
+        <button class="tbl kecil putih" onclick="pdfLaporan('honor')">PDF</button>`, "≡"),
       kartu("Daftar Penerima Satu Transaksi", "Daftar penerima untuk satu transaksi yang dipilih.",
-        `<button class="tbl kecil" onclick="cetak('honor',{id:el('lap-trx').value})">Cetak daftar penerima</button>`, "≡"),
+        `<button class="tbl kecil" onclick="cetak('honor',{id:el('lap-trx').value})">Cetak daftar penerima</button>
+        <button class="tbl kecil putih" onclick="pdfLaporan('honor',{id:el('lap-trx').value})">PDF</button>`, "≡"),
     ].join(""))}
     ${bagian("▣", "Inventaris & Kelengkapan", "Aset dan checklist berkas pendukung SPJ.", [
       kartu("Buku Aset / Inventaris", "Daftar barang inventaris yang dibeli dengan dana BOS.",
-        `<button class="tbl kecil" onclick="cetak('aset')">Cetak buku aset</button>`, "▣"),
+        `<button class="tbl kecil" onclick="cetak('aset')">Cetak buku aset</button>
+        <button class="tbl kecil putih" onclick="pdfLaporan('aset')">PDF</button>`, "▣"),
       kartu("Checklist Kelengkapan SPJ", "Daftar periksa berkas SPJ dengan status otomatis.",
-        `<button class="tbl kecil" onclick="cetak('checklist')">Cetak checklist</button>`, "✓"),
+        `<button class="tbl kecil" onclick="cetak('checklist')">Cetak checklist</button>
+        <button class="tbl kecil putih" onclick="pdfLaporan('checklist')">PDF</button>`, "✓"),
     ].join(""))}
     </div>
 
     <div class="hal-panel" data-panel="2">
     ${bagian("◈", "Dokumen Utama LPJ", "Cover, pernyataan, laporan, dan pengantar.", [
       kartu("Cover LPJ", "Halaman muka laporan pertanggungjawaban sesuai format KOVER (NPSN, NSM, bank, NPWP).",
-        `<button class="tbl kecil" onclick="cetak('cover')">Buka cover</button>`, "◈"),
+        `<button class="tbl kecil" onclick="cetak('cover')">Buka cover</button>
+        <button class="tbl kecil putih" onclick="pdfLaporan('cover')">PDF</button>`, "◈"),
       kartu("Surat Pernyataan Tanggung Jawab (SPTB)", "Formulir BOS-09 dengan rincian dana diterima, digunakan, dan sisa.",
-        `<button class="tbl kecil" onclick="cetak('sptb')">Cetak SPTB</button>`, "▤"),
+        `<button class="tbl kecil" onclick="cetak('sptb')">Cetak SPTB</button>
+        <button class="tbl kecil putih" onclick="pdfLaporan('sptb')">PDF</button>`, "▤"),
       kartu("Laporan Pertanggungjawaban (LPJ)", "Formulir BOS-10: laporan naratif penggunaan dana BOS.",
-        `<button class="tbl kecil" onclick="cetak('lpj')">Cetak LPJ</button>`, "▥"),
+        `<button class="tbl kecil" onclick="cetak('lpj')">Cetak LPJ</button>
+        <button class="tbl kecil putih" onclick="pdfLaporan('lpj')">PDF</button>`, "▥"),
       kartu("Surat Pengantar", "Surat pengantar penyampaian LPJ ke Kantor Kementerian Agama.",
-        `<button class="tbl kecil" onclick="cetak('pengantar')">Cetak pengantar</button>`, "✉"),
+        `<button class="tbl kecil" onclick="cetak('pengantar')">Cetak pengantar</button>
+        <button class="tbl kecil putih" onclick="pdfLaporan('pengantar')">PDF</button>`, "✉"),
     ].join(""))}
     ${bagian("▦", "Verifikasi, Perencanaan & Ekspor", "Verval, RKAM, rekam gabungan, dan ekspor data.", [
       kartu("Lembar Verifikasi (Verval)", "Daftar berkas yang harus diverifikasi beserta status otomatis.",
-        `<button class="tbl kecil" onclick="cetak('verval')">Cetak verval</button>`, "✓"),
+        `<button class="tbl kecil" onclick="cetak('verval')">Cetak verval</button>
+        <button class="tbl kecil putih" onclick="pdfLaporan('verval')">PDF</button>`, "✓"),
       kartu("RKAM", "Rencana Kegiatan dan Anggaran Madrasah: sumber dana dan penggunaan per komponen.",
-        `<button class="tbl kecil" onclick="cetak('rkam')">Cetak RKAM</button>`, "▦"),
+        `<button class="tbl kecil" onclick="cetak('rkam')">Cetak RKAM</button>
+        <button class="tbl kecil putih" onclick="pdfLaporan('rkam')">PDF</button>`, "▦"),
       kartu("Rekap + Cover", "Buka keduanya berurutan untuk dilampirkan.",
         `<button class="tbl kecil" onclick="cetak('cover')">Cover</button>
-         <button class="tbl kecil" onclick="cetak('rekap')">Rekap</button>`, "◩"),
+        <button class="tbl kecil putih" onclick="pdfLaporan('cover')">PDF Cover</button>
+         <button class="tbl kecil" onclick="cetak('rekap')">Rekap</button>
+        <button class="tbl kecil putih" onclick="pdfLaporan('rekap')">PDF Rekap</button>`, "◩"),
+      kartu("Semua Dokumen LPJ (ZIP)", "Satu berkas .zip berisi PDF terpisah untuk Cover, Surat Pengantar, SPTB, LPJ, Rekap, Verval, dan RKAM.",
+        `<button class="tbl kecil" onclick="pdfSemuaLpj()">Unduh ZIP PDF</button>`, "⬇"),
       kartu("Ekspor Excel", "Satu berkas .xlsx berisi ringkasan, BKU, buku pembantu, realisasi, rekening, transaksi, aset.",
         `<button class="tbl kecil" onclick="eksporExcel()">Unduh Excel</button>`, "⬇"),
     ].join(""))}
@@ -3477,10 +3502,9 @@ function geserLaporan(arah) {
   pilihLaporanTab((S.laporanTab || 0) + arah);
 }
 
-function cetak(jenis, tambahan = {}) {
+function paramLaporan(jenis, tambahan = {}) {
   const p = new URLSearchParams();
   p.set("tahun", S.tahun);
-  p.set("balik", S.view || "dashboard");
   if (el("lap-bulan")) p.set("bulan", el("lap-bulan").value);
   if (el("lap-periode")) {
     const val = el("lap-periode").value;
@@ -3497,6 +3521,12 @@ function cetak(jenis, tambahan = {}) {
   if (jenis === "kuitansi" && !tambahan.id && el("lap-trx")) tambahan.id = el("lap-trx").value;
   if (jenis === "faktur" && !tambahan.id && el("lap-trx")) tambahan.id = el("lap-trx").value;
   Object.entries(tambahan).forEach(([k, v]) => { if (v) p.set(k, v); });
+  return p;
+}
+
+function cetak(jenis, tambahan = {}) {
+  const p = paramLaporan(jenis, tambahan);
+  p.set("balik", S.view || "dashboard");
   // Gunakan satu tab cetak yang sama; tutup tab lama sebelum membuka laporan lain.
   if (S.jendelaCetak && !S.jendelaCetak.closed) {
     S.jendelaCetak.close();
@@ -3507,6 +3537,64 @@ function cetak(jenis, tambahan = {}) {
     "width=1100,height=800,resizable=yes,scrollbars=yes"
   );
   if (S.jendelaCetak) S.jendelaCetak.focus();
+}
+
+/* ------------------------------------------------------------ ekspor PDF -- */
+let pdfSibuk = false;
+
+async function mintaPdf(body, namaCadangan) {
+  const r = await fetch("/api/pdf", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-BOS-API": "1" },
+    body: JSON.stringify(body),
+  });
+  if (!r.ok) {
+    let pesan = `Kesalahan ${r.status}`;
+    try {
+      const d = await r.json();
+      if (d.error) pesan = d.error;
+    } catch (e) { /* jawaban bukan JSON */ }
+    throw new Error(pesan);
+  }
+  const cd = r.headers.get("Content-Disposition") || "";
+  const cocok = /filename="([^"]+)"/.exec(cd);
+  unduhBlob(await r.blob(), cocok ? cocok[1] : (namaCadangan || "unduhan"));
+}
+
+async function pdfLaporan(jenis, tambahan = {}) {
+  if (pdfSibuk) {
+    toast("PDF lain sedang dibuat. Tunggu sampai selesai.", true);
+    return;
+  }
+  pdfSibuk = true;
+  toast("Menyiapkan PDF…");
+  try {
+    const params = Object.fromEntries(paramLaporan(jenis, tambahan).entries());
+    await mintaPdf({ jenis, params }, `BOS-${jenis}-${S.tahun}.pdf`);
+    toast("PDF diunduh.");
+  } catch (e) {
+    toast(e.message || "Gagal membuat PDF.", true);
+  } finally {
+    pdfSibuk = false;
+  }
+}
+
+async function pdfSemuaLpj() {
+  if (pdfSibuk) {
+    toast("PDF lain sedang dibuat. Tunggu sampai selesai.", true);
+    return;
+  }
+  pdfSibuk = true;
+  toast("Menyiapkan ZIP dokumen LPJ (beberapa PDF)…");
+  try {
+    const params = Object.fromEntries(paramLaporan("lpj").entries());
+    await mintaPdf({ semua: "lpj", params }, `BOS-Dokumen-LPJ-${S.tahun}.zip`);
+    toast("ZIP dokumen LPJ diunduh.");
+  } catch (e) {
+    toast(e.message || "Gagal membuat ZIP dokumen LPJ.", true);
+  } finally {
+    pdfSibuk = false;
+  }
 }
 
 /* ---------------------------------------------------- rekonsiliasi bank -- */

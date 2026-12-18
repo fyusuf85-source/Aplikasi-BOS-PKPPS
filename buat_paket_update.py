@@ -36,6 +36,7 @@ BERKAS_PROGRAM = [
     "store.py",
     "reports.py",
     "excel_export.py",
+    "pdf_export.py",
     "versi.py",
     "update_system.py",
     "updater.py",
