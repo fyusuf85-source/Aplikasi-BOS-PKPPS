@@ -6,11 +6,16 @@ web app dan ekspor Excel memakai angka yang sama persis.
 """
 from __future__ import annotations
 
+import base64
+import binascii
+import csv
+import io
 import json
 import os
 import re
 import sqlite3
 import tempfile
+import zipfile
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
@@ -333,6 +338,66 @@ CREATE TABLE IF NOT EXISTS riwayat_update (
     pesan TEXT DEFAULT ''
 );
 
+CREATE TABLE IF NOT EXISTS rekonsiliasi (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tahun INTEGER NOT NULL DEFAULT 0,
+    nama_berkas TEXT DEFAULT '',
+    format_berkas TEXT DEFAULT '',
+    nama_bank TEXT DEFAULT '',
+    periode_dari TEXT DEFAULT '',
+    periode_sampai TEXT DEFAULT '',
+    saldo_awal_mutasi REAL NOT NULL DEFAULT 0,
+    saldo_akhir_mutasi REAL,
+    pemetaan TEXT DEFAULT '{}',
+    jumlah_baris INTEGER NOT NULL DEFAULT 0,
+    catatan TEXT DEFAULT '',
+    dibuat TEXT,
+    diubah TEXT
+);
+
+CREATE TABLE IF NOT EXISTS rekonsiliasi_baris (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sesi_id INTEGER NOT NULL REFERENCES rekonsiliasi(id) ON DELETE CASCADE,
+    urut INTEGER NOT NULL DEFAULT 0,
+    tanggal TEXT NOT NULL DEFAULT '',
+    uraian TEXT DEFAULT '',
+    debit REAL NOT NULL DEFAULT 0,
+    kredit REAL NOT NULL DEFAULT 0,
+    dibuat TEXT
+);
+
+CREATE TABLE IF NOT EXISTS rekonsiliasi_pasangan (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sesi_id INTEGER NOT NULL REFERENCES rekonsiliasi(id) ON DELETE CASCADE,
+    baris_id INTEGER NOT NULL REFERENCES rekonsiliasi_baris(id) ON DELETE CASCADE,
+    transaksi_id INTEGER NOT NULL,
+    trx_tanggal TEXT DEFAULT '',
+    trx_no_bukti TEXT DEFAULT '',
+    trx_uraian TEXT DEFAULT '',
+    trx_nilai REAL NOT NULL DEFAULT 0,
+    arah TEXT NOT NULL DEFAULT '',
+    jenis TEXT NOT NULL DEFAULT 'otomatis',
+    catatan TEXT DEFAULT '',
+    dibuat TEXT,
+    UNIQUE (sesi_id, baris_id),
+    UNIQUE (sesi_id, transaksi_id)
+);
+
+CREATE TABLE IF NOT EXISTS rekonsiliasi_selisih (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sesi_id INTEGER NOT NULL REFERENCES rekonsiliasi(id) ON DELETE CASCADE,
+    jenis TEXT NOT NULL DEFAULT '',
+    referensi_id INTEGER NOT NULL DEFAULT 0,
+    tanggal TEXT DEFAULT '',
+    uraian TEXT DEFAULT '',
+    arah TEXT DEFAULT '',
+    nilai REAL NOT NULL DEFAULT 0,
+    alasan TEXT NOT NULL DEFAULT '',
+    dibuat TEXT,
+    diubah TEXT,
+    UNIQUE (sesi_id, jenis, referensi_id)
+);
+
 CREATE INDEX IF NOT EXISTS ix_trx_tgl ON transaksi (tanggal);
 CREATE INDEX IF NOT EXISTS ix_trx_kode ON transaksi (kode);
 CREATE INDEX IF NOT EXISTS ix_pagu_kode ON pagu (kode);
@@ -341,9 +406,13 @@ CREATE INDEX IF NOT EXISTS ix_honor_transaksi ON honor_penerima (transaksi_id);
 CREATE INDEX IF NOT EXISTS ix_st_penerima_transaksi ON surat_tugas_penerima (transaksi_id);
 CREATE INDEX IF NOT EXISTS ix_lampiran_transaksi ON transaksi_lampiran (transaksi_id);
 CREATE INDEX IF NOT EXISTS ix_aset_transaksi ON aset (transaksi_id);
+CREATE INDEX IF NOT EXISTS ix_rekonsiliasi_tahun ON rekonsiliasi (tahun);
+CREATE INDEX IF NOT EXISTS ix_rekonsiliasi_baris_sesi ON rekonsiliasi_baris (sesi_id);
+CREATE INDEX IF NOT EXISTS ix_rekonsiliasi_pasangan_sesi ON rekonsiliasi_pasangan (sesi_id);
+CREATE INDEX IF NOT EXISTS ix_rekonsiliasi_selisih_sesi ON rekonsiliasi_selisih (sesi_id);
 """
 
-SKEMA_SAAT_INI = 3
+SKEMA_SAAT_INI = 4
 KOLOM_UANG = [
     ("pagu", "jumlah"),
     ("transaksi", "nilai"),
@@ -382,6 +451,8 @@ def migrasi_skema_2(con) -> bool:
     Idempoten: penanda ``meta.skema`` mencegah migrasi berjalan dua kali.
     Cadangan ``sebelum-migrasi`` dibuat hanya bila database sudah berisi
     data uang, supaya database baru tidak menghasilkan cadangan kosong.
+    Skema 4 menambahkan tabel rekonsiliasi mutasi bank (tanpa mengubah
+    nilai data lama); rollback skema tersedia lewat ``rollback_skema_4``.
     """
     if skema_tersimpan(con) >= SKEMA_SAAT_INI:
         return False
@@ -391,6 +462,12 @@ def migrasi_skema_2(con) -> bool:
             backup_db("sebelum-migrasi")
         except (OSError, sqlite3.Error):
             pass
+    # Tabel skema 4 juga disiapkan bila migrasi dipanggil langsung tanpa
+    # init_db(); seluruh DDL bersifat CREATE ... IF NOT EXISTS.
+    if not con.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='rekonsiliasi'"
+    ).fetchone():
+        con.executescript(SKEMA)
     jumlah = 0
     # Skema 3: harga_satuan honor diturunkan dari bruto/volume untuk data lama
     # yang belum punya harga satuan. Bruto TIDAK diubah agar total lama utuh.
@@ -439,7 +516,32 @@ def migrasi_skema_2(con) -> bool:
         "ON CONFLICT (k) DO UPDATE SET v=excluded.v",
         (str(SKEMA_SAAT_INI),),
     )
-    catat(con, "migrasi", f"Normalisasi uang ke skema {SKEMA_SAAT_INI}: {jumlah} nilai")
+    catat(
+        con,
+        "migrasi",
+        f"Normalisasi uang ke skema {SKEMA_SAAT_INI}: {jumlah} nilai",
+    )
+    con.commit()
+    return True
+
+
+def rollback_skema_4(con) -> bool:
+    """Rollback skema 4 -> 3: hapus tabel rekonsiliasi mutasi bank.
+
+    Data rekonsiliasi tidak lagi tersedia setelah rollback; cadangan
+    ``sebelum-migrasi`` (bila ada data uang) atau cadangan manual tetap
+    dapat dipakai untuk memulihkan. Pemanggilan berulang aman (idempoten).
+    """
+    if skema_tersimpan(con) < 4:
+        return False
+    for tabel in ("rekonsiliasi_selisih", "rekonsiliasi_pasangan",
+                  "rekonsiliasi_baris", "rekonsiliasi"):
+        con.execute(f"DROP TABLE IF EXISTS {tabel}")
+    con.execute(
+        "INSERT INTO meta (k, v) VALUES ('skema', '3') "
+        "ON CONFLICT (k) DO UPDATE SET v=excluded.v"
+    )
+    catat(con, "migrasi", "Rollback skema 4 ke 3: tabel rekonsiliasi dihapus")
     con.commit()
     return True
 
@@ -3221,6 +3323,1034 @@ def hapus_aset(con, aid: int) -> None:
     con.execute("DELETE FROM aset WHERE id=?", (aid,))
     catat(con, "aset", f"Hapus aset #{aid}")
     con.commit()
+
+
+# ------------------------------------------------ rekonsiliasi mutasi bank ---
+MAKS_BARIS_REKONSILIASI = 5000
+MAKS_UKURAN_BERKAS = 25 * 1024 * 1024
+MAKS_DEKOMPRESI_XLSX = 200 * 1024 * 1024
+
+_KATA_TANGGAL = ("tanggal", "tgl", "date", "posting", "waktu", "time")
+_KATA_DESKRIPSI = ("keterangan", "uraian", "deskripsi", "description",
+                   "narrative", "berita", "remark", "transaksi")
+_KATA_DEBIT = ("debit", "debet", "keluar", "penarikan", "withdrawal",
+               "withdraw", "dr", "db", "pengeluaran")
+_KATA_KREDIT = ("kredit", "credit", "masuk", "setoran", "deposit",
+                "penerimaan", "cr", "pemasukan")
+
+_NAMA_BULAN = {
+    "jan": 1, "januari": 1, "january": 1,
+    "feb": 2, "februari": 2, "february": 2,
+    "mar": 3, "maret": 3, "march": 3,
+    "apr": 4, "april": 4,
+    "mei": 5, "may": 5,
+    "jun": 6, "juni": 6, "june": 6,
+    "jul": 7, "juli": 7, "july": 7,
+    "agu": 8, "agt": 8, "agustus": 8, "aug": 8, "august": 8,
+    "sep": 9, "sept": 9, "september": 9,
+    "okt": 10, "oktober": 10, "oct": 10, "october": 10,
+    "nov": 11, "nop": 11, "november": 11,
+    "des": 12, "desember": 12, "dec": 12, "december": 12,
+}
+
+
+def _nama_berkas_aman(nama) -> str:
+    teks = str(nama or "").replace("\\", "/").split("/")[-1]
+    teks = re.sub(r"[\x00-\x1f\x7f]", "", teks).strip()
+    if len(teks) > 160:
+        akar, ext = os.path.splitext(teks)
+        teks = akar[: max(1, 160 - len(ext))] + ext[:20]
+    return teks or "mutasi"
+
+
+def _format_berkas_rekonsiliasi(nama: str) -> str:
+    ext = os.path.splitext(nama or "")[1].lower()
+    if ext == ".csv":
+        return "csv"
+    if ext == ".xlsx":
+        return "xlsx"
+    raise ValueError(
+        "Format berkas harus CSV (.csv) atau Excel (.xlsx). "
+        "Berkas .xls/.xlsm bermakro tidak didukung."
+    )
+
+
+def _dekode_base64(teks) -> bytes:
+    if not isinstance(teks, str) or not teks.strip():
+        raise ValueError("Isi berkas wajib dikirim.")
+    s = teks.strip()
+    if s[:80].lower().startswith("data:") and "," in s:
+        s = s.split(",", 1)[1]
+    s = re.sub(r"\s+", "", s)
+    try:
+        mentah = base64.b64decode(s, validate=True)
+    except (binascii.Error, ValueError):
+        raise ValueError("Isi berkas tidak sah (base64).")
+    if not mentah:
+        raise ValueError("Berkas kosong.")
+    if len(mentah) > MAKS_UKURAN_BERKAS:
+        raise ValueError("Berkas terlalu besar (maks. 25 MB).")
+    return mentah
+
+
+def _sel_teks(v) -> str:
+    if v is None:
+        return ""
+    if isinstance(v, datetime):
+        if (v.hour, v.minute, v.second, v.microsecond) == (0, 0, 0, 0):
+            return v.date().isoformat()
+        return v.strftime("%Y-%m-%d %H:%M:%S")
+    if isinstance(v, date):
+        return v.isoformat()
+    if isinstance(v, float):
+        if v.is_integer():
+            return str(int(v))
+        return f"{v:.10f}".rstrip("0").rstrip(".")
+    return str(v)
+
+
+def _baca_tabel_csv(mentah: bytes):
+    if not mentah:
+        raise ValueError("Berkas kosong.")
+    if b"\x00" in mentah[:4096]:
+        raise ValueError("Berkas CSV tidak dapat dibaca (berisi data biner).")
+    teks = None
+    for enc in ("utf-8-sig", "cp1252"):
+        try:
+            teks = mentah.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    if teks is None:
+        teks = mentah.decode("utf-8", errors="replace")
+    if not teks.strip():
+        raise ValueError("Berkas kosong.")
+    contoh_baris = [b for b in teks.splitlines() if b.strip()][:15]
+    contoh = "\n".join(contoh_baris)
+    dialek = None
+    try:
+        dialek = csv.Sniffer().sniff(contoh, delimiters=",;\t")
+    except csv.Error:
+        dialek = None
+    if dialek is not None:
+        baca = csv.reader(io.StringIO(teks), dialek)
+    else:
+        hitung = {d: sum(b.count(d) for b in contoh_baris) for d in (";", ",", "\t")}
+        pemisah = max(hitung, key=lambda d: hitung[d])
+        if hitung[pemisah] == 0:
+            pemisah = ","
+        baca = csv.reader(io.StringIO(teks), delimiter=pemisah)
+    tabel = []
+    for i, baris in enumerate(baca):
+        if i >= MAKS_BARIS_REKONSILIASI + 400:
+            raise ValueError(
+                f"Berkas mutasi terlalu banyak baris (maks. {MAKS_BARIS_REKONSILIASI} baris data)."
+            )
+        if len(baris) > 200:
+            baris = baris[:200]
+        tabel.append([str(c).strip() for c in baris])
+    while tabel and not any(c for c in tabel[-1]):
+        tabel.pop()
+    return "CSV", tabel
+
+
+def _baca_tabel_xlsx(mentah: bytes):
+    if not mentah:
+        raise ValueError("Berkas kosong.")
+    try:
+        with zipfile.ZipFile(io.BytesIO(mentah)) as zf:
+            total = 0
+            for info in zf.infolist():
+                nm = info.filename.lower()
+                if ("vbaproject" in nm or "macrosheet" in nm
+                        or nm.startswith("xl/macros/")):
+                    raise ValueError("Berkas Excel bermakro (.xlsm) tidak diizinkan.")
+                total += info.file_size
+                if total > MAKS_DEKOMPRESI_XLSX:
+                    raise ValueError("Isi berkas Excel terlalu besar untuk dibaca.")
+    except zipfile.BadZipFile:
+        raise ValueError("Berkas Excel tidak dapat dibaca (bukan .xlsx yang sah).")
+    try:
+        import openpyxl
+    except ImportError:
+        raise ValueError("Pembaca Excel (openpyxl) belum tersedia di komputer ini.")
+    try:
+        wb = openpyxl.load_workbook(
+            io.BytesIO(mentah), read_only=True, data_only=True, keep_links=False
+        )
+    except Exception as e:  # noqa: BLE001
+        raise ValueError(f"Berkas Excel tidak dapat dibaca: {e}")
+    try:
+        ws = wb.active or (wb.worksheets[0] if wb.worksheets else None)
+        if ws is None:
+            raise ValueError("Berkas Excel tidak memiliki lembar data.")
+        lembar = ws.title or "Sheet1"
+        tabel = []
+        for i, row in enumerate(ws.iter_rows(values_only=True)):
+            if i >= MAKS_BARIS_REKONSILIASI + 400:
+                raise ValueError(
+                    f"Berkas mutasi terlalu banyak baris (maks. {MAKS_BARIS_REKONSILIASI} baris data)."
+                )
+            vals = [_sel_teks(v) for v in (row or [])[:200]]
+            while vals and not str(vals[-1]).strip():
+                vals.pop()
+            tabel.append([str(c).strip() for c in vals])
+    finally:
+        try:
+            wb.close()
+        except Exception:  # noqa: BLE001
+            pass
+    while tabel and not any(c for c in tabel[-1]):
+        tabel.pop()
+    return lembar, tabel
+
+
+def _label_cocok(label: str, daftar) -> bool:
+    teks = str(label or "").lower()
+    for kata in daftar:
+        if len(kata) <= 3:
+            if re.search(rf"(?<![a-z]){re.escape(kata)}(?![a-z])", teks):
+                return True
+        elif kata in teks:
+            return True
+    return False
+
+
+def _pemetaan_saran(kolom: list) -> dict:
+    saran = {"tanggal": None, "deskripsi": None, "debit": None, "kredit": None}
+    kelompok = (
+        ("tanggal", _KATA_TANGGAL),
+        ("deskripsi", _KATA_DESKRIPSI),
+        ("debit", _KATA_DEBIT),
+        ("kredit", _KATA_KREDIT),
+    )
+    terpakai = set()
+    for nama, kata in kelompok:
+        for idx, label in enumerate(kolom):
+            if idx in terpakai:
+                continue
+            if _label_cocok(label, kata):
+                saran[nama] = idx
+                terpakai.add(idx)
+                break
+    return saran
+
+
+def _deteksi_baris_header(tabel: list) -> int:
+    terbaik, skor_terbaik = 0, 0
+    for i, baris in enumerate(tabel[:25]):
+        kolom = [str(c) for c in baris]
+        saran = _pemetaan_saran(kolom)
+        skor = sum(1 for v in saran.values() if v is not None)
+        if skor >= 2 and skor > skor_terbaik:
+            terbaik, skor_terbaik = i, skor
+    return terbaik
+
+
+def _parse_tanggal(nilai) -> str:
+    if isinstance(nilai, datetime):
+        return nilai.date().isoformat()
+    if isinstance(nilai, date):
+        return nilai.isoformat()
+    asli = nilai
+    s = str(nilai or "").strip().strip("'\"").strip()
+    if not s:
+        raise ValueError("tanggal kosong")
+    s = re.sub(
+        r"\s+\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:\s*(?:AM|PM))?$",
+        "", s, flags=re.I,
+    ).strip()
+    if re.match(r"^\d{4}-\d{2}-\d{2}T", s):
+        s = s.split("T", 1)[0]
+    th = bl = hr = 0
+    m = re.match(r"^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$", s)
+    if m:
+        th, bl, hr = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    if not m:
+        m = re.match(r"^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2}|\d{4})$", s)
+        if m:
+            hr, bl, th = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    if not m:
+        m = re.match(r"^(\d{4})(\d{2})(\d{2})$", s)
+        if m:
+            th, bl, hr = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    if not m:
+        m = re.match(r"^(\d{1,2})[-/\s]+([A-Za-z]{3,9})[-/\s]+(\d{2}|\d{4})$", s)
+        if m:
+            hr, nama_bl, th = int(m.group(1)), m.group(2).lower(), int(m.group(3))
+            bl = _NAMA_BULAN.get(nama_bl) or _NAMA_BULAN.get(nama_bl[:3], 0)
+            if not bl:
+                m = None
+    if not m:
+        m = re.match(r"^([A-Za-z]{3,9})[-/\s]+(\d{1,2})[-/\s]+(\d{2}|\d{4})$", s)
+        if m:
+            nama_bl, hr, th = m.group(1).lower(), int(m.group(2)), int(m.group(3))
+            bl = _NAMA_BULAN.get(nama_bl) or _NAMA_BULAN.get(nama_bl[:3], 0)
+            if not bl:
+                m = None
+    if not m:
+        if re.fullmatch(r"\d{5}(?:\.0+)?", s):
+            serial = int(float(s))
+            if 20000 <= serial <= 80000:
+                d = date(1899, 12, 30) + timedelta(days=serial)
+                return d.isoformat()
+        raise ValueError(f"tanggal tidak dikenali: {asli!r}")
+    if th < 100:
+        th = 2000 + th if th < 70 else 1900 + th
+    try:
+        return date(th, bl, hr).isoformat()
+    except ValueError:
+        raise ValueError(f"tanggal tidak sah: {asli!r}")
+
+
+def _parse_nominal(nilai) -> int:
+    if isinstance(nilai, bool):
+        return int(nilai)
+    if isinstance(nilai, (int, float)):
+        return rupiah(nilai)
+    asli = nilai
+    s = str(nilai if nilai is not None else "").strip()
+    if not s or s in ("-", "–", "—"):
+        return 0
+    s = s.replace("\xa0", " ").replace(" ", "")
+    neg = False
+    if s.startswith("(") and s.endswith(")"):
+        neg, s = True, s[1:-1]
+    s = re.sub(r"^(?:rp\.?|idr\.?)", "", s, flags=re.I)
+    if s.startswith("-") or s.endswith("-"):
+        neg, s = True, s.strip("-")
+    if s.startswith("+"):
+        s = s[1:]
+    s = re.sub(r"(?:cr|dr)$", "", s, flags=re.I)
+    if not s or re.fullmatch(r"0+(?:[.,]0+)?", s):
+        return 0
+    if neg:
+        raise ValueError(f"nominal negatif tidak didukung: {asli!r}")
+    if not re.fullmatch(r"\d[\d.,]*", s):
+        raise ValueError(f"nominal tidak sah: {asli!r}")
+    if "." in s and "," in s:
+        if s.rfind(",") > s.rfind("."):
+            s = s.replace(".", "").replace(",", ".")
+        else:
+            s = s.replace(",", "")
+    elif "," in s:
+        bagian = s.split(",")
+        if len(bagian) == 2 and len(bagian[1]) <= 2:
+            s = s.replace(",", ".")
+        else:
+            s = s.replace(",", "")
+    elif "." in s:
+        bagian = s.split(".")
+        if len(bagian) > 2:
+            s = s.replace(".", "")
+        elif len(bagian) == 2 and len(bagian[1]) == 3 and 1 <= len(bagian[0]) <= 3:
+            s = s.replace(".", "")
+    try:
+        return rupiah(s)
+    except ValueError:
+        raise ValueError(f"nominal tidak sah: {asli!r}")
+
+
+def _normal_pemetaan(pemetaan, jumlah_kolom: int) -> dict:
+    if not isinstance(pemetaan, dict):
+        raise ValueError("Pemetaan kolom wajib berupa objek.")
+    hasil = {}
+    for k in ("tanggal", "deskripsi", "debit", "kredit"):
+        v = pemetaan.get(k)
+        if v in (None, ""):
+            hasil[k] = None
+            continue
+        try:
+            idx = int(v)
+        except (TypeError, ValueError):
+            raise ValueError(f"Indeks kolom {k} tidak sah.")
+        if idx < 0 or idx >= jumlah_kolom:
+            raise ValueError(f"Kolom {k} berada di luar jumlah kolom berkas.")
+        hasil[k] = idx
+    if hasil["tanggal"] is None:
+        raise ValueError("Kolom tanggal wajib dipetakan.")
+    if hasil["debit"] is None and hasil["kredit"] is None:
+        raise ValueError("Minimal kolom debit atau kredit wajib dipetakan.")
+    if (hasil["debit"] is not None and hasil["kredit"] is not None
+            and hasil["debit"] == hasil["kredit"]):
+        raise ValueError("Kolom debit dan kredit tidak boleh sama.")
+    return hasil
+
+
+def _parse_mutasi_rekonsiliasi(tabel: list, baris_header: int, pemetaan: dict,
+                               tahun) -> tuple[list, list]:
+    def sel(row, idx):
+        if idx is None or idx >= len(row):
+            return ""
+        v = row[idx]
+        return str(v if v is not None else "").strip()
+
+    baris_hasil, errors = [], []
+    for i in range(baris_header + 1, len(tabel)):
+        row = tabel[i] or []
+        if not any(str(c).strip() for c in row):
+            continue
+        tgl_teks = sel(row, pemetaan["tanggal"])
+        debit_teks = sel(row, pemetaan.get("debit"))
+        kredit_teks = sel(row, pemetaan.get("kredit"))
+        uraian = sel(row, pemetaan.get("deskripsi"))
+        if not tgl_teks and not debit_teks and not kredit_teks:
+            continue
+        no = i + 1
+        if len(baris_hasil) >= MAKS_BARIS_REKONSILIASI:
+            errors.append(
+                f"Baris {no}: jumlah baris melebihi batas {MAKS_BARIS_REKONSILIASI}."
+            )
+            break
+        try:
+            tgl = _parse_tanggal(tgl_teks)
+        except ValueError as e:
+            errors.append(f"Baris {no}: {e}")
+            continue
+        if tahun:
+            try:
+                th = int(tahun)
+            except (TypeError, ValueError):
+                th = 0
+            if th and int(tgl[:4]) != th:
+                errors.append(f"Baris {no}: tanggal {tgl} di luar tahun {th}.")
+                continue
+        try:
+            debit = _parse_nominal(debit_teks) if pemetaan.get("debit") is not None else 0
+            kredit = _parse_nominal(kredit_teks) if pemetaan.get("kredit") is not None else 0
+        except ValueError as e:
+            errors.append(f"Baris {no}: {e}")
+            continue
+        if debit > 0 and kredit > 0:
+            errors.append(f"Baris {no}: kolom debit dan kredit sama-sama berisi nilai.")
+            continue
+        if debit == 0 and kredit == 0:
+            errors.append(f"Baris {no}: nominal debit/kredit kosong atau nol.")
+            continue
+        baris_hasil.append({
+            "urut": i - baris_header,
+            "tanggal": tgl,
+            "uraian": uraian[:1000],
+            "debit": int(debit),
+            "kredit": int(kredit),
+        })
+    return baris_hasil, errors
+
+
+def _siapkan_rekonsiliasi(nama_berkas, data_b64, pemetaan=None,
+                          baris_header=None, tahun=None) -> dict:
+    nama = _nama_berkas_aman(nama_berkas)
+    fmt = _format_berkas_rekonsiliasi(nama)
+    mentah = _dekode_base64(data_b64)
+    if fmt == "csv":
+        lembar, tabel = _baca_tabel_csv(mentah)
+    else:
+        lembar, tabel = _baca_tabel_xlsx(mentah)
+    if not tabel or not any(any(str(c).strip() for c in r) for r in tabel):
+        raise ValueError("Berkas tidak berisi data tabel.")
+    if baris_header is None or baris_header == "":
+        bh = _deteksi_baris_header(tabel)
+    else:
+        try:
+            bh = int(baris_header)
+        except (TypeError, ValueError):
+            raise ValueError("Baris header tidak sah.")
+        if bh < 0 or bh >= len(tabel):
+            raise ValueError("Baris header berada di luar jangkauan berkas.")
+    kolom_mentah = list(tabel[bh]) if bh < len(tabel) else []
+    while kolom_mentah and not str(kolom_mentah[-1]).strip():
+        kolom_mentah.pop()
+    if not kolom_mentah:
+        raise ValueError("Baris header kolom kosong; tentukan baris header yang benar.")
+    kolom = [
+        (str(c).strip() or f"Kolom {i + 1}") for i, c in enumerate(kolom_mentah)
+    ]
+    jumlah_kolom = len(kolom)
+    saran = _pemetaan_saran(kolom)
+    contoh = []
+    for r in tabel[bh + 1:]:
+        if not any(str(c).strip() for c in (r or [])):
+            continue
+        baris = [str(c) for c in (r or [])[:jumlah_kolom]]
+        if len(baris) < jumlah_kolom:
+            baris += [""] * (jumlah_kolom - len(baris))
+        contoh.append(baris)
+        if len(contoh) >= 8:
+            break
+    jumlah_baris_raw = sum(
+        1 for r in tabel[bh + 1:] if any(str(c).strip() for c in (r or []))
+    )
+    hasil = {
+        "nama_berkas": nama,
+        "format_berkas": fmt,
+        "lembar": lembar,
+        "baris_header": bh,
+        "kolom": kolom,
+        "pemetaan_saran": saran,
+        "contoh": contoh,
+        "jumlah_baris_raw": jumlah_baris_raw,
+        "errors": [],
+        "jumlah_mutasi": 0,
+        "contoh_mutasi": [],
+    }
+    if pemetaan is not None:
+        norm = _normal_pemetaan(pemetaan, jumlah_kolom)
+        mutasi, errors = _parse_mutasi_rekonsiliasi(tabel, bh, norm, tahun)
+        hasil.update({
+            "pemetaan": norm,
+            "errors": errors,
+            "mutasi": mutasi,
+            "contoh_mutasi": mutasi[:8],
+            "jumlah_mutasi": len(mutasi),
+        })
+    return hasil
+
+
+def pratinjau_rekonsiliasi(nama_berkas, data_b64, pemetaan=None,
+                           baris_header=None, tahun=None) -> dict:
+    """Baca berkas mutasi dan kembalikan pratinjau tanpa menulis database."""
+    hasil = _siapkan_rekonsiliasi(
+        nama_berkas, data_b64, pemetaan=pemetaan,
+        baris_header=baris_header, tahun=tahun,
+    )
+    hasil.pop("mutasi", None)
+    return hasil
+
+
+# ------------------------------------- rekonsiliasi mutasi bank (database) ---
+def _json_obj(teks) -> dict:
+    try:
+        v = json.loads(teks or "{}")
+        return v if isinstance(v, dict) else {}
+    except (TypeError, ValueError):
+        return {}
+
+
+def _bank_trx_tahun(con, tahun: int) -> list[dict]:
+    """Transaksi buku yang mengubah saldo bank: arah & nilai bersih bank."""
+    hasil = []
+    for t in daftar_transaksi(con, tahun):
+        net = int(t.get("masuk_bank") or 0) - int(t.get("keluar_bank") or 0)
+        if net == 0:
+            continue
+        hasil.append({
+            "id": int(t["id"]),
+            "tanggal": t["tanggal"],
+            "no_bukti": t.get("no_bukti") or "",
+            "uraian": t.get("uraian") or "",
+            "arah": "masuk" if net > 0 else "keluar",
+            "nilai": abs(net),
+        })
+    return hasil
+
+
+def _baris_rekonsiliasi(con, sesi_id: int) -> list[dict]:
+    rows = con.execute(
+        "SELECT * FROM rekonsiliasi_baris WHERE sesi_id=? ORDER BY urut, id",
+        (sesi_id,),
+    ).fetchall()
+    hasil = []
+    for r in rows:
+        d = dict(r)
+        debit = int(rupiah(d.get("debit") or 0))
+        kredit = int(rupiah(d.get("kredit") or 0))
+        if debit > 0 and kredit == 0:
+            arah, nilai = "keluar", debit
+        elif kredit > 0 and debit == 0:
+            arah, nilai = "masuk", kredit
+        else:
+            arah, nilai = "", 0
+        d.update({"debit": debit, "kredit": kredit, "arah": arah, "nilai": nilai})
+        hasil.append(d)
+    return hasil
+
+
+def _cocokkan_otomatis(baris: list[dict], trx: list[dict]) -> list[dict]:
+    """Pasangkan otomatis satu-ke-satu pada kunci tanggal, arah, nominal.
+
+    Hanya kunci yang tepat satu baris mutasi dan tepat satu transaksi yang
+    dipasangkan. Bila kandidat lebih dari satu, kunci dibiarkan ambigu untuk
+    dipasangkan manual; satu mutasi tidak pernah dipasangkan ke beberapa
+    transaksi.
+    """
+    peta_b: dict[tuple, list] = {}
+    peta_t: dict[tuple, list] = {}
+    for b in baris:
+        if b["nilai"] > 0:
+            peta_b.setdefault((b["tanggal"], b["arah"], b["nilai"]), []).append(b)
+    for t in trx:
+        peta_t.setdefault((t["tanggal"], t["arah"], t["nilai"]), []).append(t)
+    pasangan = []
+    for kunci in sorted(set(peta_b) | set(peta_t)):
+        bs = peta_b.get(kunci, [])
+        ts = peta_t.get(kunci, [])
+        if len(bs) == 1 and len(ts) == 1:
+            b, t = bs[0], ts[0]
+            pasangan.append({
+                "baris_id": b["id"], "transaksi_id": t["id"],
+                "trx_tanggal": t["tanggal"], "trx_no_bukti": t["no_bukti"],
+                "trx_uraian": t["uraian"], "trx_nilai": t["nilai"],
+                "arah": t["arah"],
+            })
+    return pasangan
+
+
+def _pasangan_sesi(con, sesi_id: int) -> list[dict]:
+    return [dict(r) for r in con.execute(
+        "SELECT * FROM rekonsiliasi_pasangan WHERE sesi_id=? ORDER BY id",
+        (sesi_id,),
+    )]
+
+
+def _selisih_sesi(con, sesi_id: int) -> list[dict]:
+    return [dict(r) for r in con.execute(
+        "SELECT * FROM rekonsiliasi_selisih WHERE sesi_id=? ORDER BY id",
+        (sesi_id,),
+    )]
+
+
+def simpan_rekonsiliasi(con, d: dict) -> int:
+    """Validasi berkas mutasi lalu simpan sesi, baris, dan pasangan otomatis.
+
+    Tidak ada data transaksi atau saldo yang diubah. Berkas mentah tidak
+    disimpan; hanya hasil pembacaan (baris mutasi) dan pemetaan kolom.
+    """
+    if not isinstance(d, dict):
+        raise ValueError("Data rekonsiliasi tidak sah.")
+    tahun_diminta = d.get("tahun")
+    if tahun_diminta not in (None, ""):
+        try:
+            tahun_diminta = int(tahun_diminta)
+        except (TypeError, ValueError):
+            raise ValueError("Tahun rekonsiliasi tidak sah.")
+    else:
+        tahun_diminta = None
+    siap = _siapkan_rekonsiliasi(
+        d.get("nama_berkas"), d.get("data"), d.get("pemetaan"),
+        d.get("baris_header"), tahun_diminta,
+    )
+    errors = siap.get("errors") or []
+    if errors:
+        sisa = f" (+{len(errors) - 5} kesalahan lain)" if len(errors) > 5 else ""
+        raise ValueError(
+            "Berkas mutasi belum dapat disimpan: " + "; ".join(errors[:5]) + sisa
+        )
+    mutasi = siap.get("mutasi") or []
+    if not mutasi:
+        raise ValueError("Tidak ada baris mutasi yang valid untuk disimpan.")
+    tahun_set = {_tahun_dari(m["tanggal"]) for m in mutasi}
+    if len(tahun_set) != 1 or None in tahun_set:
+        raise ValueError("Semua baris mutasi harus berada dalam satu tahun.")
+    tahun = int(tahun_set.pop())
+    if tahun_diminta and tahun != tahun_diminta:
+        raise ValueError(f"Tahun mutasi {tahun} tidak sesuai tahun {tahun_diminta}.")
+    pastikan_tahun_terbuka(con, tahun)
+    try:
+        saldo_awal = rupiah(d.get("saldo_awal_mutasi") or 0)
+    except ValueError as e:
+        raise ValueError(f"Saldo awal mutasi tidak sah: {e}")
+    nama_bank = str(d.get("nama_bank") or "").strip()[:120]
+    catatan = str(d.get("catatan") or "").strip()[:1000]
+    dari_tgl = min(m["tanggal"] for m in mutasi)
+    sampai_tgl = max(m["tanggal"] for m in mutasi)
+    kredit = sum(m["kredit"] for m in mutasi)
+    debit = sum(m["debit"] for m in mutasi)
+    saldo_akhir = int(saldo_awal) + kredit - debit
+    now = sekarang()
+    cur = con.execute(
+        """INSERT INTO rekonsiliasi
+           (tahun, nama_berkas, format_berkas, nama_bank, periode_dari,
+            periode_sampai, saldo_awal_mutasi, saldo_akhir_mutasi, pemetaan,
+            jumlah_baris, catatan, dibuat, diubah)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (tahun, siap["nama_berkas"], siap["format_berkas"], nama_bank,
+         dari_tgl, sampai_tgl, saldo_awal, saldo_akhir,
+         json.dumps(siap.get("pemetaan") or {}, ensure_ascii=False),
+         len(mutasi), catatan, now, now),
+    )
+    sesi_id = int(cur.lastrowid)
+    for m in mutasi:
+        con.execute(
+            """INSERT INTO rekonsiliasi_baris
+               (sesi_id, urut, tanggal, uraian, debit, kredit, dibuat)
+               VALUES (?,?,?,?,?,?,?)""",
+            (sesi_id, m["urut"], m["tanggal"], m["uraian"],
+             m["debit"], m["kredit"], now),
+        )
+    baris = _baris_rekonsiliasi(con, sesi_id)
+    trx = _bank_trx_tahun(con, tahun)
+    otomatis = _cocokkan_otomatis(baris, trx)
+    for p in otomatis:
+        con.execute(
+            """INSERT INTO rekonsiliasi_pasangan
+               (sesi_id, baris_id, transaksi_id, trx_tanggal, trx_no_bukti,
+                trx_uraian, trx_nilai, arah, jenis, catatan, dibuat)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+            (sesi_id, p["baris_id"], p["transaksi_id"], p["trx_tanggal"],
+             p["trx_no_bukti"], p["trx_uraian"], p["trx_nilai"], p["arah"],
+             "otomatis", "", now),
+        )
+    catat_detail(
+        con, "rekonsiliasi",
+        f"Impor mutasi bank {siap['nama_berkas']} ({len(mutasi)} baris, "
+        f"tahun {tahun}, cocok otomatis {len(otomatis)})",
+        objek=f"rekonsiliasi:{sesi_id}",
+        sesudah={
+            "tahun": tahun, "nama_berkas": siap["nama_berkas"],
+            "format": siap["format_berkas"], "jumlah_baris": len(mutasi),
+            "saldo_awal": saldo_awal, "saldo_akhir": saldo_akhir,
+            "cocok_otomatis": len(otomatis),
+        },
+    )
+    con.commit()
+    return sesi_id
+
+
+def tambah_pasangan_manual(con, sesi_id, baris_id, transaksi_id,
+                           catatan: str = "") -> dict:
+    """Pasangkan satu baris mutasi dengan satu transaksi yang belum terpasang."""
+    try:
+        sesi_id, baris_id, transaksi_id = int(sesi_id), int(baris_id), int(transaksi_id)
+    except (TypeError, ValueError):
+        raise ValueError("ID sesi, baris mutasi, dan transaksi wajib berupa angka.")
+    if sesi_id <= 0 or baris_id <= 0 or transaksi_id <= 0:
+        raise ValueError("ID sesi, baris mutasi, dan transaksi wajib diisi.")
+    sesi = con.execute("SELECT * FROM rekonsiliasi WHERE id=?", (sesi_id,)).fetchone()
+    if not sesi:
+        raise ValueError(f"Sesi rekonsiliasi #{sesi_id} tidak ditemukan.")
+    tahun = int(sesi["tahun"] or 0)
+    pastikan_tahun_terbuka(con, tahun)
+    baris = next(
+        (x for x in _baris_rekonsiliasi(con, sesi_id) if x["id"] == baris_id),
+        None,
+    )
+    if not baris or baris["nilai"] <= 0:
+        raise ValueError("Baris mutasi tidak ditemukan atau nominalnya tidak sah.")
+    trx = ambil_transaksi(con, transaksi_id)
+    if not trx:
+        raise ValueError("Transaksi buku tidak ditemukan.")
+    if _tahun_dari(trx.get("tanggal")) != tahun:
+        raise ValueError("Transaksi buku berada di luar tahun sesi rekonsiliasi.")
+    net = int(trx.get("masuk_bank") or 0) - int(trx.get("keluar_bank") or 0)
+    if net == 0:
+        raise ValueError("Transaksi buku tidak memengaruhi saldo bank.")
+    arah = "masuk" if net > 0 else "keluar"
+    nilai = abs(net)
+    if arah != baris["arah"] or nilai != baris["nilai"]:
+        raise ValueError(
+            "Pasangan manual harus searah dan senilai dengan dampak bank "
+            "transaksi. Bila memang berbeda, gunakan Setuju selisih."
+        )
+    if con.execute(
+        "SELECT 1 FROM rekonsiliasi_pasangan WHERE sesi_id=? AND baris_id=?",
+        (sesi_id, baris_id),
+    ).fetchone():
+        raise ValueError("Baris mutasi ini sudah dipasangkan.")
+    if con.execute(
+        "SELECT 1 FROM rekonsiliasi_pasangan WHERE sesi_id=? AND transaksi_id=?",
+        (sesi_id, transaksi_id),
+    ).fetchone():
+        raise ValueError("Transaksi buku ini sudah dipasangkan dengan mutasi lain.")
+    cat = str(catatan or "").strip()[:500]
+    now = sekarang()
+    cur = con.execute(
+        """INSERT INTO rekonsiliasi_pasangan
+           (sesi_id, baris_id, transaksi_id, trx_tanggal, trx_no_bukti,
+            trx_uraian, trx_nilai, arah, jenis, catatan, dibuat)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+        (sesi_id, baris_id, transaksi_id, trx.get("tanggal") or "",
+         trx.get("no_bukti") or "", trx.get("uraian") or "", nilai, arah,
+         "manual", cat, now),
+    )
+    pid = int(cur.lastrowid)
+    catat_detail(
+        con, "rekonsiliasi",
+        f"Pasangkan manual mutasi #{baris_id} dengan transaksi #{transaksi_id}",
+        objek=f"rekonsiliasi:{sesi_id}",
+        sesudah={
+            "pasangan": pid, "baris_id": baris_id,
+            "transaksi_id": transaksi_id, "arah": arah, "nilai": nilai,
+        },
+    )
+    con.commit()
+    return {
+        "id": pid, "sesi_id": sesi_id, "baris_id": baris_id,
+        "transaksi_id": transaksi_id, "arah": arah, "nilai": nilai,
+        "jenis": "manual", "catatan": cat,
+    }
+
+
+def setuju_selisih(con, d: dict) -> dict:
+    """Catat persetujuan selisih dengan alasan wajib.
+
+    Hanya mencatat keputusan pada sesi rekonsiliasi; transaksi dan saldo
+    buku tidak diubah sama sekali. Koreksi data harus lewat jalur biasa.
+    """
+    if not isinstance(d, dict):
+        raise ValueError("Data selisih tidak sah.")
+    try:
+        sesi_id = int(d.get("sesi_id") or 0)
+        referensi_id = int(d.get("referensi_id") or 0)
+    except (TypeError, ValueError):
+        raise ValueError("ID sesi dan referensi selisih wajib berupa angka.")
+    jenis = str(d.get("jenis") or "").strip()
+    if jenis not in ("hanya_buku", "hanya_mutasi"):
+        raise ValueError("Jenis selisih harus hanya_buku atau hanya_mutasi.")
+    alasan = str(d.get("alasan") or "").strip()
+    if not alasan:
+        raise ValueError("Alasan persetujuan selisih wajib diisi.")
+    alasan = alasan[:1000]
+    if sesi_id <= 0:
+        raise ValueError("ID sesi rekonsiliasi wajib diisi.")
+    sesi = con.execute("SELECT * FROM rekonsiliasi WHERE id=?", (sesi_id,)).fetchone()
+    if not sesi:
+        raise ValueError(f"Sesi rekonsiliasi #{sesi_id} tidak ditemukan.")
+    tahun = int(sesi["tahun"] or 0)
+    pastikan_tahun_terbuka(con, tahun)
+    if referensi_id <= 0:
+        raise ValueError("Referensi selisih wajib diisi.")
+    if jenis == "hanya_buku":
+        trx = ambil_transaksi(con, referensi_id)
+        if not trx:
+            raise ValueError("Transaksi buku untuk selisih tidak ditemukan.")
+        if _tahun_dari(trx.get("tanggal")) != tahun:
+            raise ValueError("Transaksi buku berada di luar tahun sesi rekonsiliasi.")
+        net = int(trx.get("masuk_bank") or 0) - int(trx.get("keluar_bank") or 0)
+        if net == 0:
+            raise ValueError("Transaksi tidak memengaruhi saldo bank.")
+        tanggal = trx.get("tanggal") or ""
+        uraian = trx.get("uraian") or ""
+        arah = "masuk" if net > 0 else "keluar"
+        nilai = abs(net)
+    else:
+        baris = next(
+            (x for x in _baris_rekonsiliasi(con, sesi_id) if x["id"] == referensi_id),
+            None,
+        )
+        if not baris or baris["nilai"] <= 0:
+            raise ValueError("Baris mutasi untuk selisih tidak ditemukan pada sesi ini.")
+        tanggal, uraian = baris["tanggal"], baris["uraian"]
+        arah, nilai = baris["arah"], baris["nilai"]
+    hasil = hitung_rekonsiliasi(con, sesi_id)
+    if jenis == "hanya_buku":
+        cocok = any(x["id"] == referensi_id for x in hasil["kelompok"]["hanya_buku"])
+    else:
+        cocok = any(x["id"] == referensi_id for x in hasil["kelompok"]["hanya_mutasi"])
+    if not cocok:
+        if any(
+            (p.get("transaksi_id") if jenis == "hanya_buku" else p.get("baris_id")) == referensi_id
+            for p in _pasangan_sesi(con, sesi_id)
+        ):
+            raise ValueError("Item sudah dipasangkan; selisih tidak diperlukan.")
+        raise ValueError(
+            "Item masih berpasangan ambigu dengan kandidat di sisi lain. "
+            "Pasangkan manual atau selesaikan kandidatnya lebih dulu."
+        )
+    now = sekarang()
+    lama = con.execute(
+        "SELECT * FROM rekonsiliasi_selisih WHERE sesi_id=? AND jenis=? AND referensi_id=?",
+        (sesi_id, jenis, referensi_id),
+    ).fetchone()
+    if lama:
+        con.execute(
+            """UPDATE rekonsiliasi_selisih
+               SET tanggal=?, uraian=?, arah=?, nilai=?, alasan=?, diubah=?
+               WHERE id=?""",
+            (tanggal, uraian, arah, nilai, alasan, now, lama["id"]),
+        )
+        sid = int(lama["id"])
+        aksi = "Ubah persetujuan selisih"
+    else:
+        cur = con.execute(
+            """INSERT INTO rekonsiliasi_selisih
+               (sesi_id, jenis, referensi_id, tanggal, uraian, arah, nilai,
+                alasan, dibuat, diubah)
+               VALUES (?,?,?,?,?,?,?,?,?,?)""",
+            (sesi_id, jenis, referensi_id, tanggal, uraian, arah, nilai,
+             alasan, now, now),
+        )
+        sid = int(cur.lastrowid)
+        aksi = "Setujui selisih"
+    catat_detail(
+        con, "rekonsiliasi",
+        f"{aksi} ({jenis} #{referensi_id}): {alasan[:200]}",
+        objek=f"rekonsiliasi:{sesi_id}",
+        sebelum=dict(lama) if lama else None,
+        sesudah={
+            "id": sid, "jenis": jenis, "referensi_id": referensi_id,
+            "arah": arah, "nilai": nilai, "alasan": alasan,
+        },
+    )
+    con.commit()
+    return {
+        "id": sid, "sesi_id": sesi_id, "jenis": jenis,
+        "referensi_id": referensi_id, "tanggal": tanggal, "uraian": uraian,
+        "arah": arah, "nilai": nilai, "alasan": alasan, "diubah": now,
+    }
+
+
+def hitung_rekonsiliasi(con, sesi_id: int) -> dict:
+    """Susun hasil rekonsiliasi sebuah sesi dari data tersimpan.
+
+    Kelompok: cocok, ambigu, hanya_buku (hanya di buku), hanya_mutasi
+    (hanya di mutasi bank). Ringkasan membandingkan saldo bank buku dengan
+    saldo akhir mutasi.
+    """
+    sesi_row = con.execute(
+        "SELECT * FROM rekonsiliasi WHERE id=?", (sesi_id,)
+    ).fetchone()
+    if not sesi_row:
+        raise ValueError(f"Sesi rekonsiliasi #{sesi_id} tidak ditemukan.")
+    sesi = dict(sesi_row)
+    sesi["pemetaan"] = _json_obj(sesi.get("pemetaan"))
+    sesi["saldo_awal_mutasi"] = int(rupiah(sesi.get("saldo_awal_mutasi") or 0))
+    tahun = int(sesi.get("tahun") or 0)
+    baris = _baris_rekonsiliasi(con, sesi_id)
+    trx = _bank_trx_tahun(con, tahun)
+    baris_by_id = {b["id"]: b for b in baris}
+    pasangan = _pasangan_sesi(con, sesi_id)
+    selisih = _selisih_sesi(con, sesi_id)
+    peta_selisih = {(s["jenis"], int(s["referensi_id"])): s for s in selisih}
+    terpakai_baris = {int(p["baris_id"]) for p in pasangan}
+    terpakai_trx = {int(p["transaksi_id"]) for p in pasangan}
+
+    cocok = []
+    for p in pasangan:
+        b = baris_by_id.get(int(p["baris_id"]), {})
+        cocok.append({
+            "pasangan_id": p["id"],
+            "baris_id": p["baris_id"],
+            "transaksi_id": p["transaksi_id"],
+            "tanggal_mutasi": b.get("tanggal") or "",
+            "uraian_mutasi": b.get("uraian") or "",
+            "debit": b.get("debit") or 0,
+            "kredit": b.get("kredit") or 0,
+            "tanggal_buku": p.get("trx_tanggal") or "",
+            "no_bukti": p.get("trx_no_bukti") or "",
+            "uraian_buku": p.get("trx_uraian") or "",
+            "arah": p.get("arah") or "",
+            "nilai": int(rupiah(p.get("trx_nilai") or 0)),
+            "jenis": p.get("jenis") or "otomatis",
+            "catatan": p.get("catatan") or "",
+        })
+
+    sisa_b = [
+        b for b in baris
+        if b["id"] not in terpakai_baris and b["nilai"] > 0
+    ]
+    sisa_t = [t for t in trx if t["id"] not in terpakai_trx]
+    peta_b: dict[tuple, list] = {}
+    for b in sisa_b:
+        peta_b.setdefault((b["tanggal"], b["arah"], b["nilai"]), []).append(b)
+    peta_t: dict[tuple, list] = {}
+    for t in sisa_t:
+        peta_t.setdefault((t["tanggal"], t["arah"], t["nilai"]), []).append(t)
+
+    ambigu, hanya_buku, hanya_mutasi = [], [], []
+    for kunci in sorted(set(peta_b) | set(peta_t)):
+        bs = peta_b.get(kunci, [])
+        ts = peta_t.get(kunci, [])
+        if bs and ts:
+            kandidat = [dict(t) for t in ts]
+            for b in bs:
+                ambigu.append({
+                    "baris_id": b["id"],
+                    "tanggal": b["tanggal"],
+                    "uraian": b["uraian"],
+                    "arah": b["arah"],
+                    "nilai": b["nilai"],
+                    "kredit": b["kredit"],
+                    "debit": b["debit"],
+                    "kandidat": kandidat,
+                })
+            continue
+        for b in bs:
+            d = dict(b)
+            s = peta_selisih.get(("hanya_mutasi", b["id"]))
+            d["disetujui"] = bool(s)
+            d["alasan"] = (s or {}).get("alasan") or ""
+            d["selisih_id"] = (s or {}).get("id")
+            hanya_mutasi.append(d)
+        for t in ts:
+            d = dict(t)
+            s = peta_selisih.get(("hanya_buku", t["id"]))
+            d["disetujui"] = bool(s)
+            d["alasan"] = (s or {}).get("alasan") or ""
+            d["selisih_id"] = (s or {}).get("id")
+            hanya_buku.append(d)
+
+    total_mutasi_masuk = sum(b["kredit"] for b in baris)
+    total_mutasi_keluar = sum(b["debit"] for b in baris)
+    total_buku_masuk = sum(t["nilai"] for t in trx if t["arah"] == "masuk")
+    total_buku_keluar = sum(t["nilai"] for t in trx if t["arah"] == "keluar")
+    saldo_awal = int(sesi.get("saldo_awal_mutasi") or 0)
+    saldo_akhir = saldo_awal + total_mutasi_masuk - total_mutasi_keluar
+    sesi["saldo_akhir_mutasi"] = saldo_akhir
+    sampai = sesi.get("periode_sampai") or ""
+    saldo_buku = int(saldo_posisi(con, sampai).get("bank") or 0) if sampai else None
+    ringkasan = {
+        "tahun": tahun,
+        "jumlah_baris": len(baris),
+        "jumlah_transaksi_bank": len(trx),
+        "total_mutasi_masuk": total_mutasi_masuk,
+        "total_mutasi_keluar": total_mutasi_keluar,
+        "total_buku_masuk": total_buku_masuk,
+        "total_buku_keluar": total_buku_keluar,
+        "jumlah_cocok": len(cocok),
+        "jumlah_ambigu": len(ambigu),
+        "jumlah_hanya_buku": len(hanya_buku),
+        "jumlah_hanya_mutasi": len(hanya_mutasi),
+        "jumlah_disetujui_buku": sum(1 for x in hanya_buku if x["disetujui"]),
+        "jumlah_disetujui_mutasi": sum(1 for x in hanya_mutasi if x["disetujui"]),
+        "jumlah_pasangan_manual": sum(
+            1 for p in pasangan if (p.get("jenis") or "") == "manual"
+        ),
+        "saldo_awal_mutasi": saldo_awal,
+        "saldo_akhir_mutasi": saldo_akhir,
+        "saldo_buku_bank": saldo_buku,
+        "selisih_saldo": (saldo_buku - saldo_akhir) if saldo_buku is not None else None,
+    }
+    return {
+        "sesi": sesi,
+        "kelompok": {
+            "cocok": cocok,
+            "ambigu": ambigu,
+            "hanya_buku": hanya_buku,
+            "hanya_mutasi": hanya_mutasi,
+        },
+        "selisih": selisih,
+        "ringkasan": ringkasan,
+    }
+
+
+def ambil_rekonsiliasi(con, sesi_id: int) -> dict:
+    return hitung_rekonsiliasi(con, int(sesi_id))
+
+
+def daftar_rekonsiliasi(con, tahun: int | None = None) -> list[dict]:
+    sql = """SELECT r.*,
+                    (SELECT COUNT(*) FROM rekonsiliasi_baris b
+                      WHERE b.sesi_id=r.id) AS jumlah_baris_hitung,
+                    (SELECT COUNT(*) FROM rekonsiliasi_pasangan p
+                      WHERE p.sesi_id=r.id) AS jumlah_pasangan,
+                    (SELECT COUNT(*) FROM rekonsiliasi_pasangan p
+                      WHERE p.sesi_id=r.id AND p.jenis='manual') AS jumlah_pasangan_manual,
+                    (SELECT COUNT(*) FROM rekonsiliasi_selisih s
+                      WHERE s.sesi_id=r.id) AS jumlah_selisih
+             FROM rekonsiliasi r"""
+    params: list = []
+    if tahun:
+        sql += " WHERE r.tahun=?"
+        params.append(int(tahun))
+    sql += " ORDER BY r.tahun DESC, r.id DESC"
+    hasil = []
+    for row in con.execute(sql, params):
+        d = dict(row)
+        d["pemetaan"] = _json_obj(d.get("pemetaan"))
+        d["jumlah_baris"] = int(d.get("jumlah_baris_hitung") or d.get("jumlah_baris") or 0)
+        d.pop("jumlah_baris_hitung", None)
+        hasil.append(d)
+    return hasil
 
 
 def terbilang(n: float) -> str:
