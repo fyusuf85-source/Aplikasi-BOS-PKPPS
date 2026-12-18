@@ -1,6 +1,6 @@
 # Pembukuan BOS PKPPS
 
-**Versi 1.5.0** — lihat [CHANGELOG.md](CHANGELOG.md) untuk riwayat perubahan.
+**Versi 1.6.0** — lihat [CHANGELOG.md](CHANGELOG.md) untuk riwayat perubahan.
 
 Aplikasi web **offline** untuk pembukuan dan LPJ dana BOS PKPPS: mencatat penerimaan,
 belanja, potongan/setor pajak, menyusun laporan, mencetak lampiran SPJ, dan mengekspor
@@ -301,6 +301,40 @@ tidak dikunci, status merah berarti perlu ditinjau, dan laporan cetak tidak
 berubah. Penyimpanan tenggat tercatat di audit log dan tetap melalui backup
 otomatis seperti perubahan data lain.
 
+### Rekonsiliasi mutasi bank
+
+Menu **Rekonsiliasi Bank** mencocokkan arus bank buku dengan mutasi bank yang
+diimpor dari berkas **CSV** atau **Excel (.xlsx)** — maksimal 25 MB dan 5.000
+baris mutasi. Berkas `.xls`/`.xlsm` bermakro ditolak; formula tidak dijalankan
+dan berkas mentah tidak disimpan (hanya baris mutasi dan pemetaan kolom).
+
+Alur:
+
+1. Klik **Impor Mutasi Bank**, pilih berkas CSV/XLSX, isi nama bank dan saldo
+   awal mutasi (opsional), lalu klik **Pratinjau**.
+2. Periksa baris header dan petakan kolom **tanggal, deskripsi, debit, kredit**
+   (saran otomatis tersedia; kolom debit/kredit boleh terpisah atau salah satu
+   saja). Kesalahan baca/tanggal/nominal ditampilkan sebelum simpan.
+3. Setelah disimpan, hasil dikelompokkan menjadi **Cocok**, **Ambigu**,
+   **Hanya di Buku**, dan **Hanya di Mutasi**. Nilai yang dibandingkan adalah
+   arus bank bersih menurut `aliran()` (termasuk dampak PPN/PPh/potongan), bukan
+   nilai bruto belanja.
+4. Pencocokan otomatis satu-ke-satu memakai tanggal, arah, dan nominal. Bila
+   kandidat lebih dari satu, item masuk **Ambigu** dan dapat dipasangkan manual
+   (satu baris mutasi hanya untuk satu transaksi; pasangan manual tercatat di
+   audit log).
+5. Item **Hanya di Buku** atau **Hanya di Mutasi** dapat disetujui lewat
+   **Setujui Selisih** dengan alasan wajib. Persetujuan ini **tidak mengubah
+   transaksi maupun saldo**; perbaikan data tetap dilakukan lewat menu Transaksi.
+6. Tombol **Cetak Laporan** membuka laporan `rekonsiliasi` (filter periode
+   tersedia di parameter laporan) berisi ringkasan saldo mutasi — awal, total
+   masuk/keluar, akhir — dibandingkan **Saldo bank menurut buku**, serta rincian
+   kelompok dan persetujuan selisih.
+
+Tahun anggaran yang sudah ditutup tidak dapat diimpor, dipasangkan manual, atau
+disetujui selisihnya; pratinjau tetap dapat dibuka. Setiap penyimpanan memakai
+audit log dan backup otomatis yang sudah ada.
+
 ---
 
 ## 5. Ekspor Excel
@@ -573,6 +607,14 @@ Lokasi Lokal**. Cara aman:
 
 ## 12. Riwayat perubahan (ringkas)
 
+- **2026-12-18** — Versi **1.6.0**: menu **Rekonsiliasi Bank** untuk mengimpor
+  mutasi bank CSV/XLSX dengan pratinjau dan pemetaan kolom, mencocokkannya
+  satu-ke-satu dengan arus bank buku (nilai bersih pajak/potongan), menandai
+  kandidat ambigu untuk dipasangkan manual, menyetujui selisih dengan alasan
+  wajib tanpa mengubah transaksi/saldo (tahun tertutup tetap ditolak), serta
+  laporan cetak `rekonsiliasi` dengan perbandingan saldo. Skema database naik
+  ke **4** (tabel rekonsiliasi) dengan migrasi otomatis + cadangan dan rollback
+  `rollback_skema_4`; berkas mutasi mentah tidak disimpan.
 - **2026-12-18** — Versi **1.5.0**: panel **Kesiapan LPJ** di dasbor menampilkan
   kelengkapan dokumen administratif per semester/tahun menurut jenis transaksi
   (barang, honor, perjalanan, SK/panitia, pajak), daftar transaksi yang perlu
