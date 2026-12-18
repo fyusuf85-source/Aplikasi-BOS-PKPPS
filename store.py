@@ -2290,6 +2290,427 @@ def cari_duplikat(con, d: dict, kecuali_id: int | None = None) -> list[dict]:
 
 
 # ------------------------------------------------------------- perhitungan ---
+def norm_semester(semester=None, wajib: bool = False) -> str:
+    """Normalisasi semester menjadi 'I' atau 'II'."""
+    if semester is None or str(semester).strip() == "":
+        if wajib:
+            raise ValueError("Semester wajib dipilih (I atau II).")
+        return "II" if date.today().month > 6 else "I"
+    teks = str(semester).strip().lower()
+    if teks in ("1", "i", "ganjil"):
+        return "I"
+    if teks in ("2", "ii", "genap"):
+        return "II"
+    raise ValueError("Semester harus I atau II.")
+
+
+def periode_semester(semester=None) -> dict:
+    sem = norm_semester(semester)
+    if sem == "I":
+        return {
+            "semester": sem, "bulan_awal": 1, "bulan_akhir": 6,
+            "label": "Semester I (Januari–Juni)", "pendek": "Jan–Jun",
+        }
+    return {
+        "semester": sem, "bulan_awal": 7, "bulan_akhir": 12,
+        "label": "Semester II (Juli–Desember)", "pendek": "Jul–Des",
+    }
+
+
+def _kunci_tenggat_lpj(tahun: int, semester: str) -> str:
+    return f"tenggat_lpj_{int(tahun)}_{semester}"
+
+
+def ambil_tenggat_lpj(con, tahun, semester=None) -> str | None:
+    """Baca tenggat LPJ (ISO YYYY-MM-DD) dari meta; None bila belum diatur."""
+    try:
+        th = int(tahun)
+    except (TypeError, ValueError):
+        return None
+    sem = norm_semester(semester)
+    try:
+        row = con.execute(
+            "SELECT v FROM meta WHERE k=?", (_kunci_tenggat_lpj(th, sem),)
+        ).fetchone()
+    except sqlite3.Error:
+        return None
+    if not row or not row[0]:
+        return None
+    teks = str(row[0]).strip()
+    try:
+        tgl = datetime.strptime(teks, "%Y-%m-%d").date()
+    except ValueError:
+        return None
+    return tgl.isoformat()
+
+
+def simpan_tenggat_lpj(con, tahun, semester, tanggal) -> str | None:
+    """Simpan/hapus tenggat LPJ per tahun+semester di meta."""
+    try:
+        th = int(tahun)
+    except (TypeError, ValueError):
+        raise ValueError("Tahun tenggat LPJ tidak sah.")
+    if th < 1900 or th > 2200:
+        raise ValueError("Tahun tenggat LPJ tidak sah.")
+    sem = norm_semester(semester, wajib=True)
+    kunci = _kunci_tenggat_lpj(th, sem)
+    teks = "" if tanggal is None else str(tanggal).strip()
+    if not teks:
+        con.execute("DELETE FROM meta WHERE k=?", (kunci,))
+        catat(con, "tenggat-lpj", f"Tenggat LPJ {th} semester {sem} dihapus")
+        con.commit()
+        return None
+    try:
+        tgl = datetime.strptime(teks, "%Y-%m-%d").date()
+    except ValueError:
+        raise ValueError("Tanggal tenggat LPJ harus format YYYY-MM-DD yang valid.")
+    if tgl.isoformat() != teks:
+        raise ValueError("Tanggal tenggat LPJ harus format YYYY-MM-DD yang valid.")
+    con.execute(
+        "INSERT INTO meta (k, v) VALUES (?, ?) "
+        "ON CONFLICT (k) DO UPDATE SET v=excluded.v",
+        (kunci, tgl.isoformat()),
+    )
+    catat(con, "tenggat-lpj", f"Tenggat LPJ {th} semester {sem} diatur: {tgl.isoformat()}")
+    con.commit()
+    return tgl.isoformat()
+
+
+def _flag_benar(t: dict, kunci: str) -> bool:
+    v = t.get(kunci)
+    if isinstance(v, str):
+        return v.strip().lower() in ("1", "true", "on", "ya", "yes")
+    return bool(v)
+
+
+def _ada_anak_transaksi(t: dict, nama: str) -> bool:
+    isi = t.get(nama)
+    if isinstance(isi, (list, tuple, set)):
+        if len(isi) > 0:
+            return True
+    elif isi not in (None, "", 0, False):
+        return True
+    return bool(t.get("_ada_" + nama))
+
+
+def _anak_per_transaksi(con) -> dict[str, set[int]]:
+    hasil: dict[str, set[int]] = {}
+    for tabel in ("faktur_item", "honor_penerima", "surat_tugas_penerima", "sk_panitia"):
+        try:
+            baris = con.execute(
+                f"SELECT DISTINCT transaksi_id FROM {tabel}"
+            ).fetchall()
+        except sqlite3.Error:
+            baris = []
+        hasil[tabel] = {
+            int(r[0]) for r in baris if r and r[0] is not None
+        }
+    return hasil
+
+
+def jenis_dokumen_transaksi(t: dict) -> str:
+    """Klasifikasi jenis dokumen transaksi untuk aturan kelengkapan."""
+    ke = str(t.get("ke") or "").strip()
+    if ke == "Pajak":
+        return "Pajak"
+    if ke != "Belanja":
+        return "Lainnya"
+    honor = _flag_benar(t, "honor") or _ada_anak_transaksi(t, "honor_penerima")
+    perjalanan = (
+        _flag_benar(t, "surat_tugas")
+        or bool(str(t.get("no_surat_tugas") or "").strip())
+        or _ada_anak_transaksi(t, "surat_tugas_penerima")
+    )
+    sk = _flag_benar(t, "sk") or _ada_anak_transaksi(t, "sk_panitia")
+    barang = (
+        not (honor or perjalanan or sk)
+        or _flag_benar(t, "faktur")
+        or _ada_anak_transaksi(t, "faktur_item")
+    )
+    jenis = []
+    if barang:
+        jenis.append("barang")
+    if honor:
+        jenis.append("honor")
+    if perjalanan:
+        jenis.append("perjalanan")
+    if sk:
+        jenis.append("SK")
+    return ", ".join(jenis) if jenis else "barang"
+
+
+def _butir_dokumen(kode: str, label: str, ada: bool, keterangan: str | None = None) -> dict:
+    return {
+        "kode": kode,
+        "label": label,
+        "wajib": True,
+        "ada": bool(ada),
+        "keterangan": keterangan if keterangan is not None else ("Ada" if ada else "Belum ada"),
+    }
+
+
+def dokumen_wajib_transaksi(t: dict) -> list[dict]:
+    """Aturan tunggal dokumen wajib per jenis transaksi (satu sumber kebenaran).
+
+    - Belanja barang: kuitansi, faktur/nota, rincian barang faktur.
+    - Belanja honor: kuitansi, penanda honorarium, daftar penerima honor.
+      Faktur toko tidak diwajibkan.
+    - Perjalanan/surat tugas: kuitansi, surat tugas (penanda + nomor),
+      daftar penerima surat tugas, foto dokumentasi. Faktur tidak diwajibkan.
+    - SK panitia: kuitansi, SK (penanda + susunan panitia), foto dokumentasi.
+      Faktur tidak diwajibkan.
+    - Pajak: jenis pajak + nomor SSPD/NTPN.
+    - Penerimaan/mutasi: tidak ada dokumen LPJ wajib.
+    """
+    ke = str(t.get("ke") or "").strip()
+    if ke == "Pajak":
+        jenis = str(t.get("jenis_pajak") or "").strip()
+        sspd = str(t.get("no_sspd") or "").strip()
+        return [
+            _butir_dokumen("jenis_pajak", "Jenis pajak", bool(jenis),
+                           "Jenis pajak sudah dipilih" if jenis else "Jenis pajak belum dipilih"),
+            _butir_dokumen("no_sspd", "Bukti setor pajak (SSPD/NTPN)", bool(sspd),
+                           "Nomor SSPD/NTPN tersedia" if sspd else "Nomor SSPD/NTPN belum diisi"),
+        ]
+    if ke != "Belanja":
+        return []
+
+    honor = _flag_benar(t, "honor") or _ada_anak_transaksi(t, "honor_penerima")
+    perjalanan = (
+        _flag_benar(t, "surat_tugas")
+        or bool(str(t.get("no_surat_tugas") or "").strip())
+        or _ada_anak_transaksi(t, "surat_tugas_penerima")
+    )
+    sk = _flag_benar(t, "sk") or _ada_anak_transaksi(t, "sk_panitia")
+    barang = (
+        not (honor or perjalanan or sk)
+        or _flag_benar(t, "faktur")
+        or _ada_anak_transaksi(t, "faktur_item")
+    )
+
+    hasil = [
+        _butir_dokumen(
+            "kuitansi", "Bukti pengeluaran / kuitansi",
+            _flag_benar(t, "kuitansi"),
+            "Ditandai ada" if _flag_benar(t, "kuitansi") else "Belum ditandai",
+        )
+    ]
+    if barang:
+        ada_faktur = _flag_benar(t, "faktur") or _ada_anak_transaksi(t, "faktur_item")
+        hasil.append(_butir_dokumen(
+            "faktur", "Faktur / nota toko", ada_faktur,
+            "Ditandai ada" if ada_faktur else "Belum ditandai",
+        ))
+        ada_item = _ada_anak_transaksi(t, "faktur_item")
+        hasil.append(_butir_dokumen(
+            "faktur_item", "Rincian barang pada faktur", ada_item,
+            "Rincian barang sudah diisi" if ada_item else "Rincian barang faktur belum diisi",
+        ))
+    if honor:
+        hasil.append(_butir_dokumen(
+            "honor", "Penanda honorarium", _flag_benar(t, "honor"),
+            "Ditandai honorarium" if _flag_benar(t, "honor") else "Belum ditandai honorarium",
+        ))
+        ada_penerima = _ada_anak_transaksi(t, "honor_penerima")
+        hasil.append(_butir_dokumen(
+            "honor_penerima", "Daftar penerima honorarium", ada_penerima,
+            "Daftar penerima sudah diisi" if ada_penerima else "Daftar penerima honorarium belum diisi",
+        ))
+    if perjalanan:
+        hasil.append(_butir_dokumen(
+            "surat_tugas", "Surat tugas", _flag_benar(t, "surat_tugas"),
+            "Ditandai ada" if _flag_benar(t, "surat_tugas") else "Belum ditandai",
+        ))
+        ada_nomor = bool(str(t.get("no_surat_tugas") or "").strip())
+        hasil.append(_butir_dokumen(
+            "no_surat_tugas", "Nomor surat tugas", ada_nomor,
+            "Nomor surat tugas tersedia" if ada_nomor else "Nomor surat tugas belum diisi",
+        ))
+        ada_penerima = _ada_anak_transaksi(t, "surat_tugas_penerima")
+        hasil.append(_butir_dokumen(
+            "surat_tugas_penerima", "Daftar penerima surat tugas", ada_penerima,
+            "Daftar penerima sudah diisi" if ada_penerima else "Daftar penerima surat tugas belum diisi",
+        ))
+    if sk:
+        hasil.append(_butir_dokumen(
+            "sk", "SK panitia", _flag_benar(t, "sk"),
+            "Ditandai ada" if _flag_benar(t, "sk") else "Belum ditandai",
+        ))
+        ada_panitia = _ada_anak_transaksi(t, "sk_panitia")
+        hasil.append(_butir_dokumen(
+            "sk_panitia", "Susunan panitia pada SK", ada_panitia,
+            "Susunan panitia sudah diisi" if ada_panitia else "Susunan panitia SK belum diisi",
+        ))
+    if perjalanan or sk:
+        hasil.append(_butir_dokumen(
+            "foto", "Dokumentasi kegiatan (foto)", _flag_benar(t, "foto"),
+            "Ditandai ada" if _flag_benar(t, "foto") else "Foto dokumentasi belum ditandai",
+        ))
+    return hasil
+
+
+def status_dokumen_transaksi(t: dict) -> dict:
+    wajib = dokumen_wajib_transaksi(t)
+    kurang = [b["label"] for b in wajib if not b["ada"]]
+    return {"wajib": wajib, "kurang": kurang, "lengkap": not kurang}
+
+
+def kesiapan_lpj(con, tahun=None, semester=None, tahap_id=None,
+                 semua: bool = False) -> dict:
+    """Ringkasan kesiapan administratif LPJ periode terpilih.
+
+    Alat bantu administratif; tidak menyatakan laporan memenuhi aturan resmi
+    dan tidak mengunci transaksi.
+    """
+    if not tahun:
+        tahun = int(ambil_lembaga(con).get("tahun") or date.today().year)
+    try:
+        th = int(tahun)
+    except (TypeError, ValueError):
+        th = int(ambil_lembaga(con).get("tahun") or date.today().year)
+    if semua:
+        sem = "tahun"
+        bulan_awal, bulan_akhir = 1, 12
+        label_periode = f"Tahun {th}"
+        pendek = "Jan–Des"
+    else:
+        sem = norm_semester(semester)
+        info = periode_semester(sem)
+        bulan_awal, bulan_akhir = info["bulan_awal"], info["bulan_akhir"]
+        label_periode = info["label"]
+        pendek = info["pendek"]
+
+    anak = _anak_per_transaksi(con)
+    trx: list[dict] = []
+    for t in daftar_transaksi(con, th):
+        tgl = str(t.get("tanggal") or "")
+        try:
+            bulan = int(tgl[5:7])
+        except (TypeError, ValueError):
+            bulan = 0
+        if not semua and not (bulan_awal <= bulan <= bulan_akhir):
+            continue
+        if tahap_id not in (None, "", 0, "0"):
+            try:
+                if int(t.get("tahap_id") or 0) != int(tahap_id):
+                    continue
+            except (TypeError, ValueError):
+                continue
+        for tabel, id_set in anak.items():
+            t["_ada_" + tabel] = t.get("id") in id_set
+        trx.append(t)
+
+    kurang: list[dict] = []
+    jumlah_dinilai = lengkap = jumlah_wajib = jumlah_lengkap = 0
+    n_kuitansi = n_faktur = n_foto = n_honor = n_non_honor = n_pajak = 0
+    for t in trx:
+        wajib = dokumen_wajib_transaksi(t)
+        if not wajib:
+            continue
+        jumlah_dinilai += 1
+        belum = [b for b in wajib if not b["ada"]]
+        jumlah_wajib += len(wajib)
+        jumlah_lengkap += len(wajib) - len(belum)
+        ke = str(t.get("ke") or "").strip()
+        if ke == "Belanja":
+            if _flag_benar(t, "kuitansi"):
+                n_kuitansi += 1
+            if _flag_benar(t, "foto"):
+                n_foto += 1
+            is_honor = _flag_benar(t, "honor") or _ada_anak_transaksi(t, "honor_penerima")
+            if is_honor:
+                n_honor += 1
+            else:
+                n_non_honor += 1
+                if (_flag_benar(t, "faktur")
+                        or _ada_anak_transaksi(t, "faktur_item")):
+                    n_faktur += 1
+        elif ke == "Pajak":
+            n_pajak += 1
+        if belum:
+            kurang.append({
+                "id": t.get("id"),
+                "tanggal": t.get("tanggal") or "",
+                "no_bukti": t.get("no_bukti") or "",
+                "uraian": t.get("uraian") or "",
+                "nilai": t.get("nilai") or 0,
+                "jenis": jenis_dokumen_transaksi(t),
+                "dokumen_kurang": [b["label"] for b in belum],
+                "tautan": f"#transaksi-{t.get('id')}",
+            })
+        else:
+            lengkap += 1
+
+    persen = round((lengkap / jumlah_dinilai) * 100, 1) if jumlah_dinilai else 0.0
+    if semua:
+        tenggat = None
+        status = "belum diatur"
+        hari = None
+    else:
+        tenggat = ambil_tenggat_lpj(con, th, sem)
+        if not tenggat:
+            status = "belum diatur"
+            hari = None
+        else:
+            hari = (datetime.strptime(tenggat, "%Y-%m-%d").date() - date.today()).days
+            if hari < 0:
+                status = "lewat"
+            elif hari == 0:
+                status = "hari ini"
+            else:
+                status = "akan datang"
+    if status == "belum diatur":
+        status_teks = "Tenggat belum diatur"
+    elif status == "lewat":
+        status_teks = f"Lewat {abs(hari)} hari"
+    elif status == "hari ini":
+        status_teks = "Tenggat hari ini"
+    else:
+        status_teks = f"{hari} hari lagi"
+
+    r = ringkasan(con, th)
+    pajak = pajak_terutang(con, th)
+    return {
+        "tahun": th,
+        "semester": sem,
+        "periode": {
+            "label": label_periode, "pendek": pendek,
+            "bulan_awal": bulan_awal, "bulan_akhir": bulan_akhir,
+        },
+        "tenggat": tenggat,
+        "status_tenggat": status,
+        "status_tenggat_teks": status_teks,
+        "hari_ke_tenggat": hari,
+        "jumlah_transaksi": jumlah_dinilai,
+        "transaksi_lengkap": lengkap,
+        "transaksi_kurang": len(kurang),
+        "persen": persen,
+        "jumlah_wajib": jumlah_wajib,
+        "jumlah_lengkap": jumlah_lengkap,
+        "kurang": kurang,
+        "pajak_terutang": pajak,
+        "saldo": {
+            "kas": r["saldo_kas"],
+            "bank": r["saldo_bank"],
+            "total": r["saldo_kas"] + r["saldo_bank"],
+        },
+        "ringkasan_dokumen": {
+            "jumlah_belanja": n_honor + n_non_honor,
+            "jumlah_non_honor": n_non_honor,
+            "jumlah_kuitansi": n_kuitansi,
+            "jumlah_faktur": n_faktur,
+            "jumlah_foto": n_foto,
+            "jumlah_honor": n_honor,
+            "jumlah_pajak": n_pajak,
+        },
+        "catatan": (
+            "Kesiapan administratif ini adalah alat bantu berdasarkan data yang "
+            "diinput dan penanda dokumen aplikasi; bukan penilaian resmi dan tidak "
+            "mengunci transaksi."
+        ),
+    }
+
+
 def ringkasan(con, tahun: int | None = None) -> dict:
     if not tahun:
         tahun = int(ambil_lembaga(con).get("tahun") or date.today().year)
