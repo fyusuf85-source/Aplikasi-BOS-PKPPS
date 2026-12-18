@@ -5,6 +5,7 @@ const S = {
   lembaga: {}, tahap: [], sumber: [], ringkasan: {}, rekapTahap: [], rekapKategori: [],
   kategori: {}, pajak: [], rekanan: [], tahun: null, tahunTersedia: [],
   saldoAwal: null, tahunTerkunci: false, folderCloud: null,
+  kesiapanLpj: null,
   view: "dashboard", trx: [], pagu: [], pohon: [],
   f: { bulan: "", tahap_id: "", sumber_id: "", q: "" },
   paguEdit: {}, paguTahap: null,
@@ -121,6 +122,7 @@ async function boot() {
       saldoAwal: d.saldo_awal || null,
       tahunTerkunci: !!d.tahun_terkunci,
       folderCloud: d.folder_cloud || null,
+      kesiapanLpj: d.kesiapan_lpj || null,
       kategori: d.kategori,
     });
     perbaruiInfoCloud();
@@ -523,9 +525,94 @@ function grafikSaldo(S, masa = S.masaGrafik) {
 function viewDashboard() {
   const r = S.ringkasan;
   const realisasiPersen = r.total_pagu ? (r.total_realisasi / r.total_pagu) * 100 : 0;
-  const tanpaKuitansi = S.trx.filter((t) => t.ke === "Belanja" && !t.kuitansi);
-  const tanpaFaktur = S.trx.filter((t) => t.ke === "Belanja" && !t.honor && !t.faktur);
-  const tanpaFoto = S.trx.filter((t) => t.ke === "Belanja" && !t.foto);
+  const kes = S.kesiapanLpj || null;
+  const transaksiKurang = (kata) => (Array.isArray(kes?.kurang) ? kes.kurang : []).filter(
+    (x) => (x.dokumen_kurang || []).some((l) => String(l).toLowerCase().includes(kata))
+  );
+  const k = S.kesiapanLpj || {
+    tahun: S.tahun, semester: "II", periode: { label: "Semester II (Jul–Des)" },
+    tenggat: null, status_tenggat: "belum diatur", status_tenggat_teks: "Tenggat belum diatur",
+    hari_ke_tenggat: null, jumlah_transaksi: 0, transaksi_lengkap: 0, transaksi_kurang: 0,
+    persen: 0, jumlah_wajib: 0, jumlah_lengkap: 0, kurang: [], pajak_terutang: [],
+    saldo: { kas: 0, bank: 0, total: 0 },
+  };
+  const semLpj = k.semester === "I" ? "I" : "II";
+  const kurangLpj = Array.isArray(k.kurang) ? k.kurang : [];
+  const warnaTenggat = k.status_tenggat === "lewat" ? "merah"
+    : (k.status_tenggat === "hari ini" ? "kuning"
+      : (k.status_tenggat === "akan datang" ? "hijau" : "abu"));
+  const pajakLpj = (k.pajak_terutang || []).reduce(
+    (a, x) => a + (Number(x.terutang) || 0), 0
+  );
+  const barisLpj = kurangLpj.map((x) => `
+    <tr>
+      <td class="k">${esc(x.tanggal)}</td>
+      <td><b>${esc(x.uraian)}</b>${x.no_bukti ? `<div class="info-kecil">${esc(x.no_bukti)}</div>` : ""}</td>
+      <td><span class="lencana biru">${esc(x.jenis || "")}</span></td>
+      <td>${esc((x.dokumen_kurang || []).join(", "))}</td>
+      <td class="n">${rp(x.nilai)}</td>
+      <td class="n"><button type="button" class="tbl putih kecil"
+        onclick="formTransaksi(${Number(x.id) || 0})">Buka</button></td>
+    </tr>`).join("");
+  const panelLpj = `
+    <div class="kartu" style="margin-top:18px">
+      <div class="kepala">
+        <h2>Kesiapan LPJ</h2>
+        <span class="lencana ${warnaTenggat}">${esc(k.status_tenggat_teks || "Tenggat belum diatur")}</span>
+        <div class="kanan" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <label class="lapangan" style="min-width:190px"><span>Periode LPJ</span>
+            <select id="lpj-semester" onchange="muatKesiapanLpj(this.value)">
+              <option value="I" ${semLpj === "I" ? "selected" : ""}>Semester I (Jan–Jun)</option>
+              <option value="II" ${semLpj === "II" ? "selected" : ""}>Semester II (Jul–Des)</option>
+            </select></label>
+        </div>
+      </div>
+      <div class="badan">
+        <div class="grid k4">
+          <div class="stat">
+            <div class="label">Kelengkapan administratif</div>
+            <div class="nilai nilai-besar">${pct((Number(k.persen) || 0) / 100)}</div>
+            <div class="sub">${Number(k.transaksi_lengkap) || 0} dari ${Number(k.jumlah_transaksi) || 0} transaksi lengkap</div>
+          </div>
+          <div class="stat">
+            <div class="label">Dokumen wajib</div>
+            <div class="nilai">${Number(k.jumlah_lengkap) || 0} / ${Number(k.jumlah_wajib) || 0}</div>
+            <div class="sub">${Number(k.transaksi_kurang) || 0} transaksi perlu dilengkapi</div>
+          </div>
+          <div class="stat">
+            <div class="label">Tenggat LPJ</div>
+            <div class="nilai" style="font-size:18px">${esc(k.tenggat || "Belum diatur")}</div>
+            <div class="sub">${esc(k.status_tenggat_teks || "Tenggat belum diatur")}</div>
+          </div>
+          <div class="stat">
+            <div class="label">Pajak terutang</div>
+            <div class="nilai">${rp(pajakLpj)}</div>
+            <div class="sub">Saldo kas ${rp(k.saldo?.kas || 0)} · bank ${rp(k.saldo?.bank || 0)}</div>
+          </div>
+        </div>
+        <div style="margin-top:12px;display:flex;gap:10px;align-items:end;flex-wrap:wrap">
+          <label class="lapangan" style="max-width:190px"><span>Tenggat laporan (opsional)</span>
+            <input type="date" id="lpj-tenggat" value="${esc(k.tenggat || "")}"></label>
+          <button type="button" class="tbl putih kecil" onclick="simpanTenggatLpj()">Simpan tenggat</button>
+          <span class="info-kecil">Bila kosong, status ditampilkan "Tenggat belum diatur".</span>
+        </div>
+        <div style="margin-top:14px" class="tabel-bungkus">
+          <table class="tabel compact">
+            <thead><tr><th style="width:90px">Tanggal</th><th>Transaksi</th>
+              <th style="width:110px">Jenis</th><th>Dokumen kurang</th>
+              <th style="width:105px" class="n">Nilai</th><th style="width:70px"></th></tr></thead>
+            <tbody>${barisLpj || `<tr><td colspan="6" class="kosong">Semua transaksi pada periode ini sudah lengkap menurut aturan aplikasi.</td></tr>`}</tbody>
+          </table>
+        </div>
+        <div class="info-kecil" style="margin-top:8px">
+          Alat bantu administratif, bukan penilaian resmi. Transaksi tidak dikunci;
+          aturan dokumen mengikuti jenis transaksi.
+        </div>
+      </div>
+    </div>`;
+  const tanpaKuitansi = transaksiKurang("kuitansi");
+  const tanpaFaktur = transaksiKurang("faktur");
+  const tanpaFoto = transaksiKurang("foto");
   const terutang = Number(r.pajak_terutang) || 0;
   const sisaTahap = S.rekapTahap.filter((t) => t.sisa > 0.5);
 
@@ -690,6 +777,8 @@ function viewDashboard() {
         <div class="tugas-daftar">${daftarTugas}</div>
       </div>
     </div>
+
+    ${panelLpj}
 
     <div class="grid k2" style="margin-top:18px">
       <div class="kartu">
@@ -982,6 +1071,29 @@ async function hapusRekanan(id) {
     toast("Rekanan dihapus.");
     await boot();
     await render();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function muatKesiapanLpj(semester) {
+  const d = await api("/ringkasan?tahun=" + S.tahun + "&semester=" + encodeURIComponent(semester));
+  S.kesiapanLpj = d.kesiapan_lpj || null;
+  await gantiView("dashboard");
+}
+
+async function simpanTenggatLpj() {
+  const elTgl = el("lpj-tenggat");
+  const elSem = el("lpj-semester");
+  const tanggal = elTgl ? elTgl.value : null;
+  const semester = elSem ? elSem.value : "II";
+  try {
+    await api("/lpj/tenggat", {
+      method: "POST",
+      body: JSON.stringify({ tahun: S.tahun, semester: semester, tanggal: tanggal || "" }),
+    });
+    const d = await api("/ringkasan?tahun=" + S.tahun + "&semester=" + encodeURIComponent(semester));
+    S.kesiapanLpj = d.kesiapan_lpj || null;
+    await gantiView("dashboard");
+    toast(tanggal ? "Tenggat LPJ disimpan." : "Tenggat LPJ dihapus.");
   } catch (e) { toast(e.message, true); }
 }
 
