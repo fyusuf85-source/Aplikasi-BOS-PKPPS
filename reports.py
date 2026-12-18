@@ -246,7 +246,7 @@ def bungkus(judul: str, isi: str, ket: str = "", lanskap: bool = False) -> str:
     skrip = """<script>
 function halamanAwal() {
   var views = ["dashboard", "transaksi", "anggaran", "rekening", "aset",
-               "laporan", "tahap", "lembaga", "data"];
+               "laporan", "rekonsiliasi", "tahap", "lembaga", "data"];
   var balik = "";
   try { balik = new URLSearchParams(location.search).get("balik") || ""; } catch (e) {}
   if (views.indexOf(balik) === -1) balik = "dashboard";
@@ -1986,6 +1986,215 @@ def lap_daftar(con, lembaga, p):
     return bungkus("Daftar Transaksi", isi, f"{len(data)} baris")
 
 
+# --------------------------------------------- rekonsiliasi mutasi bank ---
+def _arah_teks(arah: str) -> str:
+    return "Masuk" if arah == "masuk" else ("Keluar" if arah == "keluar" else "-")
+
+
+def _selisih_teks(item: dict) -> str:
+    if item.get("disetujui"):
+        alasan = item.get("alasan") or ""
+        return f"Disetujui — {alasan}" if alasan else "Disetujui"
+    return "Belum disetujui"
+
+
+def _tabel_kosong(pesan: str) -> str:
+    return f"<p class='info-kecil'>{_esc(pesan)}</p>"
+
+
+def lap_rekonsiliasi(con, lembaga, p):
+    tahun = _tahun(lembaga, p)
+    dari = p.get("dari") or f"{tahun}-01-01"
+    sampai = p.get("sampai") or f"{tahun}-12-31"
+    daftar = []
+    id_diminta = p.get("id")
+    if id_diminta:
+        try:
+            daftar = [store.ambil_rekonsiliasi(con, int(id_diminta))]
+        except (ValueError, TypeError):
+            daftar = []
+    if not daftar:
+        for s in store.daftar_rekonsiliasi(con, tahun):
+            p_dari = s.get("periode_dari") or ""
+            p_sampai = s.get("periode_sampai") or ""
+            if p_sampai and p_sampai < dari:
+                continue
+            if p_dari and p_dari > sampai:
+                continue
+            try:
+                daftar.append(store.ambil_rekonsiliasi(con, s["id"]))
+            except (ValueError, TypeError):
+                continue
+
+    bagian = []
+    for hasil in daftar:
+        sesi = hasil["sesi"]
+        kel = hasil["kelompok"]
+        ring = hasil["ringkasan"]
+        judul_sesi = (
+            f"<h2 style='margin:14px 0 4px'>Sesi #{sesi.get('id')} — "
+            f"{_esc(sesi.get('nama_bank') or 'Mutasi Bank')}</h2>"
+            f"<div class='sub'>Berkas {_esc(sesi.get('nama_berkas') or '-')} "
+            f"· Periode {tgl_id(sesi.get('periode_dari') or dari)} s.d. "
+            f"{tgl_id(sesi.get('periode_sampai') or sampai)}</div>"
+        )
+        info = f"""<table class="kecil">
+          <tbody>
+            <tr><td style="width:38%">Saldo awal mutasi</td>
+                <td class="n">Rp {rp(ring['saldo_awal_mutasi'])}</td>
+                <td style="width:30%">Jumlah baris mutasi</td>
+                <td class="n">{ring['jumlah_baris']}</td></tr>
+            <tr><td>Total mutasi masuk (kredit)</td>
+                <td class="n">Rp {rp(ring['total_mutasi_masuk'])}</td>
+                <td>Transaksi bank di buku</td>
+                <td class="n">{ring['jumlah_transaksi_bank']}</td></tr>
+            <tr><td>Total mutasi keluar (debit)</td>
+                <td class="n">Rp {rp(ring['total_mutasi_keluar'])}</td>
+                <td>Pasangan cocok</td>
+                <td class="n">{ring['jumlah_cocok']}</td></tr>
+            <tr class="b"><td>Saldo akhir mutasi</td>
+                <td class="n">Rp {rp(ring['saldo_akhir_mutasi'])}</td>
+                <td>Ambigu</td>
+                <td class="n">{ring['jumlah_ambigu']}</td></tr>
+            <tr><td>Saldo bank menurut buku</td>
+                <td class="n">Rp {rp(ring['saldo_buku_bank'] or 0)}</td>
+                <td>Hanya di buku</td>
+                <td class="n">{ring['jumlah_hanya_buku']}</td></tr>
+            <tr class="b"><td>Selisih saldo (buku − mutasi)</td>
+                <td class="n">Rp {rp(ring['selisih_saldo'] or 0)}</td>
+                <td>Hanya di mutasi</td>
+                <td class="n">{ring['jumlah_hanya_mutasi']}</td></tr>
+            <tr><td colspan="2"></td>
+                <td>Disetujui selisih (buku / mutasi)</td>
+                <td class="n">{ring['jumlah_disetujui_buku']} / {ring['jumlah_disetujui_mutasi']}</td></tr>
+          </tbody>
+        </table>"""
+        bagian.append(judul_sesi + info)
+
+        # Cocok
+        cocok = kel["cocok"]
+        if cocok:
+            baris = []
+            for n, x in enumerate(cocok, 1):
+                baris.append(
+                    f"<tr><td class='c'>{n}</td>"
+                    f"<td class='c k'>{tgl_id(x['tanggal_mutasi'])}</td>"
+                    f"<td>{_esc(x['uraian_mutasi'])}</td>"
+                    f"<td class='c k'>{tgl_id(x['tanggal_buku'])}</td>"
+                    f"<td class='k'>{_esc(x['no_bukti'])}</td>"
+                    f"<td>{_esc(x['uraian_buku'])}</td>"
+                    f"<td class='c'>{_arah_teks(x['arah'])}</td>"
+                    f"<td class='n'>{rp(x['nilai'])}</td>"
+                    f"<td class='c'>{_esc(x['jenis'])}</td></tr>"
+                )
+            bagian.append(
+                f"<h3 style='margin:10px 0 3px'>Mutasi Cocok ({len(cocok)})</h3>"
+                "<table class='kecil'><thead><tr><th style='width:8mm'>No.</th>"
+                "<th style='width:24mm'>Tgl Mutasi</th><th>Uraian Mutasi</th>"
+                "<th style='width:24mm'>Tgl Buku</th><th style='width:20mm'>No. Bukti</th>"
+                "<th>Uraian Buku</th><th style='width:16mm'>Arah</th>"
+                "<th style='width:26mm'>Nilai (Rp)</th><th style='width:18mm'>Jenis</th>"
+                f"</tr></thead><tbody>{''.join(baris)}</tbody></table>"
+            )
+
+        # Ambigu
+        ambigu = kel["ambigu"]
+        if ambigu:
+            baris = []
+            for n, x in enumerate(ambigu, 1):
+                kandidat = "; ".join(
+                    f"{(k.get('no_bukti') or '-')} {tgl_id(k.get('tanggal') or '')} "
+                    f"Rp{rp(k.get('nilai') or 0)}"
+                    for k in (x.get("kandidat") or [])
+                )
+                baris.append(
+                    f"<tr><td class='c'>{n}</td>"
+                    f"<td class='c k'>{tgl_id(x['tanggal'])}</td>"
+                    f"<td>{_esc(x['uraian'])}</td>"
+                    f"<td class='c'>{_arah_teks(x['arah'])}</td>"
+                    f"<td class='n'>{rp(x['nilai'])}</td>"
+                    f"<td>{_esc(kandidat)}</td></tr>"
+                )
+            bagian.append(
+                f"<h3 style='margin:10px 0 3px'>Perlu Pencocokan Manual — Ambigu ({len(ambigu)})</h3>"
+                "<table class='kecil'><thead><tr><th style='width:8mm'>No.</th>"
+                "<th style='width:26mm'>Tanggal</th><th>Uraian Mutasi</th>"
+                "<th style='width:18mm'>Arah</th><th style='width:28mm'>Nilai (Rp)</th>"
+                "<th>Kandidat Transaksi Buku</th></tr></thead>"
+                f"<tbody>{''.join(baris)}</tbody></table>"
+            )
+
+        # Hanya di buku
+        hb = kel["hanya_buku"]
+        if hb:
+            baris = []
+            for n, x in enumerate(hb, 1):
+                baris.append(
+                    f"<tr><td class='c'>{n}</td>"
+                    f"<td class='c k'>{tgl_id(x['tanggal'])}</td>"
+                    f"<td class='k'>{_esc(x.get('no_bukti') or '')}</td>"
+                    f"<td>{_esc(x.get('uraian') or '')}</td>"
+                    f"<td class='c'>{_arah_teks(x.get('arah') or '')}</td>"
+                    f"<td class='n'>{rp(x.get('nilai') or 0)}</td>"
+                    f"<td>{_esc(_selisih_teks(x))}</td></tr>"
+                )
+            bagian.append(
+                f"<h3 style='margin:10px 0 3px'>Hanya di Buku ({len(hb)})</h3>"
+                "<table class='kecil'><thead><tr><th style='width:8mm'>No.</th>"
+                "<th style='width:24mm'>Tanggal</th><th style='width:20mm'>No. Bukti</th>"
+                "<th>Uraian</th><th style='width:16mm'>Arah</th>"
+                "<th style='width:26mm'>Nilai (Rp)</th><th>Persetujuan Selisih</th>"
+                f"</tr></thead><tbody>{''.join(baris)}</tbody></table>"
+            )
+
+        # Hanya di mutasi
+        hm = kel["hanya_mutasi"]
+        if hm:
+            baris = []
+            for n, x in enumerate(hm, 1):
+                baris.append(
+                    f"<tr><td class='c'>{n}</td>"
+                    f"<td class='c k'>{tgl_id(x['tanggal'])}</td>"
+                    f"<td>{_esc(x.get('uraian') or '')}</td>"
+                    f"<td class='c'>{_arah_teks(x.get('arah') or '')}</td>"
+                    f"<td class='n'>{rp(x.get('nilai') or 0)}</td>"
+                    f"<td>{_esc(_selisih_teks(x))}</td></tr>"
+                )
+            bagian.append(
+                f"<h3 style='margin:10px 0 3px'>Hanya di Mutasi Bank ({len(hm)})</h3>"
+                "<table class='kecil'><thead><tr><th style='width:8mm'>No.</th>"
+                "<th style='width:24mm'>Tanggal</th><th>Uraian Mutasi</th>"
+                "<th style='width:16mm'>Arah</th><th style='width:26mm'>Nilai (Rp)</th>"
+                "<th>Persetujuan Selisih</th></tr></thead>"
+                f"<tbody>{''.join(baris)}</tbody></table>"
+            )
+
+    if not bagian:
+        bagian.append(
+            _tabel_kosong(
+                "Belum ada sesi rekonsiliasi mutasi bank pada periode ini."
+            )
+        )
+
+    isi = f"""{_identitas_laporan(lembaga, kanan=f"<div class='b'>REKONSILIASI MUTASI BANK</div>")}
+      <h1>REKONSILIASI MUTASI BANK</h1>
+      <div class="sub">Periode {tgl_id(dari)} s.d. {tgl_id(sampai)}</div>
+      {''.join(bagian)}
+      <p class="info-kecil" style="margin-top:10px">Ringkasan perbandingan:
+      saldo bank menurut buku memakai saldo awal tahun dan arus bank transaksi
+      (termasuk dampak pajak/potongan) sampai akhir periode; saldo akhir mutasi
+      memakai saldo awal mutasi ditambah kredit dikurangi debit. Persetujuan
+      selisih hanya mencatat alasan dan tidak mengubah transaksi maupun saldo.
+      Pencocokan memakai arus bank bersih tiap transaksi (masuk/keluar) satu
+      baris mutasi dengan satu transaksi.</p>
+      {ttd(lembaga, _tempat_ttd(lembaga), _tgl_laporan(lembaga, p))}
+      {""}"""
+    return bungkus(
+        "Rekonsiliasi Mutasi Bank", isi,
+        f"{len(daftar)} sesi · {tgl_id(dari)} s.d. {tgl_id(sampai)}",
+    )
+
+
 RUTE = {
     "bku": lap_bku,
     "bp-kas": lap_bp_kas,
@@ -2008,6 +2217,7 @@ RUTE = {
     "verval": lap_verval,
     "rkam": lap_rkam,
     "daftar": lap_daftar,
+    "rekonsiliasi": lap_rekonsiliasi,
 }
 
 

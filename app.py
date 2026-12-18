@@ -258,6 +258,63 @@ def api_lpj_tenggat(con, q, body):
     }
 
 
+def api_rekonsiliasi(con, q, body, bagian, metode):
+    bagian = [str(b) for b in (bagian or []) if str(b)]
+    sub = bagian[1] if len(bagian) > 1 else ""
+    if metode == "GET":
+        if not sub:
+            return {"daftar": store.daftar_rekonsiliasi(con, _int(q, "tahun"))}
+        try:
+            sid = int(sub)
+        except ValueError:
+            raise Api("ID sesi rekonsiliasi tidak sah")
+        try:
+            return store.ambil_rekonsiliasi(con, sid)
+        except ValueError as e:
+            raise Api(str(e), 404)
+    if metode == "POST":
+        if not isinstance(body, dict):
+            raise Api("Body JSON rekonsiliasi wajib berupa objek")
+        if sub == "pratinjau":
+            try:
+                return store.pratinjau_rekonsiliasi(
+                    body.get("nama_berkas"), body.get("data"),
+                    body.get("pemetaan"), body.get("baris_header"),
+                    body.get("tahun"),
+                )
+            except ValueError as e:
+                raise Api(str(e))
+        if sub == "pasangan":
+            try:
+                pasangan = store.tambah_pasangan_manual(
+                    con, body.get("sesi_id"), body.get("baris_id"),
+                    body.get("transaksi_id"), body.get("catatan") or "",
+                )
+            except ValueError as e:
+                raise Api(str(e))
+            return {
+                "ok": True, "pasangan": pasangan,
+                **store.ambil_rekonsiliasi(con, pasangan["sesi_id"]),
+            }
+        if sub == "selisih":
+            try:
+                selisih = store.setuju_selisih(con, body)
+            except ValueError as e:
+                raise Api(str(e))
+            return {
+                "ok": True, "selisih": selisih,
+                **store.ambil_rekonsiliasi(con, selisih["sesi_id"]),
+            }
+        if not sub:
+            try:
+                sid = store.simpan_rekonsiliasi(con, body)
+            except ValueError as e:
+                raise Api(str(e))
+            return {"ok": True, "id": sid, **store.ambil_rekonsiliasi(con, sid)}
+        raise Api(f"Rute /api/rekonsiliasi/{sub} tidak dikenal", 404)
+    raise Api("Metode tidak didukung untuk rekonsiliasi", 405)
+
+
 def _validasi_keras(con, body, tid=None):
     """Tolak penyimpanan bila ada kesalahan fatal, bukan hanya peringatan.
 
@@ -1647,6 +1704,8 @@ class Handler(BaseHTTPRequestHandler):
             return api_aset(con, q, body, metode)
         if kepala == "lampiran":
             return api_lampiran(con, q, body, metode)
+        if kepala == "rekonsiliasi":
+            return api_rekonsiliasi(con, q, body, bagian, metode)
         if kepala == "lpj" and len(bagian) == 2 and bagian[1] == "tenggat" and metode == "POST":
             return api_lpj_tenggat(con, q, body)
         if kepala == "diagnostik":
