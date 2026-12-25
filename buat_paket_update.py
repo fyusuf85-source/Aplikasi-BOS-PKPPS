@@ -36,7 +36,6 @@ BERKAS_PROGRAM = [
     "store.py",
     "reports.py",
     "excel_export.py",
-    "pdf_export.py",
     "versi.py",
     "update_system.py",
     "updater.py",
@@ -55,6 +54,30 @@ BERKAS_PROGRAM = [
     "PANDUAN_PEMASANGAN_DAN_UPDATE.md",
     "docs/AUDIT_SISTEM_PEMBARUAN.md",
 ]
+
+
+# Daftar berkas akar yang dikenali sistem update aplikasi versi lama
+# (1.2.1-1.6.0). Berkas akar baru di luar daftar ini akan membuat paket
+# DITOLAK saat divalidasi aplikasi lama ("Berkas tidak diizinkan oleh sistem
+# update"). Berkas baru sebaiknya diletakkan di bawah ``static/`` karena
+# semua versi mengizinkan folder itu.
+BERKAS_AKAR_LAMA = frozenset({
+    "app.py", "store.py", "reports.py", "excel_export.py", "versi.py",
+    "update_system.py", "updater.py", "buat_paket_update.py", "migrate.py",
+    "pulihkan_update.py",
+    "requirements.txt", "jalankan.bat", "hentikan.bat", "jalankan-tes.bat",
+    "buat-runtime.ps1", "test_bos.py", "test_update.py",
+    "README.md", "CHANGELOG.md", "PANDUAN_PEMASANGAN_DAN_UPDATE.md",
+    "docs/AUDIT_SISTEM_PEMBARUAN.md",
+})
+
+
+def _diizinkan_versi_lama(rel: str) -> bool:
+    """True bila path dikenal aturan izin aplikasi versi 1.2.1-1.6.0."""
+    if rel in BERKAS_AKAR_LAMA:
+        return True
+    bagian = rel.split("/")
+    return len(bagian) >= 2 and bagian[0] == "static" and len(bagian) <= 4
 
 
 def _changelog_dari_file(versi: str) -> str | None:
@@ -84,8 +107,11 @@ def _kumpulkan_berkas() -> list[str]:
             hasil.append(nama)
     folder_statis = os.path.join(BASE, "static")
     if os.path.isdir(folder_statis):
-        for akar, _, files in os.walk(folder_statis):
+        for akar, dirs, files in os.walk(folder_statis):
+            dirs[:] = sorted(d for d in dirs if d != "__pycache__")
             for nama in sorted(files):
+                if nama.endswith((".pyc", ".pyo")):
+                    continue
                 penuh = os.path.join(akar, nama)
                 rel = os.path.relpath(penuh, BASE).replace("\\", "/")
                 if update_system.path_diizinkan(rel):
@@ -104,6 +130,15 @@ def buat_paket(keluaran: str, min_versi: str, changelog: str | None,
     daftar = _kumpulkan_berkas()
     if not daftar:
         raise SystemExit("Tidak ada berkas program yang bisa dipaketkan.")
+
+    asing = [rel for rel in daftar if not _diizinkan_versi_lama(rel)]
+    if asing:
+        raise SystemExit(
+            "Berkas berikut tidak dikenali sistem update aplikasi lama "
+            "(1.2.1-1.6.0): " + ", ".join(asing) + "\n"
+            "Paket akan ditolak saat dipasang di aplikasi lama. Letakkan "
+            "berkas baru di bawah static/ atau tambahkan ke BERKAS_AKAR_LAMA."
+        )
 
     file_manifest = []
     for rel in daftar:

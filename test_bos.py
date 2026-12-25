@@ -21,7 +21,7 @@ sys.path.insert(0, BASE)
 import app  # noqa: E402
 import reports  # noqa: E402
 import store  # noqa: E402
-import pdf_export  # noqa: E402
+from static import pdf_export  # noqa: E402
 
 
 def test_terbilang():

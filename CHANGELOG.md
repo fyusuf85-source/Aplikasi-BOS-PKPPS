@@ -4,6 +4,25 @@
 
 ---
 
+## [1.7.2] — 2026-12-26
+
+### Perbaikan pembaruan aplikasi
+
+- **Paket pembaruan bisa dipasang dari versi lama** — modul ekspor PDF dipindahkan
+  dari `pdf_export.py` ke `static/pdf_export.py`. Aplikasi versi 1.2.1–1.6.0 hanya
+  mengizinkan berkas program di daftar bawaan dan berkas di bawah `static/`, sehingga
+  paket 1.7.0/1.7.1 (yang membawa `pdf_export.py` di folder utama) ditolak dengan
+  pesan "Berkas tidak diizinkan oleh sistem update: pdf_export.py". Setelah
+  pemindahan ini paket dapat divalidasi dan dipasang dari versi lama.
+- **Pembuat paket menolak berkas akar yang tidak kompatibel** — `buat_paket_update.py`
+  memeriksa setiap berkas terhadap daftar yang dikenali aplikasi lama dan berhenti
+  bila ada berkas akar baru di luar daftar tersebut.
+- Rute `POST /api/pdf` dan seluruh fungsi ekspor PDF tidak berubah.
+
+Skema database tetap 4.
+
+---
+
 ## [1.7.1] — 2026-12-18
 
 ### Perbaikan tampilan

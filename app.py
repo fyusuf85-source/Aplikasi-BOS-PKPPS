@@ -1494,7 +1494,7 @@ class Handler(BaseHTTPRequestHandler):
                 params = body.get("params")
                 if not isinstance(params, dict):
                     params = {}
-                import pdf_export
+                from static import pdf_export
                 import reports
                 semua = str(body.get("semua") or "").strip().lower()
                 jenis = str(body.get("jenis") or "").strip()

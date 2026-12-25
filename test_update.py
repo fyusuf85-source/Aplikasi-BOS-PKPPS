@@ -554,6 +554,24 @@ def test_manifest_diubah_ditolak():
         pass
 
 
+def test_kompatibilitas_file_baru_versi_lama():
+    """Semua berkas paket harus dikenali sistem update aplikasi lama (1.2.1-1.6.0)."""
+    import buat_paket_update
+
+    daftar = buat_paket_update._kumpulkan_berkas()
+    assert "static/pdf_export.py" in daftar
+    assert "pdf_export.py" not in daftar
+    assert not any("__pycache__" in r or r.endswith((".pyc", ".pyo"))
+                   for r in daftar), daftar
+    for rel in daftar:
+        assert buat_paket_update._diizinkan_versi_lama(rel), rel
+        assert update_system.path_diizinkan(rel), rel
+    # Berkas akar baru di luar daftar lama harus ditolak guard.
+    assert not buat_paket_update._diizinkan_versi_lama("modul_baru.py")
+    assert buat_paket_update._diizinkan_versi_lama("static/x/y/z.js")
+    assert not buat_paket_update._diizinkan_versi_lama("static/x/y/z/w.js")
+
+
 TESTS = [
     test_a_update_normal_data_tetap,
     test_b_update_tanpa_perubahan_database,
@@ -566,6 +584,7 @@ TESTS = [
     test_riwayat_update,
     test_proses_hasil_update,
     test_manifest_diubah_ditolak,
+    test_kompatibilitas_file_baru_versi_lama,
 ]
 
 

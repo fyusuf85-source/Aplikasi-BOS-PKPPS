@@ -40,7 +40,7 @@ ROLLBACK_DIR = os.path.join(UPDATE_DIR, "rollback")
 # Berkas program yang boleh diganti oleh paket update. Folder ``static/``
 # boleh berisi berkas baru (aset) selama tidak keluar dari folder tersebut.
 FILE_ROOT = {
-    "app.py", "store.py", "reports.py", "excel_export.py", "pdf_export.py", "versi.py",
+    "app.py", "store.py", "reports.py", "excel_export.py", "versi.py",
     "update_system.py", "updater.py", "buat_paket_update.py", "migrate.py",
     "pulihkan_update.py",
     "requirements.txt", "jalankan.bat", "hentikan.bat", "jalankan-tes.bat",
